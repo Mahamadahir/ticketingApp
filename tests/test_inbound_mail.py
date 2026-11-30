@@ -272,6 +272,8 @@ def test_a_forward_with_text_follows_the_original_sender_and_the_other_recipient
         toRecipients=[{"emailAddress": {"address": a}} for a in (MAILBOX, "kim@example.com", "owen@corp.example")],
         body="Please look\n\n________________________________\nFrom: Sam Outside <sam@outside.example>\nSent: 27 November 2026 09:00\n"
              "To: Owen Owner <owen@corp.example>\nSubject: Printer jam\n\nIt is jammed.",
+        # Exchange stamped it as internal mail: the forward rules apply only then (#356).
+        internetMessageHeaders=[{"name": "X-MS-Exchange-Organization-AuthAs", "value": "Internal"}],
     )
     result = process_message(db_session, "f1", graph)
     db_session.commit()
