@@ -80,7 +80,7 @@
           <p class="note">A ticket you already understand can skip the triage queue. Choose a category, impact and urgency together.</p>
           <label>Type (a kind of request chosen above makes it a service request whatever this says)
             <select name="ticket_type">
-              {% for type in ticket_types %}<option value="{{ type.value }}">{{ type.value.replace("_", " ") }}</option>{% endfor %}
+              {% for type in ticket_types %}<option value="{{ type.value }}">{{ type.label }}</option>{% endfor %}
             </select>
           </label>
           <label>Category

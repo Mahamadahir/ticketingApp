@@ -26,7 +26,7 @@
 <header class="tp-head">
   <div class="tp-meta">
     <span class="chip t-gray tp-ref">{{ ticket.reference }}</span>
-    <span class="chip t-gray">{{ ticket.type.value.replace("_", " ")|capitalize }}</span>
+    <span class="chip t-gray">{{ ticket.type.label }}</span>
     <span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "No priority") }}</span>
     <span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
     <span class="chip t-{{ sla_chip.tone }}">
@@ -64,6 +64,7 @@
   <script src="{{ static_url('ticket-mentions.js') }}"></script>
   <script src="{{ static_url('split-card.js') }}"></script>
   <script src="{{ static_url('requester-picker.js') }}"></script>
+  <script src="{{ static_url('triage-type.js') }}"></script>
 
   {% if chips.row or chips.primary or chips.more %}
   {# One row under the info line: Email user and Add note first, then what this ticket's state offers; Resolve (or Reopen) is the
@@ -210,13 +211,13 @@
       <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/type" hx-post="/tickets/{{ ticket.number }}/type" hx-target="main" hx-swap="innerHTML" data-doing="editing the type">
         <label>Type
           <select name="ticket_type">
-            {% for type in ticket_types %}<option value="{{ type.value }}" {{ "selected" if ticket.type == type else "" }}>{{ type.value.replace("_", " ") }}</option>{% endfor %}
+            {% for type in ticket_types %}<option value="{{ type.value }}" {{ "selected" if ticket.type == type else "" }}>{{ type.label }}</option>{% endfor %}
           </select>
         </label>
         <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-triage") }}</div>
       </form></dd>
       {% else %}
-      <dd class="tp-val"><span>{{ ticket.type.value.replace("_", " ")|capitalize }}</span>{% if editable.type %}{{ pencil("box-triage", "type", "type") }}{% endif %}</dd>
+      <dd class="tp-val"><span>{{ ticket.type.label }}</span>{% if editable.type %}{{ pencil("box-triage", "type", "type") }}{% endif %}</dd>
       {% endif %}
 
       <dt>Category</dt>
@@ -295,10 +296,17 @@
           <button type="submit" name="status" value="{{ s.value }}" class="{{ 'button-active' if ticket.status == s else 'button-outline' }}">{{ s|status_label }}</button>{% endif %}
           {% endfor %}
         </div>
+        {% if ticket.type.value == "service_request" %}
         <label>Scheduled needs a date: Due
           <input type="date" name="due_on" value="{{ ticket.due_on.isoformat() if ticket.due_on else "" }}" /></label>
         <label>Why the date is being moved (only if you change it)
           <input type="text" name="due_reason" maxlength="500" /></label>
+        {% else %}
+        <label>Scheduled for (the day it comes back to Open; never an SLA target, the SLA clock is paused meanwhile)
+          <input type="date" name="due_on" value="{{ ticket.scheduled_for.isoformat() if ticket.scheduled_for else "" }}" /></label>
+        <label>Why it is Scheduled (required, for example: user busy until Friday)
+          <input type="text" name="due_reason" maxlength="500" value="{{ ticket.scheduled_reason or "" }}" /></label>
+        {% endif %}
         <p class="note">Resolve is an action above: it takes notes and emails the requester.</p>
         <div class="tp-edit-actions">{{ cancel_edit("box-sla") }}</div>
       </form></dd>
@@ -306,7 +314,7 @@
       <dd class="tp-val"><span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>{% if editable.status %}{{ pencil("box-sla", "status", "status") }}{% endif %}</dd>
       {% endif %}
 
-      {% if ticket.required_by or can_set_required_by %}
+      {% if ticket.type.value == "service_request" and (ticket.required_by or can_set_required_by) %}
       <dt>Required by</dt>
       {% if editing == "required_by" %}
       <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/required-by" hx-post="/tickets/{{ ticket.number }}/required-by" hx-target="main" hx-swap="innerHTML" data-doing="setting Required by">
@@ -319,7 +327,7 @@
       {% endif %}
       {% endif %}
 
-      {% if ticket.due_on or can_set_due %}
+      {% if ticket.type.value == "service_request" and (ticket.due_on or can_set_due) %}
       <dt>Due</dt>
       {% if editing == "due" %}
       <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/due" hx-post="/tickets/{{ ticket.number }}/due" hx-target="main" hx-swap="innerHTML" data-doing="setting the Due date">
@@ -333,9 +341,10 @@
       <dd class="tp-val"><span>{{ ticket.due_on.isoformat() ~ ", end of day" if ticket.due_on else "Not set" }}</span>{% if editable.due %}{{ pencil("box-sla", "due", "Due date") }}{% endif %}</dd>
       {% endif %}
       {% endif %}
+      {% if ticket.scheduled_for and ticket.type.value != "service_request" %}<dt>Scheduled for</dt><dd>{{ ticket.scheduled_for.isoformat() }}{% if ticket.scheduled_reason %}: {{ ticket.scheduled_reason }}{% endif %}</dd>{% endif %}
       {% if ticket.resolved_at %}<dt>Resolved</dt><dd>{{ ticket.resolved_at|local_time }}</dd>{% endif %}
     </dl>
-    {% if ticket.due_on %}<p class="note">The SLA target is the end of the Due day in {{ requester_zone }}.</p>{% endif %}
+    {% if ticket.due_on and ticket.type.value == "service_request" %}<p class="note">The SLA target is the end of the Due day in {{ requester_zone }}.</p>{% endif %}
 
     {% if can_work and ticket.msp_hold %}
     <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/msp-hold/release" hx-post="/tickets/{{ ticket.number }}/msp-hold/release" hx-target="main" hx-swap="innerHTML">

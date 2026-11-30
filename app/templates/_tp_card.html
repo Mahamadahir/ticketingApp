@@ -128,7 +128,7 @@
     <label>Type
       <select name="ticket_type">
         {% for type in ticket_types %}
-        <option value="{{ type.value }}" {{ "selected" if (triage_kept.ticket_type or ticket.type.value) == type.value else "" }}>{{ type.value.replace("_", " ") }}</option>
+        <option value="{{ type.value }}" {{ "selected" if (triage_kept.ticket_type or ticket.type.value) == type.value else "" }}>{{ type.label }}</option>
         {% endfor %}
       </select>
     </label>
@@ -138,8 +138,9 @@
     <label>Urgency
       {{ urgency_select(urgency_options, triage_kept.urgency or "") }}
     </label>
+    {% set sr_form = (triage_kept.ticket_type or ticket.type.value) == "service_request" %}
     {% if request_types %}
-    <label>Kind of request (service requests)
+    <label data-sr-only {{ "" if sr_form else "hidden" }}>Kind of request (service requests)
       <select name="request_type_id"
         hx-get="/tickets/triage-dates?number={{ ticket.number }}" hx-trigger="change" hx-target="#triage-dates" hx-swap="outerHTML"
         hx-include="closest form">
@@ -161,9 +162,9 @@
       </select>
     </label>
     </div>
-    {% with offers = offers_required_by, required_by = triage_kept.required_by if triage_kept else (ticket.required_by.isoformat() if ticket.required_by else ""), due_on = triage_kept.due_on if triage_kept else (ticket.due_on.isoformat() if ticket.due_on else ""), due_reason = triage_kept.due_reason if triage_kept else "", has_due = ticket.due_on is not none %}{% include "_triage_dates.html" %}{% endwith %}
-    {% with div_id = "triage-questions", rows = triage_questions, oob = false %}{% include "_request_questions.html" %}{% endwith %}
-    {% with rows = triage_subrequests %}{% include "_triage_subrequests.html" %}{% endwith %}
+    {% with sr = sr_form, offers = offers_required_by, required_by = triage_kept.required_by if triage_kept else (ticket.required_by.isoformat() if ticket.required_by else ""), due_on = triage_kept.due_on if triage_kept else (ticket.due_on.isoformat() if ticket.due_on else ""), due_reason = triage_kept.due_reason if triage_kept else "", has_due = ticket.due_on is not none %}{% include "_triage_dates.html" %}{% endwith %}
+    {% with div_id = "triage-questions", rows = triage_questions, oob = false, sr = sr_form %}{% include "_request_questions.html" %}{% endwith %}
+    {% with rows = triage_subrequests, sr = sr_form %}{% include "_triage_subrequests.html" %}{% endwith %}
     {% if can_create_category %}
     <details class="tp-item" {{ "open" if triage_kept.new_category_name else "" }}>
       <summary>Create a new category instead</summary>
@@ -336,7 +337,7 @@
 
   {% elif card == "link" %}
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/link" hx-post="/tickets/{{ ticket.number }}/link" hx-target="main" hx-swap="innerHTML">
-    <label>Ticket number of the Major Incident or Problem (for example 1042)
+    <label>Ticket number of the major incident or problem (for example 1042)
       <input type="text" name="parent_number" maxlength="40" value="{{ card_values.get('parent_number', '') }}" required />
     </label>
     <button type="submit" class="btn btn-primary">Link</button>

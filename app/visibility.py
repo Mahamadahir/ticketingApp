@@ -30,6 +30,7 @@ from app.models import (
     MessageDirection,
     Team,
     TeamMembership,
+    TicketType,
     Ticket,
     UserPermission,
     TicketEscalator,
@@ -229,8 +230,11 @@ def may_edit_answers(user: User, ticket: Ticket, levels: AccessContext) -> bool:
 
 def may_set_due(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Who may set or move a ticket's Due date (app/required_by.py): only agents who work the ticket, never
-    the requester. (Whoever triages an untriaged ticket can give it a Due date on the triage form.)"""
+    the requester. (Whoever triages an untriaged ticket can give it a Due date on the triage form.) Only a service request
+    has a Due date (#372): never an incident, major incident or problem."""
     if ticket.status in FINISHED_STATUSES or user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
+        return False
+    if ticket.type != TicketType.SERVICE_REQUEST:
         return False
     return ticket_access(user, ticket, levels) == Access.WORK
 

@@ -3,7 +3,8 @@
 Impact (how many people) x urgency (how bad for them) gives a priority, P1 to P4.
 The priority picks two targets, first response and resolution, which are admin
 settings (app/settings_store.py), never constants. The clock is 24/7 and stops while
-the ticket is Awaiting user (Scheduled does not stop it). A ticket with a Due date
+the ticket is Awaiting user, and while an incident, major incident or problem is Scheduled (`ticket_types.pauses_sla`;
+a service request's Scheduled does not stop it, its Due date is the target). A service request with a Due date
 (app/required_by.py) is measured against the end of that day in the requester's time zone
 instead of the resolution target, and the wait never moves that date.
 
@@ -27,9 +28,10 @@ from typing import Optional
 from sqlalchemy import and_, case, func, null, or_, select as sa_select
 from sqlmodel import Session
 
-from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketStatus
+from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketStatus, TicketType
 from app.settings_store import SLA_AT_RISK_PERCENT, get_int_setting, sla_key
 from app.time_zones import end_of_day_for_email
+from app.ticket_types import pauses_sla, scheduled_date
 from app.ticket_service import EVENT_PRIORITY_CHANGED, EVENT_SLA_START_CHANGED, record_event
 
 
@@ -98,11 +100,14 @@ SLA_START_SQL = func.coalesce(Ticket.sla_starts_at, Ticket.created_at)  # sla_st
 
 def due_date_is_target(ticket: Ticket) -> bool:
     """Whether the Due date is the ticket's resolution target: it has one and has not been reopened since (a reopen
-    restarts the target from the priority instead). The one place that decides it; SQL uses `DUE_DATE_IS_TARGET_SQL`."""
-    return ticket.due_on is not None and ticket.resolution_restarted_at is None
+    restarts the target from the priority instead). Only a service request has a Due date (#372): any other type is
+    measured by its priority whatever is stored. The one place that decides it; SQL uses `DUE_DATE_IS_TARGET_SQL`."""
+    return ticket.type == TicketType.SERVICE_REQUEST and ticket.due_on is not None and ticket.resolution_restarted_at is None
 
 
-DUE_DATE_IS_TARGET_SQL = and_(Ticket.due_on.is_not(None), Ticket.resolution_restarted_at.is_(None))
+DUE_DATE_IS_TARGET_SQL = and_(
+    Ticket.type == TicketType.SERVICE_REQUEST, Ticket.due_on.is_not(None), Ticket.resolution_restarted_at.is_(None),
+)
 
 
 def resolution_start(ticket: Ticket) -> datetime:
@@ -198,16 +203,14 @@ def describe_priority(ticket: Ticket) -> Optional[str]:
     return f"{ticket.priority.upper()} ({ticket.impact} impact, {ticket.urgency} urgency)"
 
 
-# Statuses in which the SLA clock is paused. Scheduled is not one: the work is planned, not waiting on anyone.
-PAUSING_STATUSES = (TicketStatus.AWAITING_USER,)
-
-
 def on_status_change(
     session: Session, ticket: Ticket, previous: TicketStatus, new: TicketStatus, now: datetime,
     resolved_at_before: Optional[datetime] = None,
 ) -> None:
-    """Called by `set_status` on every change. Awaiting user stops the clock; leaving it starts the clock again and pushes
-    the deadlines out by the time spent waiting. A Due date never moves: the ticket is shown as paused, the date stays.
+    """Called by `set_status` on every change. Awaiting user stops the clock, and so does Scheduled on an incident, major
+    incident or problem (`ticket_types.pauses_sla`); leaving it starts the clock again and pushes the deadlines out by the
+    time spent waiting. A Due date never moves: the ticket is shown as paused, the date stays. Leaving Scheduled clears the
+    Scheduled-for date and its reason.
     Resolving or closing an open ticket that no agent has emailed counts as its first response, whoever or whatever did it
     (an agent, the mailbox-change job, auto-resolve, bulk resolve). Reopening a finished ticket restarts the resolution
     target from now, keeping the first resolution on record; `resolved_at_before` is the resolution time `set_status` has
@@ -216,13 +219,32 @@ def on_status_change(
         ticket.first_responded_at = now
     if previous in FINISHED_STATUSES and new not in FINISHED_STATUSES:
         _restart_resolution(session, ticket, now, resolved_at_before)
-    if new in PAUSING_STATUSES and ticket.sla_paused_at is None:
+    if previous == TicketStatus.SCHEDULED and new != TicketStatus.SCHEDULED:
+        ticket.scheduled_for = ticket.scheduled_reason = None
+    if pauses_sla(ticket.type, new):
+        if ticket.sla_paused_at is None:
+            ticket.sla_paused_at = now
+    elif ticket.sla_paused_at is not None:
+        _end_pause(session, ticket, now)
+
+
+def _end_pause(session: Session, ticket: Ticket, now: datetime) -> None:
+    """The clock runs again: what was waited is added to the time paused and the deadlines move out by it."""
+    waited = max(0, int((now - _aware(ticket.sla_paused_at)).total_seconds()))
+    ticket.sla_paused_seconds += waited
+    ticket.sla_paused_at = None
+    recalculate_deadlines(session, ticket)
+
+
+def follow_type_change(session: Session, ticket: Ticket, now: Optional[datetime] = None) -> None:
+    """The ticket's type has just changed: a Scheduled ticket's pause follows the new type's rule (a service request's
+    Scheduled does not pause; the others' does). Called by `triage.change_type` after the dates have been moved."""
+    now = now or datetime.now(timezone.utc)
+    should_pause = pauses_sla(ticket.type, ticket.status)
+    if should_pause and ticket.sla_paused_at is None:
         ticket.sla_paused_at = now
-    elif previous in PAUSING_STATUSES and new not in PAUSING_STATUSES and ticket.sla_paused_at is not None:
-        waited = max(0, int((now - _aware(ticket.sla_paused_at)).total_seconds()))
-        ticket.sla_paused_seconds += waited
-        ticket.sla_paused_at = None
-        recalculate_deadlines(session, ticket)
+    elif not should_pause and ticket.sla_paused_at is not None:
+        _end_pause(session, ticket, now)
 
 
 def _restart_resolution(session: Session, ticket: Ticket, now: datetime, resolved_at_before: Optional[datetime]) -> None:
@@ -301,7 +323,7 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int) -> SlaView:
             text += f" ({_date_label(ticket)})"
         return SlaView("breached" if late else "met", text, due, _date_which(ticket))
     if ticket.sla_paused_at is not None:  # the wait is shown, but a Due date does not move for it
-        return SlaView("paused", "paused (awaiting user)")
+        return SlaView("paused", "paused (awaiting user)" if ticket.status != TicketStatus.SCHEDULED else f"paused ({paused_text(ticket)})")
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None:
         due, which = ticket.first_response_due_at, "first response"
     elif ticket.resolution_due_at is not None:
@@ -338,7 +360,7 @@ def queue_sla(ticket: Ticket, view: SlaView, now: datetime) -> QueueSla:
     if view.state == "none":
         return QueueSla("gray", "No SLA until triaged" if ticket.triaged_at is None else "No SLA")
     if view.state == "paused":
-        return QueueSla("blue", "Paused · waiting on requester")
+        return QueueSla("blue", f"Paused · {paused_text(ticket)}")
     if ticket.status in FINISHED_STATUSES:
         return QueueSla("red", "Missed · resolved late") if view.state == "breached" else QueueSla("green", "Met · resolved in time")
     remaining = _aware(view.due) - now
@@ -369,6 +391,14 @@ class SlaRow:
     text: str  # in words, as queue_sla's are
 
 
+def paused_text(ticket: Ticket) -> str:
+    """Why the clock is stopped, in words: "scheduled for 5 Dec 2026" or "waiting on requester"."""
+    if ticket.status == TicketStatus.SCHEDULED:
+        day = scheduled_date(ticket)
+        return f"scheduled for {day:%d %b %Y}" if day is not None else "scheduled"
+    return "waiting on requester"
+
+
 def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime], ticket: Ticket, now: datetime,
                at_risk_percent: int, paused_seconds: int = 0, minus_pause: bool = False,
                start: Optional[datetime] = None) -> Optional[SlaRow]:
@@ -384,7 +414,7 @@ def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime],
         taken = _span(max(timedelta(0), spent))
         return SlaRow(label, "red", f"Missed · {taken}") if _aware(done_at) > due else SlaRow(label, "green", f"Met · {taken}")
     if ticket.sla_paused_at is not None:
-        return SlaRow(label, "blue", "Paused · waiting on requester")
+        return SlaRow(label, "blue", f"Paused · {paused_text(ticket)}")
     remaining = due - now
     if remaining.total_seconds() < 0:
         return SlaRow(label, "red", f"Breached {_span(remaining)} ago")

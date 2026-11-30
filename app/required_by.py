@@ -15,6 +15,10 @@ the ticket from the request type's queue lead time before it.
 - A ticket with no Required by can still be given a Due date by an agent. Scheduled needs one
   (`prepare_scheduled`, called by every way of setting that status).
 - Awaiting user pauses the SLA clock but never moves Due.
+- Only a service request has a Due date or a Required by (#372, `ticket_types.takes_due_date`); every function here
+  that sets one refuses it on another type, so the rule does not rest on the form. An incident, major incident or
+  problem may instead be Scheduled for a day and a reason (`Ticket.scheduled_for`, `prepare_scheduled`): never an SLA
+  target, the clock pauses meanwhile. Retyping away from a service request clears Due and Required by (`clear_dates`).
 
 The requester gives Required by when raising the request and can change it in the portal at any time while the
 ticket is open; agents who work the ticket can set, change or clear it (`visibility.may_set_required_by`). A date
@@ -33,7 +37,8 @@ from app.audit import log_action
 from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketStatus
 from app.settings_store import DUE_DAYS_BEFORE_REQUIRED_BY, count_setting
 from app.sla import recalculate_deadlines
-from app.ticket_service import EVENT_DUE_CHANGED, EVENT_REQUIRED_BY_CHANGED, record_event
+from app.ticket_service import EVENT_DUE_CHANGED, EVENT_REQUIRED_BY_CHANGED, EVENT_SCHEDULED_FOR_CHANGED, record_event
+from app.ticket_types import takes_due_date
 from app.time_zones import morning_of, scheduled_morning_hour, zone_for_email
 
 MAX_DAYS_AHEAD = 3650  # a sanity bound on typing, not a business rule
@@ -121,6 +126,8 @@ def set_required_by(
     if ticket.status in FINISHED_STATUSES:
         raise RequiredByError("The Required by date of a resolved or closed request cannot be changed")
     if value is not None:
+        if not takes_due_date(ticket.type):
+            raise RequiredByError("Only a service request has a Required by date")
         if not offers_required_by(session, ticket):
             raise RequiredByError("This kind of request does not take a Required by date")
         today = today or datetime.now(timezone.utc).date()
@@ -183,6 +190,8 @@ def set_due(
     reason = (reason or "").strip()
     if len(reason) > MAX_REASON_LENGTH:
         raise RequiredByError(f"Keep the reason under {MAX_REASON_LENGTH} characters")
+    if value is not None and not takes_due_date(ticket.type):
+        raise RequiredByError("Only a service request has a Due date: an incident, major incident or problem is measured by its priority")
     if ticket.status in FINISHED_STATUSES and not reopening:
         raise RequiredByError("The Due date of a resolved or closed request cannot be changed")
     today = today or requester_today(session, ticket)
@@ -219,9 +228,14 @@ def prepare_scheduled(
     session: Session, ticket: Ticket, due_text: Optional[str], reason: Optional[str], actor_email: str
 ) -> None:
     """Called before ANY way of setting Scheduled (the status buttons, the Email user and Add note status
-    dropdown, reopening to it): the status needs a date, which is the Due date. The date typed in the form is
-    used (and moves Due, with the reason, when it differs); with none typed the ticket's own is used; with
-    neither the status is refused. A date already past is refused, as the ticket would only come straight back."""
+    dropdown, reopening to it): the status needs a date. For a service request it is the Due date: the date typed in the
+    form is used (and moves Due, with the reason, when it differs); with none typed the ticket's own is used; with
+    neither the status is refused. For an incident, major incident or problem it is the Scheduled-for date, with a
+    reason, kept in `scheduled_for` and `scheduled_reason` and never an SLA target (#372); the form's date box is the same
+    one. A date already past is refused, as the ticket would only come straight back."""
+    if not takes_due_date(ticket.type):
+        _prepare_scheduled_for(session, ticket, due_text, reason, actor_email)
+        return
     typed = parse_due(due_text)
     value = typed or ticket.due_on
     if value is None:
@@ -231,9 +245,61 @@ def prepare_scheduled(
         set_due(session, ticket, typed, reason, actor_email, reopening=ticket.status in FINISHED_STATUSES)
     elif value < requester_today(session, ticket):
         raise RequiredByError("The Due date is already past: choose the day the work is planned for")
+    _refuse_morning_started(session, ticket, value)
+
+
+def _refuse_morning_started(session: Session, ticket: Ticket, value: date) -> None:
     if morning_of(value, zone_for_email(session, ticket.requester_email), scheduled_morning_hour(session)) <= datetime.now(timezone.utc):
         # The morning job would take it straight back to Open and tell the assignee it is due today.
         raise RequiredByError("The morning of that day has already started: choose a later day for Scheduled")
+
+
+def _prepare_scheduled_for(
+    session: Session, ticket: Ticket, text: Optional[str], reason: Optional[str], actor_email: str
+) -> None:
+    """The date and reason of a Scheduled incident, major incident or problem. Both are needed (the typed ones, else the
+    ones the ticket already has). Sets the two columns and records a ticket event when they change; set_status clears
+    them when the ticket leaves Scheduled."""
+    typed = parse_required_by(text, "Scheduled for")
+    value = typed or ticket.scheduled_for
+    reason = (reason or "").strip() or (ticket.scheduled_reason or "")
+    if value is None:
+        raise RequiredByError("Scheduled needs a date: enter the Scheduled for date")
+    if not reason:
+        raise RequiredByError("Say why the ticket is Scheduled (for example: the user is busy until Friday)")
+    if len(reason) > MAX_REASON_LENGTH:
+        raise RequiredByError(f"Keep the reason under {MAX_REASON_LENGTH} characters")
+    today = requester_today(session, ticket)
+    if value < today:
+        raise RequiredByError("The Scheduled for date is already past: choose the day the work is planned for")
+    if value > today + timedelta(days=MAX_DAYS_AHEAD):
+        raise RequiredByError("That Scheduled for date is too far ahead")
+    _refuse_morning_started(session, ticket, value)
+    before = ticket.scheduled_for
+    ticket.scheduled_for, ticket.scheduled_reason = value, reason
+    session.add(ticket)
+    if value != before:
+        record_event(
+            session, ticket, EVENT_SCHEDULED_FOR_CHANGED, actor_email,
+            before.isoformat() if before else None, value.isoformat(), reason,
+        )
+        log_action(session, actor_email, "ticket", ticket.id, "scheduled_for_changed", f"{before or 'none'} -> {value}: {reason}")
+
+
+def clear_dates(session: Session, ticket: Ticket, actor_email: str, why: str) -> None:
+    """The ticket is no longer a service request: Due and Required by are cleared, each with its ticket event. The
+    deadlines are not recalculated here: the caller does, once the type is changed (`triage.change_type`)."""
+    if ticket.required_by is not None:
+        before = ticket.required_by
+        ticket.required_by = None
+        record_event(session, ticket, EVENT_REQUIRED_BY_CHANGED, actor_email, before.isoformat(), None, why)
+        log_action(session, actor_email, "ticket", ticket.id, "required_by_changed", f"{before} -> none: {why}")
+    if ticket.due_on is not None:
+        before = ticket.due_on
+        ticket.due_on, ticket.due_set_by_hand = None, False
+        record_event(session, ticket, EVENT_DUE_CHANGED, actor_email, before.isoformat(), None, why)
+        log_action(session, actor_email, "ticket", ticket.id, "due_changed", f"{before} -> none: {why}")
+    session.add(ticket)
 
 
 def apply_form_dates(
