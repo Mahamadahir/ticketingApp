@@ -1701,6 +1701,7 @@
       "summary": "Followers: people copied on a ticket's public emails.",
       "tables": [],
       "tests": [
+        "tests/test_acknowledgement.py",
         "tests/test_bell_access.py",
         "tests/test_follower_updates.py",
         "tests/test_followers.py",
@@ -1789,7 +1790,10 @@
         "GraphClient"
       ],
       "file": "app/graph_client.py",
-      "functions": [],
+      "functions": [
+        "end_with_blank_line",
+        "plain_to_html"
+      ],
       "imported_by": [
         "app.attachment_retries",
         "app.email_reactions",
@@ -1980,7 +1984,8 @@
         "ignored_as_never_follow",
         "record_first_message",
         "record_reply",
-        "store_files"
+        "store_files",
+        "ticket_subject"
       ],
       "imported_by": [
         "app.attachment_retries",
@@ -4772,6 +4777,7 @@
         "tests/test_auto_close_chase.py",
         "tests/test_bulk_resolve.py",
         "tests/test_email_header.py",
+        "tests/test_inbound_mail.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_msp.py",
@@ -7849,6 +7855,7 @@
       "classes": [],
       "file": "app/telemetry.py",
       "functions": [
+        "quiet_http_client_logging",
         "start_telemetry"
       ],
       "imported_by": [
@@ -8189,6 +8196,7 @@
         "tests/test_due_date.py",
         "tests/test_email_preview.py",
         "tests/test_email_reactions.py",
+        "tests/test_inbound_mail.py",
         "tests/test_linked_identities.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_msp_mail.py",
@@ -8547,6 +8555,7 @@
       "summary": "The background worker (phase 2C): `python -m app.worker`.",
       "tables": [],
       "tests": [
+        "tests/test_wiring_3f.py",
         "tests/test_worker.py"
       ]
     }
@@ -8750,6 +8759,12 @@
       "env": "APPLICATIONINSIGHTS_CONNECTION_STRING",
       "name": "applicationinsights_connection_string",
       "type": "str"
+    },
+    {
+      "default": "1.0",
+      "env": "APPLICATIONINSIGHTS_SAMPLING_RATIO",
+      "name": "applicationinsights_sampling_ratio",
+      "type": "float"
     },
     {
       "default": "5 * 1024",
