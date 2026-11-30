@@ -67,6 +67,8 @@ param uvicornWorkers int = 2
 param logRetentionDays int = 30
 @description('Daily ingestion cap for Log Analytics in GB. -1 for no cap.')
 param logDailyCapGb int = 1
+// Share of traces Application Insights keeps (above 0, at most 1); lower it to cut ingestion. 1.0 keeps everything.
+param appInsightsSamplingRatio string = '1.0'
 
 param purgeProtection bool = false
 
@@ -408,6 +410,7 @@ var commonEnv = [
   { name: 'STORAGE_ACCOUNT_NAME', value: storage.outputs.name }
   { name: 'STORAGE_CONTAINER', value: storageContainerName }
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
+  { name: 'APPLICATIONINSIGHTS_SAMPLING_RATIO', value: appInsightsSamplingRatio }
   { name: 'SSO_TENANT_ID', value: ssoTenantId }
   { name: 'SSO_CLIENT_ID', value: ssoClientId }
   { name: 'GRAPH_TENANT_ID', value: graphTenantId }

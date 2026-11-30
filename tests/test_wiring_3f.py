@@ -61,7 +61,7 @@ def test_it_starts_with_the_connection_string_and_skips_approval_links(monkeypat
 
     assert start_telemetry(lambda **kwargs: calls.append(kwargs)) is True
 
-    assert calls == [{"connection_string": "InstrumentationKey=abc"}]
+    assert calls == [{"connection_string": "InstrumentationKey=abc", "sampling_ratio": 1.0}]
     import os
 
     for name in EXCLUSION_VARIABLES:
@@ -109,3 +109,86 @@ def test_the_real_package_is_importable():
 
     assert callable(configure_azure_monitor)
     assert telemetry.EXCLUDED_URLS == ("/approvals/", "/feedback/", "/reopen/")
+
+
+# ---- Azure SDK HTTP logging and the sampling ratio (#367) ----------------------------
+
+
+@pytest.fixture
+def root_at_info(monkeypatch):
+    """The worker's root logger level, with the Azure and httpx loggers back to inheriting it."""
+    import logging
+
+    monkeypatch.setattr(logging.getLogger(), "level", logging.INFO)
+    names = ("azure", "azure.core.pipeline.policies.http_logging_policy", "httpx")
+    saved = {name: logging.getLogger(name).level for name in names}
+    for name in names:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    yield
+    for name, level in saved.items():
+        logging.getLogger(name).setLevel(level)
+
+
+def _assert_http_loggers_quiet_and_app_loud():
+    import logging
+
+    assert logging.getLogger("azure").getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("azure.core.pipeline.policies.http_logging_policy").getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("app.worker").getEffectiveLevel() == logging.INFO
+    assert logging.getLogger("uvicorn.access").level == logging.NOTSET  # not lowered here
+
+
+def test_quieting_the_http_loggers_leaves_the_apps_own_loggers_at_info(root_at_info):
+    import logging
+
+    assert logging.getLogger("azure.core.pipeline.policies.http_logging_policy").getEffectiveLevel() == logging.INFO
+    telemetry.quiet_http_client_logging()
+    _assert_http_loggers_quiet_and_app_loud()
+
+
+def test_the_worker_start_up_quiets_the_http_loggers(root_at_info, monkeypatch):
+    from app import worker
+
+    monkeypatch.setattr(worker, "unsafe_setting_errors", lambda config: ["stop here"])  # returns 2 before any scheduler
+    assert worker.main() == 2
+    _assert_http_loggers_quiet_and_app_loud()
+
+
+def test_the_web_app_start_up_quiets_the_http_loggers(root_at_info):
+    import importlib
+
+    import app.main
+
+    importlib.reload(app.main)
+    _assert_http_loggers_quiet_and_app_loud()
+
+
+def test_the_configured_sampling_ratio_is_passed_on(monkeypatch):
+    monkeypatch.setattr(settings, "applicationinsights_connection_string", "InstrumentationKey=abc")
+    monkeypatch.setattr(settings, "applicationinsights_sampling_ratio", 0.25)
+    calls = []
+
+    start_telemetry(lambda **kwargs: calls.append(kwargs))
+
+    assert calls[0]["sampling_ratio"] == 0.25
+
+
+def test_the_sampling_ratio_defaults_to_keeping_everything():
+    assert Settings().applicationinsights_sampling_ratio == 1.0
+
+
+@pytest.mark.parametrize("ratio", [0, -1, 1.5])
+def test_an_out_of_range_sampling_ratio_is_refused_at_start_up(ratio):
+    from app.config import unsafe_setting_errors
+
+    errors = unsafe_setting_errors(Settings(env="dev", applicationinsights_sampling_ratio=ratio))
+    assert any("APPLICATIONINSIGHTS_SAMPLING_RATIO" in e for e in errors)
+
+
+@pytest.mark.parametrize("ratio", [0.25, 1, 1.0])
+def test_an_in_range_sampling_ratio_is_accepted(ratio):
+    from app.config import unsafe_setting_errors
+
+    errors = unsafe_setting_errors(Settings(env="dev", applicationinsights_sampling_ratio=ratio))
+    assert not any("APPLICATIONINSIGHTS_SAMPLING_RATIO" in e for e in errors)

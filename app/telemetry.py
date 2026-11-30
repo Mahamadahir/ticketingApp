@@ -30,6 +30,21 @@ def _exclude_credentials_from_requests() -> None:
         os.environ[name] = ",".join(present + [pattern for pattern in EXCLUDED_URLS if pattern not in present])
 
 
+# Loggers that write a line for every HTTP call at INFO. The worker runs the root logger at INFO, so without
+# this the Azure SDK's HTTP logging policy writes every header of every call, including Application
+# Insights' own uploads (which are then exported and cause more uploads). `azure` also covers
+# azure-storage-blob and azure-identity. `httpx` logs "HTTP Request: ..." once per Graph/Teams call.
+# The app's own loggers and uvicorn's access log are left alone.
+CHATTY_HTTP_LOGGERS = ("azure", "httpx")
+
+
+def quiet_http_client_logging() -> None:
+    """Sets the chatty HTTP client loggers to WARNING. Call at start-up in every role, before
+    start_telemetry(), whether or not telemetry is configured."""
+    for name in CHATTY_HTTP_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def start_telemetry(configure: Optional[Callable[..., None]] = None) -> bool:
     """Starts telemetry if it is configured. Returns whether it started. Never raises: losing
     telemetry must not stop the app or the worker. Call it before the web app is built, so the
@@ -42,7 +57,10 @@ def start_telemetry(configure: Optional[Callable[..., None]] = None) -> bool:
     try:
         if configure is None:
             from azure.monitor.opentelemetry import configure_azure_monitor as configure
-        configure(connection_string=connection_string)
+        ratio = settings.applicationinsights_sampling_ratio
+        if not 0 < ratio <= 1:
+            ratio = 1.0  # the start-up check refuses the app with a message; never hand the exporter a bad value
+        configure(connection_string=connection_string, sampling_ratio=ratio)
     except Exception:
         log.warning("Application Insights could not be started; carrying on without telemetry", exc_info=True)
         return False
