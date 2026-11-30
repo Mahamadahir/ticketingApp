@@ -13,6 +13,7 @@ from sqlmodel import Session, select
 
 from app.settings_store import DEFAULT_TRIAGE_TEAM, get_int_setting
 from app.teams import queue_new_ticket
+from app.ticket_types import scheduled_date
 from app.time_zones import note_requester
 from app.models import (
     FINISHED_STATUSES,
@@ -44,6 +45,7 @@ EVENT_APPROVAL_SELF_APPROVED = "approval_self_approved"  # the requester is an a
 EVENT_APPROVAL_WITHDRAWN = "approval_withdrawn"  # the requester withdrew the request while it waited (detail: how many had not answered)
 EVENT_REQUIRED_BY_CHANGED = "required_by_changed"  # a service request's Required by date was set, changed or cleared
 EVENT_DUE_CHANGED = "due_changed"  # the Due date was set, moved or cleared (detail: the reason)
+EVENT_SCHEDULED_FOR_CHANGED = "scheduled_for_changed"  # an incident, major incident or problem was Scheduled for a day (detail: the reason)
 EVENT_SLA_START_CHANGED = "sla_start_changed"  # the SLA clock was set to start later than the ticket (from: before, to: after)
 EVENT_ANSWER_CHANGED = "answer_changed"  # a form answer was given or changed (detail: the question)
 EVENT_SUBREQUEST = "subrequest_created"  # on the request: to_value is the sub-ticket made from a template (#118)
@@ -75,7 +77,7 @@ class NotTriaged(Exception):
 
 
 class ScheduledNeedsDate(Exception):
-    """Raised when a ticket without a Due date is set to Scheduled: that status is a plan for a day."""
+    """Raised when a ticket without a date is set to Scheduled: that status is a plan for a day (a service request's Due date, another type's Scheduled-for date)."""
 
 
 # ASCII digits only (\d would also accept digits from other scripts), no leading zero (one spelling
@@ -196,7 +198,7 @@ def set_status(
     """Moves the ticket to a new status. Returns False, changing nothing,
     when it is already there. A sub-ticket's change re-derives its original's status.
     Resolved is refused unless by_resolution is set, which only app/resolution.py does. Scheduled is refused
-    on a ticket with no Due date (callers ask for it first: app/required_by.py, `prepare_scheduled`), except
+    on a ticket with no date (a service request's Due date, another type's Scheduled-for date; callers ask for it first: app/required_by.py, `prepare_scheduled`), except
     for a split original whose status follows its parts (`from_parts`). Closed from any status but Resolved needs
     resolution notes on the ticket first (ClosingNeedsNotes), except by approval, `by_reclose` or `from_parts`."""
     previous = ticket.status
@@ -214,7 +216,7 @@ def set_status(
         and not (by_approval or by_reclose or from_parts) and not (ticket.resolution_notes or "").strip()
     ):
         raise ClosingNeedsNotes()
-    if new_status == TicketStatus.SCHEDULED and ticket.due_on is None and not from_parts:
+    if new_status == TicketStatus.SCHEDULED and not from_parts and scheduled_date(ticket) is None:
         raise ScheduledNeedsDate()
 
     if ticket.split_from_id is not None:

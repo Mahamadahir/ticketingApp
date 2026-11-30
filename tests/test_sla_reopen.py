@@ -5,7 +5,7 @@ a reopened ticket once, for that first resolution."""
 from datetime import date, datetime, timedelta, timezone
 
 from app import sla
-from app.models import TicketSource, TicketStatus
+from app.models import TicketSource, TicketStatus, TicketType
 from app.reopening import reclose_ticket, reopen_ticket
 from app.resolution import resolve_ticket
 from app.sla import Level
@@ -20,8 +20,8 @@ def aware(value):
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def triaged(db_session, impact=Level.HIGH, urgency=Level.HIGH, requester="jo@example.com"):
-    ticket = create_ticket(db_session, subject="Forward my mail", requester_email=requester, source=TicketSource.PORTAL)
+def triaged(db_session, impact=Level.HIGH, urgency=Level.HIGH, requester="jo@example.com", ticket_type=TicketType.SERVICE_REQUEST):
+    ticket = create_ticket(db_session, subject="Forward my mail", requester_email=requester, source=TicketSource.PORTAL, ticket_type=ticket_type)
     ticket.triaged_at = datetime.now(timezone.utc)
     ticket.status = TicketStatus.OPEN
     if impact is not None:

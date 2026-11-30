@@ -250,7 +250,7 @@ def test_major_incidents_count_duration_and_linked_tickets(db_session):
     ]
     assert report.rows[1][5] is None
     facts = notes(report)
-    assert facts["Major Incidents opened in the range"] == "2" and facts["Resolved or closed"] == "1"
+    assert facts["Major incidents opened in the range"] == "2" and facts["Resolved or closed"] == "1"
     assert facts["Mean duration (minutes)"] == "180.0" and facts["Median duration (minutes)"] == "180.0"
     assert facts["Linked tickets in all"] == "4"
 

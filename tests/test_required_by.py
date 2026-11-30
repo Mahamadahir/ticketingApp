@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlmodel import select
 
-from app.models import AuditLog, RequestType, Ticket, TicketStatus, UserRole
+from app.models import AuditLog, RequestType, Ticket, TicketStatus, TicketType, UserRole
 from app.required_by import RequiredByError, parse_required_by
 from app.settings_store import REQUIRED_BY_LEAD_DAYS, set_setting
 from app.sla import sla_view
@@ -355,7 +355,7 @@ def queue_pair(client, db_session):
         ("A-fixed", now + timedelta(days=4), None),
         ("B-required", None, today() + timedelta(days=5)),
     ):
-        ticket = new_ticket(db_session, team)
+        ticket = new_ticket(db_session, team, ticket_type=TicketType.SERVICE_REQUEST)
         ticket.subject, ticket.triaged_at, ticket.status = subject, now, TicketStatus.OPEN
         ticket.category_id, ticket.priority, ticket.first_responded_at = category.id, "p3", now
         ticket.required_by = ticket.due_on = required
@@ -421,7 +421,7 @@ def test_the_countdown_and_pages_say_required_by(client, db_session):
 
 def test_sla_view_marks_a_resolved_dated_ticket_as_required_by(client, db_session):
     ticket = Ticket(
-        subject="x", requester_email="a@example.com", priority="p3", status=TicketStatus.RESOLVED,
+        subject="x", requester_email="a@example.com", priority="p3", status=TicketStatus.RESOLVED, type=TicketType.SERVICE_REQUEST,
         required_by=NOW.date(), due_on=NOW.date(), resolution_due_at=required_by_deadline(NOW.date()), resolved_at=NOW,
     )
 

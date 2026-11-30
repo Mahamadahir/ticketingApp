@@ -22,6 +22,7 @@ from app.notifications import notify_due_today
 from app.run_summary import RunSummary
 from app.splitting import has_sub_tickets
 from app.ticket_service import set_status
+from app.ticket_types import SCHEDULED_DATE_SQL, scheduled_date
 from app.time_zones import morning_of, scheduled_morning_hour, zone_for_email  # morning_of: re-exported for tests
 
 log = logging.getLogger("app.worker")
@@ -36,9 +37,10 @@ def _wake_one(session: Session, ticket_id: int, now: datetime, hour: int) -> boo
         select(Ticket).where(Ticket.id == ticket_id).with_for_update(skip_locked=True).execution_options(populate_existing=True)
     ).first()
     # Read again under the lock: an agent may have moved the ticket or its date since the list was read.
-    if ticket is None or ticket.status != TicketStatus.SCHEDULED or ticket.due_on is None:
+    day = scheduled_date(ticket) if ticket is not None else None
+    if ticket is None or ticket.status != TicketStatus.SCHEDULED or day is None:
         return False
-    if now < morning_of(ticket.due_on, zone_for_email(session, ticket.requester_email), hour):
+    if now < morning_of(day, zone_for_email(session, ticket.requester_email), hour):
         return False
     if has_sub_tickets(session, ticket):
         return False
@@ -47,7 +49,7 @@ def _wake_one(session: Session, ticket_id: int, now: datetime, hour: int) -> boo
     ).first() is not None:
         return False  # waiting for a scheduled mailbox change to start (app/mailbox_changes.py): the mailbox-changes job ends Scheduled
     set_status(session, ticket, TicketStatus.OPEN, None, detail="due today")
-    log_action(session, AUDIT_ACTOR, "ticket", ticket.id, AUDIT_DUE_TODAY, f"Scheduled ticket due {ticket.due_on.isoformat()}, back to Open")
+    log_action(session, AUDIT_ACTOR, "ticket", ticket.id, AUDIT_DUE_TODAY, f"Scheduled ticket due {day.isoformat()}, back to Open")
     notify_due_today(session, ticket)
     return True
 
@@ -62,8 +64,8 @@ def wake_scheduled_tickets(session: Session, now: Optional[datetime] = None) -> 
     ids = session.exec(
         select(Ticket.id).where(
             Ticket.status == TicketStatus.SCHEDULED,
-            Ticket.due_on.is_not(None),
-            Ticket.due_on <= (now + timedelta(days=1)).date(),
+            SCHEDULED_DATE_SQL.is_not(None),
+            SCHEDULED_DATE_SQL <= (now + timedelta(days=1)).date(),
         ).order_by(Ticket.id)
     ).all()
     woken = 0

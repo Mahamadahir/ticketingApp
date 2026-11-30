@@ -252,7 +252,7 @@ def test_sla_edge_cases_finished_without_an_email_due_dates_and_pauses(db_sessio
     make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.CLOSED,
                 first_response_due_at=at("2026-10-05", 12), resolved_at=at("2026-10-06"))
     # Paused, past a Due date: the Due date does not move for the pause, so it is breached.
-    make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER,
+    make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER, ticket_type=TicketType.SERVICE_REQUEST,
                 sla_paused_at=at("2026-10-06"), due_on=at("2026-10-07").date(), resolution_due_at=at("2026-10-08"))
     # Paused, past a target (no Due date): undecided.
     make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER,

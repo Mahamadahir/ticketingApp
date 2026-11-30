@@ -62,6 +62,7 @@ from app.requester_change import NotAllowed, RequesterChangeError, change_reques
 from app.request_questions import QuestionError, answer_rows, form_rows, save_answers
 from app.request_types import active_request_types, request_type_of
 from app.subrequests import TemplateError, after_triage as make_subrequests, answers_changed_note, pending_subjects, preview as preview_subrequests
+from app.ticket_types import scheduled_date, takes_due_date
 from app.required_by import (
     RequiredByError,
     apply_form_dates,
@@ -647,6 +648,7 @@ def triage_subrequests(
     request: Request,
     number: int,
     request_type_id: Optional[str] = None,
+    ticket_type: str = "",
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
@@ -659,8 +661,9 @@ def triage_subrequests(
     pairs = request.query_params.multi_items()
     ticked = [int(v) for k, v in pairs if k == "subrequest_template" and v.isdecimal()]
     listed = [int(v) for k, v in pairs if k == "subrequest_listed" and v.isdecimal()]
-    rows = preview_subrequests(session, ticket, type_id, answers_from_pairs(pairs), listed, ticked) if ticket.triaged_at is None else []
-    return templates.TemplateResponse(request, "_triage_subrequests.html", {"rows": rows, "ticket": ticket, "max_sub_tickets": max_sub_tickets(session)})
+    sr = _form_is_service_request(ticket, ticket_type)  # only a service request has a kind of request, so sub-requests
+    rows = preview_subrequests(session, ticket, type_id, answers_from_pairs(pairs), listed, ticked) if ticket.triaged_at is None and sr else []
+    return templates.TemplateResponse(request, "_triage_subrequests.html", {"rows": rows, "ticket": ticket, "max_sub_tickets": max_sub_tickets(session), "sr": sr})
 
 
 @router.get("/triage-dates", response_class=HTMLResponse)
@@ -671,6 +674,7 @@ def triage_dates(
     due_on: str = "",
     due_reason: str = "",
     has_due: bool = False,
+    ticket_type: str = "",
     impact: str = "",
     urgency: str = "",
     category_id: str = "",
@@ -689,8 +693,16 @@ def triage_dates(
     question_rows = form_rows(session, type_id, ticket if ticket is not None and type_id == ticket.request_type_id else None)
     return _triage_dates(
         request, request_type is not None and request_type.offers_required_by, required_by, due_on, due_reason, has_due,
-        prefill, question_rows,
+        prefill, question_rows, sr=_form_is_service_request(ticket, ticket_type),
     )
+
+
+def _form_is_service_request(ticket: Optional[Ticket], chosen_type: str) -> bool:
+    """Whether the triage form's Type is Service request (the select's value as sent with the htmx call; without one, the
+    ticket's own type): only then are the kind of request, its questions and the Required by and Due boxes shown."""
+    if chosen_type:
+        return chosen_type == TicketType.SERVICE_REQUEST.value
+    return ticket is not None and ticket.type == TicketType.SERVICE_REQUEST
 
 
 def _type_defaults(
@@ -718,14 +730,14 @@ def _type_defaults(
 
 def _triage_dates(
     request: Request, offers: bool, required_by: str, due_on: str, due_reason: str, has_due: bool,
-    prefill: Optional[dict] = None, question_rows: Optional[list] = None,
+    prefill: Optional[dict] = None, question_rows: Optional[list] = None, sr: bool = True,
 ):
     return templates.TemplateResponse(
         request,
         "_triage_dates.html",
         {
             "offers": offers, "required_by": required_by, "due_on": due_on, "due_reason": due_reason,
-            "has_due": has_due, "prefill": prefill, "question_rows": question_rows,
+            "has_due": has_due, "prefill": prefill, "question_rows": question_rows, "sr": sr,
         },
     )
 
@@ -888,7 +900,11 @@ def edit_type(
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
         raise HTTPException(status_code=400, detail="The type cannot be changed while the request waits for approval")
     previous = ticket.type
-    change_type(session, ticket, ticket_type, user.email)
+    try:
+        change_type(session, ticket, ticket_type, user.email)
+    except TriageError as error:
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
     if ticket.type != previous:
         ticket.updated_at = datetime.now(timezone.utc)
         log_action(session, user.email, "ticket", ticket.id, "type_changed", f"{previous.value} -> {ticket.type.value}")
@@ -1324,8 +1340,11 @@ def _ask_for_scheduled_date(
 
 def _check_scheduled_date_given(ticket: Ticket, status_after: Optional[TicketStatus], due_on: Optional[str]) -> None:
     """The preview's own check, so it refuses what the send would: Scheduled with no date anywhere."""
-    if status_after == TicketStatus.SCHEDULED and not (due_on or "").strip() and ticket.due_on is None:
-        raise HTTPException(status_code=400, detail="Scheduled needs a date: enter the Due date")
+    if status_after == TicketStatus.SCHEDULED and not (due_on or "").strip() and scheduled_date(ticket) is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Scheduled needs a date: enter the Due date" if takes_due_date(ticket.type) else "Scheduled needs a date: enter the Scheduled for date",
+        )
 
 
 def _set_status_from_message(
@@ -1342,7 +1361,10 @@ def _set_status_from_message(
     try:
         changed = set_status(session, ticket, new_status, user.email)
     except ScheduledNeedsDate:
-        raise HTTPException(status_code=400, detail="Scheduled needs a date: enter the Due date")
+        raise HTTPException(
+            status_code=400,
+            detail="Scheduled needs a date: enter the Due date" if takes_due_date(ticket.type) else "Scheduled needs a date: enter the Scheduled for date",
+        )
     except (NotTriaged, AwaitingApproval, ResolutionRequired):
         raise HTTPException(status_code=400, detail="That status cannot be set here")
     if changed:
@@ -1707,7 +1729,10 @@ def change_status(
     if status == TicketStatus.NEW:
         raise HTTPException(status_code=400, detail="A ticket only starts in New; it leaves New by being triaged")
     if (
-        status == TicketStatus.SCHEDULED and ticket.status != TicketStatus.SCHEDULED and ticket.triaged_at is not None
+        status == TicketStatus.SCHEDULED and ticket.triaged_at is not None
+        # Choosing Scheduled again on an incident, major incident or problem that is already Scheduled moves its
+        # Scheduled-for date (a service request's Due date moves in its own Due box).
+        and (ticket.status != TicketStatus.SCHEDULED or not takes_due_date(ticket.type))
         and not has_sub_tickets(session, ticket)  # an original follows its parts: check_manual_status says so below
     ):
         # Scheduled is a plan for a day: ask for it first (a reopen to Scheduled included).
@@ -2667,7 +2692,10 @@ def _render_ticket_detail(
         raise card_must_open  # the card is no longer on offer, so there is nowhere in it to show the message
     can_edit_triage = can_work and triaged and unfinished
     can_edit_status = can_work and triaged_actions
-    can_set_required_by = (offers_required_by(session, ticket) or ticket.required_by is not None) and may_set_required_by(user, ticket, levels)
+    can_set_required_by = (
+        takes_due_date(ticket.type) and (offers_required_by(session, ticket) or ticket.required_by is not None)
+        and may_set_required_by(user, ticket, levels)
+    )
     can_set_due = may_set_due(user, ticket, levels)
     editable = {
         "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage, "status": can_edit_status,

@@ -217,6 +217,8 @@ COLUMNS: dict[str, ColumnUse] = {
     "anonymised_requester.address_hash": _use(NOT_PERSON, LABEL, "keyed one-way hash of an anonymised address; the only trace of it, kept so a repeat is recognised"),
     "ticket.split_from_id": _use(NOT_PERSON, LABEL, "a ticket id"),
     "ticket.required_by": _use(NOT_PERSON, LABEL, "a date"),
+    "ticket.scheduled_for": _use(NOT_PERSON, LABEL, "a date"),
+    "ticket.scheduled_reason": _use(TEXT, FREE_TEXT, "agent-written, internal (why a ticket is Scheduled)", anon=SCRUB),
     "ticketescalator.user_id": _use(STAFF, USER_ID),
     "ticketfollower.email": _use(SUBJECT, EMAIL, "tickets the person follows or is copied on", anon=DELETE),
     "ticketfollower.user_id": _use(SUBJECT, USER_ID, "tickets the person follows or is copied on", anon=WITH_ROW),
