@@ -36,6 +36,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 - `messages-via-messages-module` app/forwards.py in `is_forward_message`: select() on Message
 - `messages-via-messages-module` app/mail.py in `own_first_message`: select() on Message (allowed: own_first_message reads only the requester's PUBLIC inbound message, to quote the original in outbound mail; it never returns notes.)
 - `messages-via-messages-module` app/mail_threading.py in `reply_target`: select() on Message
+- `messages-via-messages-module` app/merging.py in `_repoint_pending`: select() on Message
 - `messages-via-messages-module` app/merging.py in `merge_context`: select() on Message
 - `messages-via-messages-module` app/msp.py in `_thread_messages`: select() on Message
 - `messages-via-messages-module` app/msp.py in `dismiss_forward`: select() on Message
@@ -816,7 +817,7 @@ File: `app/followers.py`
 - Functions: `add_follower`, `bare_address`, `cc_list`, `copyable_followers`, `followers_of`, `is_follower`, `normalise_email`, `portal_audience`, `remove_follower`, `uncopied_recipients`
 - Imports: `app.config`, `app.models`, `app.never_follow`, `app.ticket_service`
 - Imported by: `app.approval_groups`, `app.escalation`, `app.follower_updates`, `app.forwards`, `app.inbound`, `app.mail`, `app.merging`, `app.messages`, `app.msp`, `app.notifications`, `app.people_directory`, `app.raising`, `app.reopening`, `app.requester_change`, `app.routers.admin`, `app.routers.portal`, `app.routers.tickets`, `app.teams_conversations`, `app.teams_intake`
-- Tests: `test_acknowledgement.py`, `test_bell_access.py`, `test_follower_updates.py`, `test_followers.py`, `test_forward_mail.py`, `test_inbound_mail.py`, `test_msp_mail.py`, `test_never_follow.py`, `test_portal_new.py`, `test_portal_request.py`, `test_reactions.py`, `test_reopening.py`, `test_reply_notification.py`, `test_requester_bell.py`, `test_requester_change.py`, `test_split_before_triage.py`, `test_withdraw.py`
+- Tests: `test_acknowledgement.py`, `test_bell_access.py`, `test_follower_updates.py`, `test_followers.py`, `test_forward_mail.py`, `test_inbound_mail.py`, `test_merging.py`, `test_msp_mail.py`, `test_never_follow.py`, `test_portal_new.py`, `test_portal_request.py`, `test_reactions.py`, `test_reopening.py`, `test_reply_notification.py`, `test_requester_bell.py`, `test_requester_change.py`, `test_split_before_triage.py`, `test_withdraw.py`
 
 ### `app.forms`
 
@@ -971,7 +972,7 @@ File: `app/mail_threading.py`
 - Functions: `claim_sent_copy`, `norm_subject`, `recipients_of`, `reply_target`
 - Imports: `app.identity`, `app.models`, `app.outbox`, `app.subscriptions`
 - Imported by: `app.email_reactions`, `app.mail`
-- Tests: `test_forward_join.py`, `test_mail_threading.py`
+- Tests: `test_forward_join.py`, `test_mail_threading.py`, `test_merging.py`
 
 ### `app.mailbox_changes`
 
@@ -1023,7 +1024,7 @@ Merging duplicate tickets (#381). Nothing here commits: the route does, so the m
 File: `app/merging.py`
 
 - Classes: `MergeError`, `Plan`, `Refusal`, `Result`, `SourceView`
-- Functions: `build_plan`, `display_name`, `follow`, `into_itself`, `linked_count`, `merge_context`, `merge_tickets`, `not_found`, `refusal`, `same_person`, `suggested_survivor`
+- Functions: `build_plan`, `display_name`, `follow`, `into_itself`, `linked_count`, `merge_context`, `merge_tickets`, `not_found`, `refusal`, `same_person`, `sane_numbers`, `suggested_survivor`
 - Imports: `app.audit`, `app.followers`, `app.identity`, `app.messages`, `app.models`, `app.notifications`, `app.settings_store`, `app.splitting`, `app.status_display`, `app.ticket_service`, `app.visibility`
 - Imported by: `app.inbound`, `app.routers.merging`, `app.routers.portal`, `app.routers.tickets`
 - Tests: `test_merging.py`

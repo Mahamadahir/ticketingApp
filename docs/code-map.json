@@ -1718,6 +1718,7 @@
         "tests/test_followers.py",
         "tests/test_forward_mail.py",
         "tests/test_inbound_mail.py",
+        "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_never_follow.py",
         "tests/test_portal_new.py",
@@ -2426,7 +2427,8 @@
       "tables": [],
       "tests": [
         "tests/test_forward_join.py",
-        "tests/test_mail_threading.py"
+        "tests/test_mail_threading.py",
+        "tests/test_merging.py"
       ]
     },
     {
@@ -2673,6 +2675,7 @@
         "not_found",
         "refusal",
         "same_person",
+        "sane_numbers",
         "suggested_survivor"
       ],
       "imported_by": [
@@ -8837,6 +8840,12 @@
         "detail": "select() on Message",
         "file": "app/mail_threading.py",
         "in": "reply_target",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/merging.py",
+        "in": "_repoint_pending",
         "rule": "messages-via-messages-module"
       },
       {

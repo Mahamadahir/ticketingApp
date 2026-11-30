@@ -7,7 +7,8 @@
 {% set total_files = plan.views|map(attribute="files")|map("length")|sum %}
 <section class="card" aria-labelledby="moves-heading">
   <h2 id="moves-heading">2. What moves to {{ s.reference }}</h2>
-  <p class="note">Messages keep their sender and date and are tagged with the ticket they came from. Files stay with their message. Internal notes stay internal.</p>
+  <p class="note">Messages keep their sender and date and are tagged with the ticket they came from. Files stay with their message. Internal notes stay internal.
+    {{ plan.survivor_requester }} will see the moved messages that are public, including what the other requesters wrote and what IT Support wrote to them, in the same conversation.</p>
   <div class="moves">
     <div class="mv head"><div>From</div><div>Messages</div><div>Files</div><div>Followers</div></div>
     {% for v in plan.views %}
@@ -49,7 +50,7 @@
   {% if plan.requesters %}
   <label class="field-check"><input type="checkbox" name="add_followers" value="1"{{ " checked" if add_followers else "" }} />
     Add {{ plan.requesters|map(attribute=0)|join(" and ") }} as {{ "a follower" if plan.requesters|length == 1 else "followers" }} of {{ s.reference }}</label>
-  <p class="note">{% if add_followers %}{{ plan.requesters|map(attribute=0)|join(" and ") }} will be copied on emails to {{ plan.survivor_requester }} and can read {{ s.reference }}'s public messages in the portal, including what {{ plan.survivor_requester }} and IT Support wrote. Untick this to keep the conversation private to {{ plan.survivor_requester }}.{% else %}They will not follow {{ s.reference }}, so they cannot read it in the portal. A reply they send to the old number still reaches IT Support and adds them as a follower.{% endif %}</p>
+  <p class="note">{% if add_followers %}{{ plan.requesters|map(attribute=0)|join(" and ") }} will be copied on emails to {{ plan.survivor_requester }} and can read {{ s.reference }}'s public messages in the portal, including what {{ plan.survivor_requester }} and IT Support wrote.{% else %}They will not follow {{ s.reference }}, so they cannot read it in the portal. A reply they send to the old number still reaches IT Support and adds them as a follower.{% endif %}</p>
   {% else %}
   <p class="note">Everyone involved is already the requester of {{ s.reference }}, so nobody needs to be added or emailed.</p>
   {% endif %}

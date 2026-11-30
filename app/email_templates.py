@@ -217,8 +217,7 @@ REGISTRY: dict[str, TemplateDef] = {
             body_default=(
                 "Your request {reference} ({subject}) is the same issue as {survivor_reference} ({survivor_subject}), which IT Support is "
                 "already working on, so we have merged the two.\n\n"
-                "You do not need to do anything. Reply to this email to add to {survivor_reference}; your reply will reach the same people. "
-                "You will get updates on it as a follower."
+                "You do not need to do anything. Reply to this email to add to {survivor_reference}; your reply will reach the same people."
             ),
             body_placeholders={
                 **_COMMON,

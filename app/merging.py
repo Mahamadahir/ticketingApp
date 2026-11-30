@@ -31,15 +31,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func, update
+from sqlalchemy import func, or_, update
 from sqlmodel import Session, select
 
 from app.audit import log_action
-from app.followers import InvalidEmail, NeverFollowListed, TooManyFollowers, add_follower
+from app.followers import MAX_EXTERNAL_FOLLOWERS, InvalidEmail, NeverFollowListed, TooManyFollowers, add_follower
 from app.identity import addresses_of, person_for_address
 from app.messages import merge_notice_text, record_merge_notice
 from app.models import (
-    FINISHED_STATUSES, Attachment, Message, MessageDirection, Ticket, TicketFollower, TicketStatus, TicketType, User,
+    FINISHED_STATUSES, Attachment, AttachmentRetry, Message, MessageDirection, OutboundEmail, Ticket, TicketFollower, TicketStatus, TicketType, User,
 )
 from app.notifications import REF, TICKET_MERGED, notify
 from app.settings_store import MERGE_EMAIL_ENABLED, get_flag
@@ -55,6 +55,12 @@ AUDIT_ACTION = "ticket_merged"
 MAX_TICKETS = 20  # at most this many tickets in one merge (a page of checkboxes, not a bulk job)
 PARENT_TYPES = (TicketType.MAJOR_INCIDENT, TicketType.PROBLEM)
 MIN_TICKETS = 2
+MAX_NUMBER_DIGITS = 9  # a ticket number is at most this long (ticket_service.parse_ticket_number), so it fits the column
+
+
+def sane_numbers(numbers: list[int]) -> list[int]:
+    """The numbers a page was asked about that could be a ticket number: the rest cannot name a ticket (and would overflow the column)."""
+    return [n for n in numbers if 0 < n < 10**MAX_NUMBER_DIGITS]
 
 
 class MergeError(ValueError):
@@ -94,7 +100,9 @@ def refusal(session: Session, user: User, levels: AccessContext, ticket: Ticket,
         return Refusal(ticket.number, None, None, f"There is no ticket {ticket.number} that you can open. Check the number.")
     if ticket.merged_into_id is not None:
         target = session.get(Ticket, ticket.merged_into_id)
-        into = _label(target) if target is not None else "another ticket"
+        if target is None or ticket_access(user, target, levels) < Access.READ:
+            return no(f"{ref} was already merged into another ticket.")  # not named: the agent could not open it
+        into = _label(target)
         return no(f"{ref} was already merged into {into}. Enter {into} instead.", target)
     if ticket_access(user, ticket, levels) < Access.WORK:
         team = _team_name(session, ticket)
@@ -338,6 +346,7 @@ def merge_tickets(
     for source in sources:
         moved_messages = session.exec(select(func.count()).select_from(Message).where(Message.ticket_id == source.id)).one()
         moved_files = session.exec(select(func.count()).select_from(Attachment).where(Attachment.ticket_id == source.id, Attachment.is_inline.is_(False))).one()
+        _repoint_pending(session, source, survivor)  # before the messages move: it finds them by where they are now
         session.exec(
             update(Message).where(Message.ticket_id == source.id).values(
                 ticket_id=survivor.id, merged_from_ticket_id=func.coalesce(Message.merged_from_ticket_id, source.id)
@@ -378,6 +387,19 @@ def merge_tickets(
     return result
 
 
+def _repoint_pending(session: Session, source: Ticket, survivor: Ticket) -> None:
+    """Mail that is queued or held about a message that is about to move, and attachments waiting to be retried for it, now belong to
+    the survivor: the sender builds an email from its ticket's visible messages, and the moved message is no longer one of the merged
+    ticket's. Already sent mail stays with the merged ticket (its history). The merge notice is queued after this, on the merged ticket."""
+    moving = select(Message.id).where(Message.ticket_id == source.id)
+    session.exec(
+        update(OutboundEmail)
+        .where(or_(OutboundEmail.message_id.in_(moving), OutboundEmail.about_message_id.in_(moving)), OutboundEmail.sent_at.is_(None))
+        .values(ticket_id=survivor.id)
+    )
+    session.exec(update(AttachmentRetry).where(AttachmentRetry.message_id.in_(moving)).values(ticket_id=survivor.id))
+
+
 def _close_as_merged(source: Ticket, survivor: Ticket, user: User, now: datetime) -> None:
     """The merged ticket's own state: Closed, pointing at the survivor, its clock stopped, nothing left to chase or hand over.
     Set here and not through `set_status`, which would send the closing email and the feedback request and refuses a ticket
@@ -398,12 +420,19 @@ def _close_as_merged(source: Ticket, survivor: Ticket, user: User, now: datetime
 
 def _move_followers(session: Session, source: Ticket, survivor: Ticket) -> int:
     """The merged ticket's followers follow the survivor (those who already do are left as they are). Returns how many were added."""
-    have = {f.email for f in session.exec(select(TicketFollower).where(TicketFollower.ticket_id == survivor.id)).all()}
+    existing = session.exec(select(TicketFollower).where(TicketFollower.ticket_id == survivor.id)).all()
+    have = {f.email for f in existing}
+    external = sum(1 for f in existing if not f.is_internal)
     moved = 0
     for follower in session.exec(select(TicketFollower).where(TicketFollower.ticket_id == source.id).order_by(TicketFollower.id)).all():
-        if follower.email in have or follower.email == survivor.requester_email.lower():
-            session.delete(follower)
+        if follower.email in have or same_person(session, follower.email, survivor.requester_email):
+            session.delete(follower)  # already following, or the survivor's own requester (any of their addresses)
             continue
+        if not follower.is_internal:
+            if external >= MAX_EXTERNAL_FOLLOWERS:
+                session.delete(follower)  # the survivor is full: the same limit as adding one by hand
+                continue
+            external += 1
         follower.ticket_id = survivor.id
         follower.merged_from_ticket_id = source.id
         session.add(follower)
@@ -488,9 +517,12 @@ def merge_context(
     if merge_result:
         numbers = []
         for part in (merge_result.get("merged") or "").split(",")[:MAX_TICKETS]:
-            if part.strip().isdecimal():
+            if part.strip().isdecimal() and 0 < len(part.strip()) <= MAX_NUMBER_DIGITS:
                 numbers.append(int(part))
-        done = session.exec(select(Ticket).where(Ticket.number.in_(numbers), Ticket.merged_into_id == ticket.id).order_by(Ticket.number)).all() if numbers else []
+        query = select(Ticket).where(Ticket.number.in_(numbers), Ticket.merged_into_id == ticket.id)
+        if condition is not None:
+            query = query.where(condition)
+        done = session.exec(query.order_by(Ticket.number)).all() if numbers else []
         if done:
             out["merge_notice"] = {"tickets": done, "emailed": merge_result.get("mailed", 0), "followers": merge_result.get("followed", 0)}
     return out

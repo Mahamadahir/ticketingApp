@@ -30,7 +30,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlmodel import Session, select
+from sqlmodel import Session, or_, select
 
 from app import outbox
 from app.identity import addresses_of
@@ -109,7 +109,8 @@ def reply_target(session: Session, row: OutboundEmail, recipients: list[str]) ->
         select(InboundMail, Message)
         .join(Message, Message.id == InboundMail.message_id)
         .where(
-            Message.ticket_id == row.ticket_id,
+            # Messages a merge moved away from this ticket still belong to its thread (#381): the merge notice goes to its requester in it
+            or_(Message.ticket_id == row.ticket_id, Message.merged_from_ticket_id == row.ticket_id),
             Message.direction == MessageDirection.INBOUND,
             Message.visibility == MessageVisibility.PUBLIC,
             Message.msp_forward.is_(None),

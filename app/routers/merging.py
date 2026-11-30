@@ -15,7 +15,7 @@ from sqlmodel import Session
 from app.auth import require_roles
 from app.database import get_session
 from app.merging import (
-    MAX_TICKETS, MIN_TICKETS, MergeError, Plan, build_plan, into_itself, merge_tickets, not_found, refusal,
+    MAX_TICKETS, MIN_TICKETS, MergeError, Plan, build_plan, into_itself, merge_tickets, not_found, refusal, sane_numbers,
 )
 from app.models import User
 from app.notifications import AGENT_ROLES
@@ -56,7 +56,8 @@ def check(
 ):
     """The tickets ticked on the queue, or a ticket and the number typed in its Merge into... card (`into`, which is then the ticket
     to keep). Changes nothing."""
-    numbers = list(dict.fromkeys(number))[: MAX_TICKETS + 1]
+    numbers = sane_numbers(list(dict.fromkeys(number)))[: MAX_TICKETS + 1]
+    survivor = survivor if survivor is not None and sane_numbers([survivor]) else None
     into_problem = None
     if into is not None and into.strip():
         target = find_ticket(session, into)
@@ -88,7 +89,9 @@ def confirm(
 ):
     """Merges the other tickets into `survivor`. Nothing moves when any ticket is refused (a rule that changed since the page was
     drawn): the page is shown again with the reasons. On success it goes to the kept ticket, which says what happened."""
-    sources = [n for n in dict.fromkeys(number) if n != survivor]
+    sources = [n for n in sane_numbers(list(dict.fromkeys(number))) if n != survivor]
+    if not sane_numbers([survivor]):
+        return RedirectResponse("/tickets", status_code=303)
     try:
         result = merge_tickets(
             session, user, access_context(session, user), survivor, sources, add_requesters=bool(add_followers),

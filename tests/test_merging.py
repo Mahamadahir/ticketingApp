@@ -307,6 +307,99 @@ def test_the_notice_wording_is_the_admin_template(client, db_session):
     assert db_session.get(Message, row.message_id).body == f"Folded into {keep.reference}."
 
 
+def test_mail_queued_about_a_moved_message_follows_it_and_sent_mail_stays_on_the_merged_ticket(client, db_session):
+    (keep, other, _), _, user = world(client, db_session)
+    from app.messages import email_requester
+
+    waiting = email_requester(db_session, other, db_session.get(User, user.id), "We are looking at it")
+    db_session.commit()
+    pending = db_session.exec(select(OutboundEmail).where(OutboundEmail.message_id == waiting.id)).one()
+    sent = OutboundEmail(kind="reply", ticket_id=other.id, message_id=None, to_address="tom@example.com", sent_at=datetime.now(timezone.utc))
+    db_session.add(sent)
+    db_session.commit()
+
+    do_merge(db_session, user, keep, other)
+
+    db_session.expire_all()
+    assert db_session.get(OutboundEmail, pending.id).ticket_id == keep.id  # the sender builds it from the survivor's messages
+    assert db_session.get(OutboundEmail, sent.id).ticket_id == other.id  # history stays where it was
+    from app.mail import BUILDERS
+
+    built = BUILDERS["reply"](db_session, db_session.get(OutboundEmail, pending.id))
+    assert "We are looking at it" in built.body
+
+
+def test_the_merge_notice_threads_into_the_conversation_the_requester_already_had(client, db_session):
+    (keep, other, _), _, user = world(client, db_session)
+    ingest_mail(db_session, mail(message_id="orig", sender="tom@example.com", subject=f"[{other.reference}] Outlook crash 1", body="It crashes"))
+    db_session.commit()
+    do_merge(db_session, user, keep, other)
+    [row] = queued(db_session)
+    from app.mail_threading import reply_target
+
+    # the mail Tom sent now sits on the survivor, but it is still the conversation the notice belongs in
+    assert reply_target(db_session, db_session.get(OutboundEmail, row.id), ["tom@example.com"]) == "orig"
+
+
+def test_followers_beyond_the_limit_are_not_moved_and_the_survivors_requester_by_any_address_is_never_a_follower(client, db_session):
+    (keep, other, _), _, user = world(client, db_session)
+    from app.followers import MAX_EXTERNAL_FOLLOWERS
+
+    for n in range(MAX_EXTERNAL_FOLLOWERS):
+        db_session.add(TicketFollower(ticket_id=keep.id, email=f"keep{n}@example.com", added_by_email="x@example.com"))
+    db_session.add(TicketFollower(ticket_id=other.id, email="extra@example.com", added_by_email="x@example.com"))
+    db_session.commit()
+
+    do_merge(db_session, user, keep, other, add_requesters=False)
+
+    db_session.expire_all()
+    emails = {f.email for f in db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == keep.id)).all()}
+    assert "extra@example.com" not in emails and len(emails) == MAX_EXTERNAL_FOLLOWERS
+
+
+def test_a_number_too_big_to_be_a_ticket_number_changes_nothing_and_does_not_break_the_page(client, db_session):
+    (keep, other, _), _, _ = world(client, db_session)
+
+    assert client.get(f"/tickets/{keep.number}?merged=99999999999999999999&mailed=1&followed=1").status_code == 200
+    assert client.get("/merge", params={"number": [keep.number, 99999999999999999999]}).status_code == 200
+    assert client.get("/merge", params={"number": [keep.number, other.number], "survivor": 99999999999999999999}).status_code == 200
+    assert client.post("/merge", data={"number": [other.number], "survivor": 99999999999999999999}, follow_redirects=False).status_code == 303
+    assert client.get(f"/tickets/{other.number}/merge-into", params={"into": "99999999999999999999"}).status_code == 200
+
+
+def test_a_refusal_names_the_ticket_it_was_merged_into_only_when_the_viewer_can_open_it(client, db_session):
+    (keep, other, _), team, user = world(client, db_session)
+    do_merge(db_session, user, keep, other)
+    mine = db_session.get(User, user.id)
+    named = refusal(db_session, mine, levels(db_session, mine), fresh(db_session, other))
+    assert keep.reference in named.reason and named.use_instead.id == keep.id
+
+    # the kept ticket moves to a team this agent is not in: it is no longer theirs to open, so it is not named
+    network = create_team(db_session, "Network")
+    kept = fresh(db_session, keep)
+    kept.team_id = network.id
+    db_session.add(kept)
+    db_session.commit()
+    hidden = refusal(db_session, mine, levels(db_session, mine), fresh(db_session, other))
+    assert keep.reference not in hidden.reason and hidden.use_instead is None
+    assert "already merged into another ticket" in hidden.reason
+
+
+def test_the_notice_after_a_merge_does_not_list_a_merged_ticket_the_viewer_cannot_open(client, db_session):
+    (keep, other, third), team, user = world(client, db_session)
+    do_merge(db_session, user, keep, other, third)
+    network = create_team(db_session, "Network")
+    hidden = fresh(db_session, other)
+    hidden.team_id = network.id
+    db_session.add(hidden)
+    db_session.commit()
+
+    page = client.get(f"/tickets/{keep.number}?merged={other.number},{third.number}&mailed=2&followed=2").text
+
+    assert third.reference in page.split('id="merge-notice"')[1].split("</div>")[0]
+    assert other.reference not in page.split('id="merge-notice"')[1].split("</div>")[0]
+
+
 # ---- What is refused ----------------------------------------------------------------------------------------
 
 
