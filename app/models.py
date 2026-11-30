@@ -30,6 +30,19 @@ class TicketType(str, Enum):
     MAJOR_INCIDENT = "major_incident"
     PROBLEM = "problem"
 
+    @property
+    def label(self) -> str:
+        """The one capitalised name of the type, wherever a type is shown (#372): never `value.replace("_", " ")`."""
+        return TICKET_TYPE_LABELS[self]
+
+
+TICKET_TYPE_LABELS = {
+    TicketType.INCIDENT: "Incident",
+    TicketType.SERVICE_REQUEST: "Service request",
+    TicketType.MAJOR_INCIDENT: "Major incident",
+    TicketType.PROBLEM: "Problem",
+}
+
 
 # Display prefix per ticket type, e.g. INC-42. It follows the ticket's current type and is
 # never used to look a ticket up: the number alone identifies it.
@@ -355,6 +368,11 @@ class Ticket(SQLModel, table=True):
     # moved it, so a later change of Required by clamps it instead of recalculating it. Scheduled needs one.
     due_on: Optional[date] = Field(default=None)
     due_set_by_hand: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # The day an incident, major incident or problem in Scheduled comes back to Open (#372), and why. NEVER an SLA
+    # target (only a service request's Due date is, `due_on`): the clock pauses while such a ticket is Scheduled.
+    # Cleared when the ticket leaves Scheduled. A service request's Scheduled date is its Due date instead.
+    scheduled_for: Optional[date] = Field(default=None)
+    scheduled_reason: Optional[str] = Field(default=None)
     # When an agent last changed a form answer after the first filling in (app/request_questions.py). Nothing else
     # reacts to it yet: it is the hook for the automatic sub-requests of #118 part 2 (answers changed after they
     # were made means a note for agents, never an automatic change).
@@ -368,6 +386,10 @@ class Ticket(SQLModel, table=True):
     # a sub-ticket is never split again. Separate from linked_parent_id, which is for
     # grouping tickets under a Major Incident or Problem.
     split_from_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
+
+    # Set only on a ticket a forward opened (#380, app/forwards.py `fingerprint_of`): a hash of the original sender, the Sent
+    # date and time and the normalised subject of the forwarded email, so an empty forward of the same email joins this ticket.
+    forward_fingerprint: Optional[str] = Field(default=None, index=True, max_length=64)
 
     team_id: Optional[int] = Field(default=None, foreign_key="team.id")
     assigned_agent_id: Optional[int] = Field(default=None, foreign_key="user.id")

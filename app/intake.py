@@ -13,6 +13,7 @@ for both is here, so the two cannot drift:
 Nothing here commits; the caller does.
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -24,7 +25,7 @@ from app.attachments import AttachmentRejected, store_attachment
 from app.audit import log_action
 from app.forms import MAX_MESSAGE_LENGTH
 from app.messages import record_inbound
-from app.models import AuditLog, Message, Ticket
+from app.models import TICKET_TYPE_PREFIXES, AuditLog, Message, Ticket
 from app.never_follow import listed_entry
 from app.raising import MAX_SUBJECT_LENGTH
 from app.reply_channel import is_the_requester, note_requester_wrote
@@ -51,6 +52,31 @@ def clean_text(value) -> str:
 def clean_subject(subject: str) -> str:
     subject = " ".join(subject.split())
     return subject[:MAX_SUBJECT_LENGTH] if subject else NO_SUBJECT
+
+
+_REPLY_PREFIX = re.compile(r"\s*(?:re|fwd?)\s*:", re.IGNORECASE)
+_OWN_REFERENCE = re.compile(
+    r"\s*\[(?:" + "|".join(re.escape(p) for p in sorted(TICKET_TYPE_PREFIXES.values())) + r")-[1-9][0-9]{0,8}\]",
+    re.IGNORECASE,
+)
+
+
+def ticket_subject(subject: str) -> str:
+    """The subject of a ticket an email opens: clean_subject without the leading RE:/FW:/Fwd: prefixes (any case,
+    repeated or mixed) and one of our own bracketed references among them ("RE: [INC-8] Printer jam"), so the
+    ticket's emails never read "[INC-9] [INC-8] ...". Anything else stays, in the middle too. Only for the subject
+    a new ticket is given; matching reads the mail's own subject."""
+    rest = " ".join(subject.split())
+    reference_removed = False
+    while True:
+        match = _REPLY_PREFIX.match(rest)
+        if match is None and not reference_removed:
+            match = _OWN_REFERENCE.match(rest)
+            reference_removed = match is not None
+        if match is None:
+            break
+        rest = rest[match.end():]
+    return clean_subject(rest)
 
 
 def clean_body(body: str) -> str:

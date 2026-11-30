@@ -85,6 +85,7 @@ NOTIFICATION_DELETE_AFTER_DAYS = "notification_delete_after_days"
 MIN_NOTIFICATION_DELETE_DAYS = 7  # the age limit is never set shorter than a week
 AUTOMATIC_EMAIL_CAP = "automatic_email_cap_per_ticket"
 SPLIT_EMAIL_ENABLED = "split_email_enabled"
+FORWARD_JOIN_EMAIL_ENABLED = "forward_join_email_enabled"
 INBOUND_MAX_PER_SENDER_HOUR = "inbound_max_per_sender_hour"
 INBOUND_MAX_ATTACHMENTS = "inbound_max_attachments"
 INBOUND_MAX_CC = "inbound_max_cc"
@@ -369,6 +370,19 @@ REGISTRY: dict[str, SettingDef] = {
             "On: splitting a ticket emails its requester (copying the followers) to say the request has become separate tickets, "
             "listing each new reference and subject. It goes out even before the ticket is triaged, and counts towards the "
             "automatic email limit above. The wording is under Admin > Email templates (Split notice). Off: nothing is sent."
+        ),
+        default="on",
+    ),
+    FORWARD_JOIN_EMAIL_ENABLED: SettingDef(
+        key=FORWARD_JOIN_EMAIL_ENABLED,
+        group=GROUP_MAIL,
+        label="Forwards: email a forwarder whose forward joined an existing ticket",
+        kind="flag",
+        description=(
+            "On: when someone forwards an email with nothing typed above it and that same email is already an open ticket, the "
+            "forward joins that ticket (the forwarder follows it) and the forwarder is emailed \"This was already logged as ...\". "
+            "It counts towards the automatic email limit above. The wording is under Admin > Email templates (Forward already "
+            "logged). Off: the forward still joins the ticket, but nobody is emailed."
         ),
         default="on",
     ),

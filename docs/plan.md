@@ -955,7 +955,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   attachments kept per mail (20) and Cc followers made per mail (10) sit next to the automatic email cap under Admin > Settings; the
   Bicep no longer passes them. Mail set aside as `ignored_flood` is shown on Admin > Mail intake. They are counts of 1 to 1000
   (no "off" for the per-sender limit).
-- **Acknowledgement and queue** (decided 22 Oct 2026; acknowledgement built as 4B-3). A ticket that arrives by email from a person gets one automatic receipt: "Your issue has been logged as INC-1042 with IT. We'll be in touch." (admin-editable template `acknowledgement`). It is content-free: the reference and that line only, no queue position (positions mislead because a higher priority jumps the queue) and no priority or target time (an emailed ticket has none until triage). It is a deliberate exception to "requester email is hidden until triaged", it counts toward the per-ticket cap on automatic emails, and it is never sent for automatic mail, bounces, our own mail, a flood or a never-follow address. *Open idea:* an
+- **Acknowledgement and queue** (decided 22 Oct 2026; acknowledgement built as 4B-3). A ticket that arrives by email from a person gets one automatic receipt: "This issue has been logged as INC-1042 with IT. We'll be in touch." (admin-editable template `acknowledgement`). It is content-free: the reference and that line only, no queue position (positions mislead because a higher priority jumps the queue) and no priority or target time (an emailed ticket has none until triage). It is a deliberate exception to "requester email is hidden until triaged", it counts toward the per-ticket cap on automatic emails, and it is never sent for automatic mail, bounces, our own mail, a flood or a never-follow address. *Open idea:* an
   indication of how busy the team is. The agent-side priority queue (P1 to P4, SLA deadline) is unchanged. *Planned, not built, design
   to be agreed:* service requests get an optional **"Required by"** date on the request form, feeding queue order and the SLA target.
 - *Outbound mail, built in 3D (20 Oct 2026):* `app/outbox.py` queues an `OutboundEmail` row in the same
@@ -1457,6 +1457,15 @@ A ticket status **Scheduled** for work planned for a day. Decided by the owner:
 4. Replies follow the With supplier pattern: a requester or follower reply on a Scheduled ticket changes no status and notifies the
    assigned agent. Emailing the requester also leaves it Scheduled. It is never chased (only Awaiting user is).
 5. Wording is the plain label "scheduled". A split original takes Scheduled from its parts by the same rule as every status.
+6. **Ticket types (#372, owner decision 30 Nov 2026).** Rules 1 to 3 are for a **service request**. Only a service request has a
+   Due date, a Required by date and a kind of request (`app/ticket_types.py`); the backend refuses a Due date on any other
+   type and a retype away from service request clears Due and Required by, each with a ticket event. An **incident, major
+   incident or problem** may be Scheduled too: it asks for a **Scheduled for** date and a reason (`Ticket.scheduled_for`,
+   `scheduled_reason`; the form's date box is the same one, relabelled), never an SLA target, cleared when the ticket leaves
+   Scheduled. The `scheduled-due` job wakes it on that date, and **its SLA clock is paused while it is Scheduled**, exactly as in
+   Awaiting user (`ticket_types.pauses_sla`, `sla.on_status_change`): the deadline moves out by the time spent Scheduled, from the
+   reopen restart (#355) when there was one. The reports leave that time out as they do Awaiting user time (the stored paused time).
+   The Service level card says "Paused · scheduled for 5 Dec 2026". Type labels are one mapping (`TicketType.label`).
 
 ## To-do lists and request checklists (SRP-3, planned, not built)
 

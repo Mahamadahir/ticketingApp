@@ -122,3 +122,40 @@ def is_emailed(message) -> bool:
 def body_html(message, text):
     """`text` of `message` through `mail_html` when it was emailed, else unchanged (the template escapes it)."""
     return mail_html(text) if is_emailed(message) else text
+
+
+def mail_text(text) -> str:
+    """The same tidying as `mail_html`, as plain text for the copy passed on to followers (#380): lines that are only a bracketed
+    picture name are dropped (never leaving it empty), `<tel:...>` is dropped, `text<url>` is written `text (url)` and a bare `<url>`
+    as `url`; any other `<scheme:...>` stays as it is. The URL is kept exactly as received, as in `mail_html`."""
+    if not text:
+        return ""
+    lines = str(text).split("\n")
+    kept = [ln for ln in lines if not _PICTURE_LINE.match(ln)] or lines
+    return "\n".join(_plain_line(ln) for ln in kept)
+
+
+def _plain_line(line: str) -> str:
+    out = ""
+    pos = 0
+    for m in _ANGLE.finditer(line):
+        target = m.group(1)
+        scheme = target.split(":", 1)[0].lower()
+        if scheme == "tel":
+            out += line[pos : m.start()]
+            pos = m.end()
+            continue
+        if scheme not in _LINK_SCHEMES or scheme != "mailto" and not _host(target):
+            continue
+        before = line[pos : m.start()]
+        token = re.search(r"\S+$", before)
+        label = token.group(0) if token else ""
+        shown = target[7:].split("?", 1)[0] if scheme == "mailto" else target
+        if not label:
+            out += before + shown
+        elif label == target or label.lower().removeprefix("mailto:") == shown.lower():
+            out += before  # the label already is the address
+        else:
+            out += before + f" ({target})"
+        pos = m.end()
+    return out + line[pos:]

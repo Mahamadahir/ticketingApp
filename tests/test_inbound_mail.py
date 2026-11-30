@@ -288,6 +288,53 @@ def test_a_mail_with_no_subject_or_text_still_opens_a_ticket(db_session):
     assert messages_of(db_session, result.ticket)[0].body == "(no message text)"
 
 
+@pytest.mark.parametrize(
+    "subject, expected",
+    [
+        ("FW: Printer jam", "Printer jam"),
+        ("Fwd: Printer jam", "Printer jam"),
+        ("RE: FW: Re: Printer jam", "Printer jam"),
+        ("fw : Printer jam", "Printer jam"),
+        ("FWD:RE:Printer jam", "Printer jam"),
+        ("RE: [INC-8] Printer jam", "Printer jam"),
+        ("[SR-12] RE: Printer jam", "Printer jam"),
+        ("[URGENT] printer down", "[URGENT] printer down"),
+        ("Re: [URGENT] printer down", "[URGENT] printer down"),
+        ("Printer jam - re: floor 2", "Printer jam - re: floor 2"),
+        ("Printer jam [INC-8]", "Printer jam [INC-8]"),
+        ("Refund request", "Refund request"),
+        ("FW:", "(no subject)"),
+        ("Re: [INC-8]", "(no subject)"),
+    ],
+)
+def test_the_subject_of_a_ticket_an_email_opens_loses_leading_reply_and_forward_prefixes(subject, expected):
+    assert intake.ticket_subject(subject) == expected
+
+
+def test_a_new_ticket_from_a_forward_or_reply_takes_the_clean_subject_but_is_matched_by_the_mails_own(db_session):
+    first = open_ticket(db_session, subject="FW: Printer jam")
+    assert first.subject == "Printer jam"
+    # A reply naming the ticket still matches it by the reference, and never changes its subject.
+    result = ingest_mail(db_session, mail("r1", subject=f"RE: [{first.reference}] Something else"))
+    db_session.commit()
+    assert result.outcome == REPLY_ADDED and result.ticket.id == first.id and first.subject == "Printer jam"
+
+
+def test_a_follow_on_ticket_opened_after_closure_takes_the_clean_subject(db_session):
+    from app.resolution import resolve_ticket
+    from app.ticket_service import set_status
+
+    old = open_ticket(db_session)
+    triage_by_hand(db_session, old)
+    resolve_ticket(db_session, old, None, "Replaced the roller", send_email=False)
+    set_status(db_session, old, TicketStatus.CLOSED, "system")
+    db_session.commit()
+    result = ingest_mail(db_session, mail("r1", subject=f"RE: [{old.reference}] Printer jam"))
+    db_session.commit()
+    assert result.outcome == TICKET_CREATED and result.ticket.id != old.id
+    assert result.ticket.subject == "Printer jam"
+
+
 def test_a_long_subject_and_body_are_cut_not_refused(db_session):
     result = ingest_mail(db_session, mail(subject="s" * 500, body="b" * 30_000))
     db_session.commit()

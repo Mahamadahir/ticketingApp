@@ -144,7 +144,7 @@ def test_a_message_raises_a_teams_ticket_in_new_and_the_bot_acknowledges_it(publ
     assert first.body == "Printer on 3 is jammed  \nIt prints grey lines and then stops.\nThanks"
     assert (first.direction, first.sender, first.author_user_id) == (MessageDirection.INBOUND, "ann@example.com", ann.id)
     assert source_label(db_session, ticket) == "Raised in Teams by Ann Able"
-    assert last_text(connector) == f"Your issue has been logged as {ticket.reference} with IT. We'll be in touch."
+    assert last_text(connector) == f"This issue has been logged as {ticket.reference} with IT. We'll be in touch."
     audit = db_session.exec(select(AuditLog).where(AuditLog.action == "created_by_teams")).one()
     assert audit.entity_id == ticket.id
     assert db_session.exec(select(TeamsIntake)).one().outcome == "ticket_created"
@@ -588,7 +588,7 @@ def test_a_file_over_the_size_limit_is_noted_not_kept_and_the_person_is_told(pub
     event = db_session.exec(select(TicketEvent).where(TicketEvent.event_type == "attachment_skipped")).one()
     assert (event.ticket_id, event.to_value) == (ticket.id, "report.pdf") and "MB limit" in event.detail
     assert "Not kept: report.pdf (larger than the" in last_text(connector)
-    assert last_text(connector).startswith("Your issue has been logged as")  # the ticket was still made
+    assert last_text(connector).startswith("This issue has been logged as")  # the ticket was still made
 
 
 def test_a_file_the_rules_refuse_is_noted_and_the_message_still_counts(public, db_session, ann, downloads):

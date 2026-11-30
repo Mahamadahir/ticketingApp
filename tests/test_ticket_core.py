@@ -165,6 +165,7 @@ def test_every_status_except_new_approval_and_resolved_can_be_set(client, db_ses
         data = {"status": status.value}
         if status == TicketStatus.SCHEDULED:
             data["due_on"] = (date.today() + timedelta(days=7)).isoformat()  # Scheduled needs its date
+            data["due_reason"] = "Planned for that day"  # and, on an incident, a reason (#372)
         if status == TicketStatus.CLOSED:
             # Closing directly needs closing notes and emails the requester: its own action (#131).
             assert client.post(f"/tickets/{ticket.number}/status", data=data).status_code == 400

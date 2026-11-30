@@ -54,6 +54,14 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
+        "revision": "b6e1c4a8d357"
+      },
+      {
+        "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
+        "revision": "b372c1a9d4e7"
+      },
+      {
         "file": "migrations/versions/a359e1c7d2b4_treat_as_empty_rules.py",
         "revision": "a359e1c7d2b4"
       },
@@ -64,21 +72,13 @@
       {
         "file": "migrations/versions/a355c0de01b2_sla_reopen_restart.py",
         "revision": "a355c0de01b2"
-      },
-      {
-        "file": "migrations/versions/c3e9a1d7b546_outbound_cap_override.py",
-        "revision": "c3e9a1d7b546"
-      },
-      {
-        "file": "migrations/versions/e5b81c4a7d29_attachment_retries.py",
-        "revision": "e5b81c4a7d29"
       }
     ],
-    "count": 90,
+    "count": 92,
     "heads": [
       {
-        "file": "migrations/versions/a359e1c7d2b4_treat_as_empty_rules.py",
-        "revision": "a359e1c7d2b4"
+        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
+        "revision": "b6e1c4a8d357"
       }
     ]
   },
@@ -1244,6 +1244,7 @@
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_inbound_mail.py",
@@ -1390,6 +1391,7 @@
         "app.run_summary",
         "app.splitting",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.due_today",
@@ -1398,7 +1400,8 @@
       "tables": [],
       "tests": [
         "tests/test_due_date.py",
-        "tests/test_mailbox_changes.py"
+        "tests/test_mailbox_changes.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -1490,6 +1493,7 @@
         "tests/test_email_header.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_mailbox_access.py",
         "tests/test_msp_actions.py",
         "tests/test_requester_change.py",
@@ -1699,6 +1703,7 @@
       "summary": "Followers: people copied on a ticket's public emails.",
       "tables": [],
       "tests": [
+        "tests/test_acknowledgement.py",
         "tests/test_bell_access.py",
         "tests/test_follower_updates.py",
         "tests/test_followers.py",
@@ -1758,16 +1763,22 @@
       "file": "app/forwards.py",
       "functions": [
         "decide",
+        "fingerprint_of",
+        "is_forward_message",
         "original_address",
-        "read_forward"
+        "read_forward",
+        "read_sent"
       ],
       "imported_by": [
-        "app.inbound"
+        "app.inbound",
+        "app.mail"
       ],
       "imports": [
         "app.config",
         "app.followers",
         "app.identity",
+        "app.intake",
+        "app.models",
         "app.never_follow",
         "app.people_directory",
         "app.quoted_text",
@@ -1778,6 +1789,7 @@
       "summary": "Forwards (#347): an email that opens a ticket and was forwarded to the mailbox by someone inside the organisation.",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_treat_as_empty.py"
       ]
@@ -1915,7 +1927,8 @@
         "parse_graph_message",
         "process_message",
         "process_notifications",
-        "referenced_ticket"
+        "referenced_ticket",
+        "ticket_of_fingerprint"
       ],
       "imported_by": [
         "app.attachment_retries",
@@ -1957,6 +1970,7 @@
         "tests/test_anonymisation.py",
         "tests/test_attachment_retries.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_inbound_mail.py",
         "tests/test_mailbox_reopen.py",
@@ -1981,10 +1995,12 @@
         "ignored_as_never_follow",
         "record_first_message",
         "record_reply",
-        "store_files"
+        "store_files",
+        "ticket_subject"
       ],
       "imported_by": [
         "app.attachment_retries",
+        "app.forwards",
         "app.inbound",
         "app.teams_intake",
         "app.teams_pending"
@@ -2251,6 +2267,7 @@
         "build_chase_mail",
         "build_emergency_reset_mail",
         "build_follower_update_mail",
+        "build_forward_already_logged_mail",
         "build_mailbox_change_mail",
         "build_message_mail",
         "build_msp_forward_mail",
@@ -2290,8 +2307,10 @@
         "app.email_templates",
         "app.emergency",
         "app.followers",
+        "app.forwards",
         "app.graph_client",
         "app.identity",
+        "app.mail_display",
         "app.mail_threading",
         "app.messages",
         "app.models",
@@ -2322,6 +2341,7 @@
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_linked_identities.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_on_behalf.py",
@@ -2349,9 +2369,11 @@
         "body_html",
         "is_emailed",
         "is_picture_line",
-        "mail_html"
+        "mail_html",
+        "mail_text"
       ],
       "imported_by": [
+        "app.mail",
         "app.templating",
         "app.treat_as_empty"
       ],
@@ -2361,6 +2383,7 @@
       "summary": "Tidy view of an emailed message (#343), display only: the stored `Message.body` is never changed.",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_mail_display.py"
       ]
     },
@@ -2388,6 +2411,7 @@
       "summary": "Mail threading (issue #350): which earlier email a ticket email is sent as a reply to, and how the Graph id of each email we",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_mail_threading.py"
       ]
     },
@@ -2708,6 +2732,7 @@
         "app.splitting",
         "app.storage",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones",
         "app.visibility"
       ],
@@ -2721,6 +2746,7 @@
         "tests/test_email_reactions.py",
         "tests/test_escalation_tidy.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_inbound_mail.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_changes.py",
@@ -2747,7 +2773,8 @@
         "tests/test_ticket_emails.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
-        "tests/test_ticket_thread.py"
+        "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -2855,6 +2882,7 @@
         "app.feedback",
         "app.follower_updates",
         "app.followers",
+        "app.forwards",
         "app.identity",
         "app.inbound",
         "app.intake",
@@ -2936,6 +2964,7 @@
         "app.ticket_emails",
         "app.ticket_presence",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones",
         "app.treat_as_empty",
         "app.triage",
@@ -3231,6 +3260,7 @@
         "tests/test_feedback_views.py",
         "tests/test_follower_updates.py",
         "tests/test_followers.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_hardening.py",
@@ -3327,6 +3357,7 @@
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py",
         "tests/test_ticket_urls.py",
         "tests/test_tickets_rbac.py",
         "tests/test_time_zones.py",
@@ -3832,6 +3863,7 @@
         "queue_chase",
         "queue_emergency_reset",
         "queue_follower_update",
+        "queue_forward_already_logged",
         "queue_mailbox_change_mail",
         "queue_message",
         "queue_msp_forward",
@@ -3881,6 +3913,7 @@
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
@@ -4384,6 +4417,7 @@
       "summary": "Which channel an agent's reply (or an automatic notice) to the requester travels by (phase 8F, #193).",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_message_channel.py",
         "tests/test_teams_followups.py",
         "tests/test_ticket_thread.py"
@@ -4686,6 +4720,7 @@
       "file": "app/required_by.py",
       "functions": [
         "apply_form_dates",
+        "clear_dates",
         "default_due",
         "due_days_before",
         "offers_required_by",
@@ -4693,6 +4728,7 @@
         "parse_required_by",
         "prepare_scheduled",
         "refresh_default_due",
+        "refuse_morning_started",
         "requester_today",
         "set_due",
         "set_required_by",
@@ -4711,6 +4747,7 @@
         "app.settings_store",
         "app.sla",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.required_by",
@@ -4720,7 +4757,8 @@
       "tests": [
         "tests/test_due_date.py",
         "tests/test_required_by.py",
-        "tests/test_subrequests.py"
+        "tests/test_subrequests.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -4766,6 +4804,7 @@
         "tests/test_auto_close_chase.py",
         "tests/test_bulk_resolve.py",
         "tests/test_email_header.py",
+        "tests/test_inbound_mail.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_msp.py",
@@ -6370,6 +6409,7 @@
         "app.ticket_emails",
         "app.ticket_presence",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones",
         "app.triage",
         "app.visibility"
@@ -7001,6 +7041,7 @@
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_inbound_mail.py",
@@ -7051,6 +7092,7 @@
         "tests/test_ticket_emails.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py",
         "tests/test_time_zones.py",
         "tests/test_triage.py"
       ]
@@ -7071,10 +7113,12 @@
         "breach_order",
         "describe_priority",
         "due_date_is_target",
+        "follow_type_change",
         "header_sla",
         "impact_options",
         "note_first_response",
         "on_status_change",
+        "paused_text",
         "priority_for",
         "queue_order",
         "queue_sla",
@@ -7111,6 +7155,7 @@
         "app.models",
         "app.settings_store",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.sla",
@@ -7128,6 +7173,7 @@
         "tests/test_sla_reopen.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_redesign.py",
+        "tests/test_ticket_types.py",
         "tests/test_with_supplier.py"
       ]
     },
@@ -7385,6 +7431,7 @@
         "app.sla",
         "app.splitting",
         "app.ticket_service",
+        "app.ticket_types",
         "app.triage",
         "app.visibility"
       ],
@@ -7836,6 +7883,7 @@
       "classes": [],
       "file": "app/telemetry.py",
       "functions": [
+        "quiet_http_client_logging",
         "start_telemetry"
       ],
       "imported_by": [
@@ -8004,6 +8052,7 @@
       "summary": "The activity thread of the agent ticket page (#255): the boxes, newest first.",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -8163,6 +8212,7 @@
         "app.sla",
         "app.splitting",
         "app.teams",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.ticket_service",
@@ -8176,6 +8226,7 @@
         "tests/test_due_date.py",
         "tests/test_email_preview.py",
         "tests/test_email_reactions.py",
+        "tests/test_inbound_mail.py",
         "tests/test_linked_identities.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_msp_mail.py",
@@ -8196,7 +8247,37 @@
         "tests/test_thanks_rules.py",
         "tests/test_ticket_core.py",
         "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py",
         "tests/test_triage.py"
+      ]
+    },
+    {
+      "classes": [],
+      "file": "app/ticket_types.py",
+      "functions": [
+        "pauses_sla",
+        "scheduled_date",
+        "takes_due_date"
+      ],
+      "imported_by": [
+        "app.due_today",
+        "app.messages",
+        "app.required_by",
+        "app.routers.tickets",
+        "app.sla",
+        "app.subrequests",
+        "app.ticket_service",
+        "app.triage"
+      ],
+      "imports": [
+        "app.models"
+      ],
+      "module": "app.ticket_types",
+      "routes": [],
+      "summary": "What each ticket type may carry (#372). The one place the per-type rules live; the labels are `TicketType.label`.",
+      "tables": [],
+      "tests": [
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -8345,6 +8426,7 @@
         "app.required_by",
         "app.sla",
         "app.ticket_service",
+        "app.ticket_types",
         "app.visibility"
       ],
       "module": "app.triage",
@@ -8353,7 +8435,8 @@
       "tables": [],
       "tests": [
         "tests/test_entra_check.py",
-        "tests/test_escalation_tidy.py"
+        "tests/test_escalation_tidy.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -8443,6 +8526,7 @@
         "tests/test_access_context.py",
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
+        "tests/test_forward_join.py",
         "tests/test_messages.py",
         "tests/test_msp_mail.py",
         "tests/test_permissions.py",
@@ -8502,6 +8586,7 @@
       "summary": "The background worker (phase 2C): `python -m app.worker`.",
       "tables": [],
       "tests": [
+        "tests/test_wiring_3f.py",
         "tests/test_worker.py"
       ]
     }
@@ -8596,6 +8681,12 @@
         "detail": "select() on Message",
         "file": "app/attachments.py",
         "in": "ticket_files",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/forwards.py",
+        "in": "is_forward_message",
         "rule": "messages-via-messages-module"
       },
       {
@@ -8705,6 +8796,12 @@
       "env": "APPLICATIONINSIGHTS_CONNECTION_STRING",
       "name": "applicationinsights_connection_string",
       "type": "str"
+    },
+    {
+      "default": "1.0",
+      "env": "APPLICATIONINSIGHTS_SAMPLING_RATIO",
+      "name": "applicationinsights_sampling_ratio",
+      "type": "float"
     },
     {
       "default": "5 * 1024",
@@ -9074,6 +9171,7 @@
     "tests/test_feedback_views.py",
     "tests/test_follower_updates.py",
     "tests/test_followers.py",
+    "tests/test_forward_join.py",
     "tests/test_forward_mail.py",
     "tests/test_handoff_bells_holidays.py",
     "tests/test_hardening.py",
@@ -9180,6 +9278,7 @@
     "tests/test_ticket_presence.py",
     "tests/test_ticket_redesign.py",
     "tests/test_ticket_thread.py",
+    "tests/test_ticket_types.py",
     "tests/test_ticket_urls.py",
     "tests/test_tickets_rbac.py",
     "tests/test_time_zones.py",

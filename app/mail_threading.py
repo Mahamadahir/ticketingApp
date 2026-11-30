@@ -41,6 +41,7 @@ from app.subscriptions import parse_graph_time
 # the MSP's thread is its own, and an email about no ticket (or to the other person of a mailbox change) has nothing to reply to.
 THREADED_KINDS = (
     outbox.REPLY, outbox.NOTICE, outbox.RAISED_FOR, outbox.ACKNOWLEDGEMENT, outbox.CHASE, outbox.SPLIT_NOTICE, outbox.FOLLOWER_UPDATE,
+    outbox.FORWARD_ALREADY_LOGGED,
 )
 AMBIGUOUS_GAP = timedelta(seconds=30)
 SENT_MATCH_WINDOW = timedelta(minutes=15)  # how far Sent Items' time may be from the time the outbox says it sent the email
@@ -88,6 +89,15 @@ def reply_target(session: Session, row: OutboundEmail, recipients: list[str]) ->
             )
         ).all()
     )
+    if row.kind == outbox.FORWARD_ALREADY_LOGGED:
+        # "Already logged" answers the forward itself (#380): the forwarder's newest mail on this ticket, when Graph has not refused it.
+        forward_id = session.exec(
+            select(InboundMail.graph_message_id)
+            .where(InboundMail.ticket_id == row.ticket_id, InboundMail.sender == row.to_address.strip().lower(), InboundMail.outcome == "forward_joined")
+            .order_by(InboundMail.id.desc())
+            .limit(1)
+        ).first()
+        return forward_id if forward_id and forward_id not in refused else None
     people = [addresses_of(session, recipient) for recipient in recipients]  # each person's addresses (app/identity.py), once
     ticket = session.get(Ticket, row.ticket_id)
     requester = addresses_of(session, ticket.requester_email) if ticket is not None else set()

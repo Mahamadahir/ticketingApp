@@ -184,6 +184,8 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"Changed the priority from {frm or 'none'} to {to or 'none'}.{_reason(detail)}"
     if t == "due_changed":
         return f"Changed the Due date from {frm or 'none'} to {to or 'none'}.{_reason(detail)}"
+    if t == "scheduled_for_changed":
+        return f"Scheduled the ticket for {to}.{_reason(detail)}" if frm is None else f"Moved the Scheduled for date from {frm} to {to}.{_reason(detail)}"
     if t == "sla_start_changed":
         return f"Changed when the SLA clock starts from {frm} to {to}."
     if t == "required_by_changed":
@@ -283,6 +285,8 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f'A thank-you reply did not reopen the ticket: "{detail}"' if detail else "A thank-you reply did not reopen the ticket."
     if t == "reply_not_reopened":
         return "A reply to this finished mailbox request did not reopen it (that would change nothing in Exchange)" + (f': "{detail}"' if detail else ".")
+    if t == "mail_forward_joined":
+        return (detail + ".") if detail else "The same email was forwarded again."
     if t == "mail_reference_not_used":
         return (detail + ".") if detail else "A reply named this ticket but was not matched to it."
     if t in ("attachments_pending", "attachments_added", "attachments_failed") and detail:
@@ -299,7 +303,7 @@ def _sentence(e: TicketEvent, n: Names) -> str:
 
 _TITLES = {
     "assigned": "Assigned", "escalated": "Escalated", "team_changed": "Re-assigned", "type_changed": "Changed",
-    "category_changed": "Changed", "priority_changed": "Changed", "due_changed": "Changed", "required_by_changed": "Changed", "sla_start_changed": "Changed",
+    "category_changed": "Changed", "priority_changed": "Changed", "due_changed": "Changed", "scheduled_for_changed": "Changed", "required_by_changed": "Changed", "sla_start_changed": "Changed",
     "status_changed": "Changed", "reopened": "Reopened", "reclosed": "Closed again", "created": "Created",
     "note_visibility_changed": "Changed a note", "attachment_renamed": "Renamed a file", "sent_to_msp": "Sent to the MSP",
     "taken_back_from_msp": "Took back from the MSP", "linked": "Linked", "unlinked": "Unlinked", "split": "Split",
@@ -342,6 +346,8 @@ def _message_box(
 ) -> Box:
     m = item.message
     name, address = _sender_name(m.sender)
+    if address and "<" not in (m.sender or ""):
+        name = n.of(address)  # a bare address: the person's display name (their account, or the requester's name), not the start of the address
     base = dict(id=f"m{m.id}", num=m.id or 0, at=m.created_at, who=name, who_email=address, message=m, source=item.source, files=files.get(m.id, []))
     if m.deleted_at is not None:
         chip, tone = CHIPS[NOTE_DELETED]
@@ -466,6 +472,8 @@ def build_thread(
         e = i.event
         for value in (e.actor_email, e.from_value, e.to_value, e.detail):
             emails.update(_EMAIL.findall(value or ""))
+    for i in messages:  # an emailed message is signed with a bare address: its name comes from the person's account (#380)
+        emails.update(_EMAIL.findall(i.message.sender or ""))
     names = Names(session, ticket, requester_name, emails)
 
     deleted_by = {m.message.deleted_by_id for m in messages if m.message.deleted_by_id}

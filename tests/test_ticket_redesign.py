@@ -16,6 +16,7 @@ from app.main import app
 from app.messages import add_visible_note, requester_visible_messages
 from app.models import (
     Attachment,
+    TicketType,
     AuditLog,
     Message,
     MessageDirection,
@@ -676,6 +677,9 @@ def sla_box(html):
 
 def test_the_service_level_box_holds_the_clocks_due_required_by_status_and_hold(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
+    ticket.type = TicketType.SERVICE_REQUEST  # only a service request has a Due date (#372)
+    db_session.add(ticket)
+    db_session.commit()
     box = sla_box(page(client, ticket).text)
 
     assert "<span>First response</span>" in box and "<span>Resolution</span>" in box
@@ -739,6 +743,9 @@ def test_a_blank_reason_for_a_priority_or_category_change_is_refused_and_changes
 
 def test_due_and_required_by_edit_in_place_under_the_existing_rules(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
+    ticket.type = TicketType.SERVICE_REQUEST  # only a service request has a Due date (#372)
+    db_session.add(ticket)
+    db_session.commit()
     day = (datetime.now(timezone.utc) + timedelta(days=10)).date().isoformat()
     form = sla_box(page(client, ticket, edit="due").text)
     assert f'action="/tickets/{ticket.number}/due"' in form and 'name="due_reason"' in form
@@ -914,7 +921,7 @@ def test_a_refused_link_shows_in_the_link_card_with_what_was_typed(client, db_se
     response = client.post(f"/tickets/{ticket.number}/link", data={"parent_number": "MI-99999"}, headers=HTMX if htmx else {})
     assert response.status_code == (200 if htmx else 400)
     assert "HX-Retarget" not in response.headers
-    assert '<h2 id="tp-card-title">Link under a Major Incident or Problem</h2>' in response.text
+    assert '<h2 id="tp-card-title">Link under a major incident or problem</h2>' in response.text
     assert 'role="alert" id="tp-card-error">No ticket with that number' in response.text
     assert 'name="parent_number" maxlength="40" value="MI-99999"' in response.text
     assert ("<html" in response.text) is (not htmx)

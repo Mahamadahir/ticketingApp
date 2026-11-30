@@ -127,6 +127,9 @@ starts telemetry from it (`app/telemetry.py`; blank means off). The approval lin
 credential in its path, so `/approvals/`, `/feedback/` and `/reopen/` requests are excluded from request telemetry; uvicorn's
 own access log redacts the token (`app/log_redaction.py`). Ingress logs are Azure's own and still
 need checking on staging (docs/build-plan.md checklist).
+`APPLICATIONINSIGHTS_SAMPLING_RATIO` (above 0, at most 1; the Bicep parameter `appInsightsSamplingRatio`, 0.25 on staging, 1.0 in
+production) is the share of traces kept; an out-of-range value stops the app at start-up. Every role also sets the `azure` and
+`httpx` loggers to WARNING (`quiet_http_client_logging`), so the Azure SDK does not log every HTTP call header by header.
 
 **Storage.** `STORAGE_ACCOUNT_NAME` is set on every app, so the app uses Blob Storage with its own
 managed identity (no keys). Only web (downloads, uploads) and worker (mail attachments) hold the

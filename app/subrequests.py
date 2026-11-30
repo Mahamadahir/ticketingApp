@@ -47,6 +47,7 @@ from app.models import (
 from app.notifications import notify_subrequests_created
 from app.request_questions import answers_of, clean_value, display_value, questions_for, QuestionError
 from app.required_by import sub_request_due
+from app.ticket_types import takes_due_date
 from app.sla import Level, recalculate_deadlines
 from app.splitting import (
     SplitError,
@@ -487,7 +488,7 @@ def _assignee(session: Session, template: RequestSubTemplate, parent: Ticket, su
 
 def _set_due(session: Session, parent: Ticket, sub: Ticket, template: RequestSubTemplate, actor: Optional[User]) -> None:
     due = sub_request_due(session, parent, template.due_days_before)
-    if due is None:
+    if due is None or not takes_due_date(sub.type):  # only a service request has a Due date (#372)
         return
     sub.due_on = due
     recalculate_deadlines(session, sub)

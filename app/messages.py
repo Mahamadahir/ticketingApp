@@ -41,6 +41,7 @@ from app.notifications import notify_agent_emailed, notify_reply, withdraw_menti
 from app.outbox import FOLLOWER_UPDATE, SPLIT_NOTICE
 from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, SPLIT_EMAIL_ENABLED, count_setting, get_flag
 from app.sla import note_first_response
+from app.ticket_types import scheduled_date
 from app.time_zones import format_long_date, relative_time
 from app.reply_channel import AGENT, EMAIL, MESSAGE_CHANNELS, PORTAL, SYSTEM, TEAMS_CHANNEL, queue_reply, route_for
 from app.storage import Storage, get_storage
@@ -654,8 +655,8 @@ def requester_status(
     if ticket.status == TicketStatus.AWAITING_USER and not is_requester:
         label = FOLLOWER_WAITING_LABEL
     sentence, note = label, ""
-    if ticket.status == TicketStatus.SCHEDULED and ticket.due_on is not None:
-        sentence = f"Scheduled for {format_long_date(ticket.due_on, zone)}"
+    if ticket.status == TicketStatus.SCHEDULED and scheduled_date(ticket) is not None:
+        sentence = f"Scheduled for {format_long_date(scheduled_date(ticket), zone)}"
     elif ticket.status == TicketStatus.RESOLVED:
         note = _reopen_clause(session, ticket, zone, can_reopen)
         sentence = label + note
@@ -739,7 +740,7 @@ def requester_last_update(
     status = status or requester_status(session, ticket, zone, can_reopen=can_reopen)
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
         return _approval_progress(session, ticket)
-    if ticket.status == TicketStatus.SCHEDULED and ticket.due_on is not None:
+    if ticket.status == TicketStatus.SCHEDULED and scheduled_date(ticket) is not None:
         return status.sentence
     if ticket.status == TicketStatus.RESOLVED and ticket.resolved_at is not None:
         return f"Resolved on {format_long_date(ticket.resolved_at, zone)}" + status.reopen_note

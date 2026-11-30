@@ -79,4 +79,5 @@ param storageSku = 'Standard_ZRS'
 param attachmentsCoolAfterDays = 365
 param logRetentionDays = 90
 param logDailyCapGb = 2
+param appInsightsSamplingRatio = '1.0'
 param purgeProtection = true

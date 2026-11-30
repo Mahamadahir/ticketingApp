@@ -35,6 +35,7 @@ MSP_FORWARD = "msp_forward"  # an MSP message the user was left off, passed on t
 EMERGENCY_RESET = "emergency_reset"  # tells an agent their emergency password was cleared when outage mode ended (app/outage.py); about no ticket
 REQUESTER_CHANGED = "requester_changed"  # "this ticket is now yours", to the new requester (app/requester_change.py)
 MAILBOX_CHANGE = "mailbox_change"  # tells the other person of a scheduled mailbox change it started or stopped (app/mailbox_changes.py); the text is fixed when queued
+FORWARD_ALREADY_LOGGED = "forward_already_logged"  # "this was already logged as INC-8", to someone whose empty forward joined an open ticket (#380); to the forwarder, not the requester
 FOLLOWER_UPDATE = "follower_update"  # an inbound update passed to someone who was not on the mail it came in; sent before triage too (messages.EMAIL_BEFORE_TRIAGE)
 
 # Kinds that go to the requester without an agent having just written them. These are what the
@@ -146,11 +147,13 @@ def queue_approval_overdue(session: Session, ticket: Ticket, admin: User) -> Opt
     return row
 
 
-def queue_acknowledgement(session: Session, ticket: Ticket) -> Optional[OutboundEmail]:
+def queue_acknowledgement(session: Session, ticket: Ticket, cc: Optional[list[str]] = None) -> Optional[OutboundEmail]:
     """Queues the one "your issue has been logged" receipt for a ticket opened by someone's email.
     A deliberate exception to "no email until triaged": it carries no ticket content (see
     mail.build_acknowledgement_mail). The caller decides the mail came from a real person
-    (inbound.py does, after its loop guards); this only makes sure a ticket is told once."""
+    (inbound.py does, after its loop guards); this only makes sure a ticket is told once. `cc` is the followers
+    added from the opening email (#375), decided now and kept on the row, so a later change to the follower list
+    changes nobody's copy; the requester and duplicates are dropped."""
     if not is_on():
         return None
     session.flush()
@@ -159,7 +162,11 @@ def queue_acknowledgement(session: Session, ticket: Ticket) -> Optional[Outbound
     ).first()
     if already is not None:
         return None
-    row = OutboundEmail(kind=ACKNOWLEDGEMENT, ticket_id=ticket.id, to_address=ticket.requester_email)
+    requester = ticket.requester_email.strip().lower()
+    copied = [a for a in dict.fromkeys(a.strip().lower() for a in cc or []) if a and a != requester]
+    row = OutboundEmail(
+        kind=ACKNOWLEDGEMENT, ticket_id=ticket.id, to_address=ticket.requester_email, cc=", ".join(copied) or None
+    )
     session.add(row)
     return row
 
@@ -182,6 +189,17 @@ def queue_chase(session: Session, ticket: Ticket) -> Optional[OutboundEmail]:
         return None
     session.flush()
     row = OutboundEmail(kind=CHASE, ticket_id=ticket.id, to_address=ticket.requester_email, reaction_kind=AWAITING_USER)
+    session.add(row)
+    return row
+
+
+def queue_forward_already_logged(session: Session, ticket: Ticket, to_address: str) -> Optional[OutboundEmail]:
+    """Queues "this was already logged as {reference}" to the forwarder whose empty forward joined the ticket (#380). Whether to
+    send it at all is the caller's (the admin setting); whether it is still wanted is asked again when it is sent."""
+    if not is_on():
+        return None
+    session.flush()
+    row = OutboundEmail(kind=FORWARD_ALREADY_LOGGED, ticket_id=ticket.id, to_address=to_address.strip().lower())
     session.add(row)
     return row
 
