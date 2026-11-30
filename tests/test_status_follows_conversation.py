@@ -209,6 +209,7 @@ def test_the_chosen_status_is_what_an_email_sets(client, db_session, chosen):
     data = {"body": "Update", "next_status": chosen}
     if chosen == "scheduled":
         data["due_on"] = (datetime.now(timezone.utc).date() + timedelta(days=3)).isoformat()  # Scheduled needs a date
+        data["due_reason"] = "Planned for that day"  # and a reason, on an incident (#372)
     assert client.post(f"/tickets/{ticket.number}/email", data=data).status_code == 200
 
     assert status_of(db_session, ticket) == TicketStatus(chosen)

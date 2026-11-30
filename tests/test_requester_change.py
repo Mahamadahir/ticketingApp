@@ -27,6 +27,7 @@ from app.models import (
     TicketFollower,
     TicketSource,
     TicketStatus,
+    TicketType,
     User,
     UserRole,
 )
@@ -600,7 +601,7 @@ def test_the_due_date_deadline_follows_the_new_requesters_time_zone(client, db_s
     person(db_session, NEW, "New", time_zone="Pacific/Auckland")
     person(db_session, OLD, "Old", time_zone="America/New_York")
     due = date.today() + timedelta(days=5)
-    ticket = worked(db_session, desk, due_on=due, due_set_by_hand=True)
+    ticket = worked(db_session, desk, due_on=due, due_set_by_hand=True, type=TicketType.SERVICE_REQUEST)
     recalculate_deadlines(db_session, ticket)
     db_session.add(ticket)
     db_session.commit()

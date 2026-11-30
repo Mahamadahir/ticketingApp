@@ -8,7 +8,7 @@ from sqlmodel import select
 
 from app.due_today import morning_of, wake_scheduled_tickets
 from app.notifications import notification_text
-from app.models import AuditLog, Notification, RequestType, Ticket, TicketStatus, User, UserRole
+from app.models import AuditLog, Notification, RequestType, Ticket, TicketStatus, TicketType, User, UserRole
 from app.required_by import RequiredByError, default_due, prepare_scheduled, set_due, set_required_by
 from app.settings_store import (
     DEFAULT_TIME_ZONE,
@@ -51,7 +51,7 @@ def offering(db_session, name="Meeting room", **fields):
 
 def worked(db_session, team, request_type=None, **fields):
     """A triaged, open ticket in the team (so its agents work it)."""
-    ticket = new_ticket(db_session, team)
+    ticket = new_ticket(db_session, team, ticket_type=TicketType.SERVICE_REQUEST)
     ticket.triaged_at, ticket.status, ticket.priority = datetime.now(timezone.utc), TicketStatus.OPEN, "p3"
     ticket.request_type_id = request_type.id if request_type else None
     for key, value in fields.items():
@@ -507,7 +507,7 @@ def test_the_morning_hour_setting_takes_0_to_23(client, db_session):
 
 def untriaged(db_session, request_type=None):
     team = create_team(db_session, "Service Desk")
-    ticket = new_ticket(db_session, team)
+    ticket = new_ticket(db_session, team, ticket_type=TicketType.SERVICE_REQUEST)
     ticket.request_type_id = request_type.id if request_type else None
     db_session.add(ticket)
     db_session.commit()
@@ -560,7 +560,7 @@ def test_triaging_with_a_due_date_and_no_required_by(client, db_session):
 
     response = client.post(
         f"/tickets/{ticket.number}/triage",
-        data={"ticket_type": "incident", "impact": "low", "urgency": "low", "category_id": category.id, "due_on": day(5)},
+        data={"ticket_type": "service_request", "impact": "low", "urgency": "low", "category_id": category.id, "due_on": day(5)},
     )
 
     assert response.status_code == 200

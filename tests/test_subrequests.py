@@ -445,7 +445,7 @@ def test_the_triage_form_lists_what_the_rules_produce_ticked_and_the_others_unti
     ticket, request_type, name, department, laptop, it, laptops, category = email_starter(client, db_session)
     one = template(db_session, request_type, it, laptops, "Laptop for {Name}", "Needs a laptop = yes")
     two = template(db_session, request_type, it, laptops, "Account for {Name}")
-    params = {"number": ticket.number, "request_type_id": request_type.id, f"q_{name.id}": "Ann Lee", f"q_{laptop.id}": "no"}
+    params = {"number": ticket.number, "ticket_type": "service_request", "request_type_id": request_type.id, f"q_{name.id}": "Ann Lee", f"q_{laptop.id}": "no"}
 
     page = client.get("/tickets/triage-subrequests", params=params).text
     assert "Account for Ann Lee" in page and "Laptop for Ann Lee" in page
@@ -458,7 +458,7 @@ def test_the_triage_form_lists_what_the_rules_produce_ticked_and_the_others_unti
     params.update({"subrequest_listed": [one.id, two.id], "subrequest_template": [one.id]})
     page = client.get("/tickets/triage-subrequests", params=params).text
     assert f'value="{one.id}" checked' in page and f'value="{two.id}" checked' not in page
-    assert client.get("/tickets/triage-subrequests", params={"number": ticket.number}).text.count("checked") == 0
+    assert client.get("/tickets/triage-subrequests", params={"number": ticket.number, "ticket_type": "service_request"}).text.count("checked") == 0
     assert "hx-get=\"/tickets/triage-subrequests" in client.get(f"/tickets/{ticket.number}?action=triage").text
 
 

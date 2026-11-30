@@ -88,7 +88,7 @@ def test_the_steps_for_each_status(db_session, status, expected):
 
 
 def test_a_scheduled_request_names_its_day_as_the_second_step(db_session):
-    ticket = make(db_session, TicketStatus.SCHEDULED, due_on=date(2026, 11, 12))
+    ticket = make(db_session, TicketStatus.SCHEDULED, scheduled_for=date(2026, 11, 12))
     assert steps_of(db_session, ticket)[1] == ("Scheduled for Thursday 12 November", "current")
 
 
@@ -297,7 +297,7 @@ def test_the_page_says_how_many_files_and_how_big(client, db_session):
 
 @pytest.mark.parametrize("status", list(TicketStatus))
 def test_every_status_has_exactly_one_current_step_that_matches_the_chip(db_session, status):
-    ticket = make(db_session, status, due_on=date(2026, 11, 12))
+    ticket = make(db_session, status, scheduled_for=date(2026, 11, 12))
     chip = requester_status(db_session, ticket, "UTC")
     steps = requester_steps(ticket, chip)
     assert [s.state for s in steps].count("current") == 1

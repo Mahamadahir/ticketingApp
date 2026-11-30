@@ -1,5 +1,5 @@
-"""The Scheduled status: work planned for a day (SRP-2, issue #121). It needs a Due date, never pauses the SLA
-clock, and the morning job (tests/test_due_date.py) takes the ticket back to Open on that day."""
+"""The Scheduled status: work planned for a day (SRP-2, issue #121). On a service request it needs a Due date, never pauses the SLA
+clock (an incident, major incident or problem is Scheduled for a day instead and pauses it: tests/test_ticket_types.py), and the morning job (tests/test_due_date.py) takes the ticket back to Open on that day."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -9,7 +9,7 @@ from sqlmodel import select
 
 from app import sla
 from app.messages import STATUS_CHOICES, default_status_after_email, status_choices
-from app.models import Message, TicketStatus
+from app.models import Message, TicketStatus, TicketType
 from app.splitting import derived_status
 from tests.conftest import create_team, login_as
 from tests.test_sla import NOW as SLA_NOW, clocked, sla_view
@@ -21,6 +21,7 @@ SCHEDULED = TicketStatus.SCHEDULED
 
 def triaged(db_session, team, status=TicketStatus.IN_PROGRESS):
     ticket = make_ticket(db_session, team.id, status)
+    ticket.type = TicketType.SERVICE_REQUEST  # Due date and no pause: the rules of a service request (#372)
     ticket.triaged_at = SLA_NOW
     db_session.add(ticket)
     db_session.commit()
@@ -33,7 +34,7 @@ def tomorrow():
 
 def schedule(client, ticket, **extra):
     """Sets Scheduled the way the status buttons do, with the date the form asks for."""
-    return client.post(f"/tickets/{ticket.number}/status", data={"status": "scheduled", "due_on": tomorrow(), **extra})
+    return client.post(f"/tickets/{ticket.number}/status", data={"status": "scheduled", "due_on": tomorrow(), "due_reason": "Planned for that day", **extra})
 
 
 def test_the_value_and_its_label():
@@ -137,6 +138,7 @@ def test_a_requester_reply_on_a_split_original_leaves_a_scheduled_part_alone(cli
 
 def test_scheduled_does_not_pause_the_clock(db_session):
     ticket = clocked()
+    ticket.type = TicketType.SERVICE_REQUEST  # an incident's Scheduled does pause it (#372)
     sla.on_status_change(db_session, ticket, TicketStatus.IN_PROGRESS, SCHEDULED, SLA_NOW)
     ticket.status = SCHEDULED
     assert ticket.sla_paused_at is None
@@ -146,6 +148,7 @@ def test_scheduled_does_not_pause_the_clock(db_session):
 
 def test_moving_from_awaiting_user_to_scheduled_ends_the_pause(db_session):
     ticket = clocked()
+    ticket.type = TicketType.SERVICE_REQUEST
     sla.on_status_change(db_session, ticket, TicketStatus.OPEN, TicketStatus.AWAITING_USER, SLA_NOW)
     assert ticket.sla_paused_at is not None
     sla.on_status_change(db_session, ticket, TicketStatus.AWAITING_USER, SCHEDULED, SLA_NOW + timedelta(hours=2))
@@ -154,6 +157,7 @@ def test_moving_from_awaiting_user_to_scheduled_ends_the_pause(db_session):
 
 def test_awaiting_user_pauses_a_dated_ticket_but_its_due_date_does_not_move(db_session):
     ticket = clocked()
+    ticket.type = TicketType.SERVICE_REQUEST
     ticket.due_on = (SLA_NOW + timedelta(days=3)).date()
     sla.recalculate_deadlines(db_session, ticket)
     deadline = ticket.resolution_due_at
