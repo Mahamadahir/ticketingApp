@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
+        "revision": "b6e1c4a8d357"
+      },
+      {
         "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
         "revision": "b372c1a9d4e7"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/a355c0de01b2_sla_reopen_restart.py",
         "revision": "a355c0de01b2"
-      },
-      {
-        "file": "migrations/versions/c3e9a1d7b546_outbound_cap_override.py",
-        "revision": "c3e9a1d7b546"
       }
     ],
-    "count": 91,
+    "count": 92,
     "heads": [
       {
-        "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
-        "revision": "b372c1a9d4e7"
+        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
+        "revision": "b6e1c4a8d357"
       }
     ]
   },
@@ -1244,6 +1244,7 @@
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_inbound_mail.py",
@@ -1492,6 +1493,7 @@
         "tests/test_email_header.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_mailbox_access.py",
         "tests/test_msp_actions.py",
         "tests/test_requester_change.py",
@@ -1761,16 +1763,22 @@
       "file": "app/forwards.py",
       "functions": [
         "decide",
+        "fingerprint_of",
+        "is_forward_message",
         "original_address",
-        "read_forward"
+        "read_forward",
+        "read_sent"
       ],
       "imported_by": [
-        "app.inbound"
+        "app.inbound",
+        "app.mail"
       ],
       "imports": [
         "app.config",
         "app.followers",
         "app.identity",
+        "app.intake",
+        "app.models",
         "app.never_follow",
         "app.people_directory",
         "app.quoted_text",
@@ -1781,6 +1789,7 @@
       "summary": "Forwards (#347): an email that opens a ticket and was forwarded to the mailbox by someone inside the organisation.",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_treat_as_empty.py"
       ]
@@ -1918,7 +1927,8 @@
         "parse_graph_message",
         "process_message",
         "process_notifications",
-        "referenced_ticket"
+        "referenced_ticket",
+        "ticket_of_fingerprint"
       ],
       "imported_by": [
         "app.attachment_retries",
@@ -1960,6 +1970,7 @@
         "tests/test_anonymisation.py",
         "tests/test_attachment_retries.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_inbound_mail.py",
         "tests/test_mailbox_reopen.py",
@@ -1989,6 +2000,7 @@
       ],
       "imported_by": [
         "app.attachment_retries",
+        "app.forwards",
         "app.inbound",
         "app.teams_intake",
         "app.teams_pending"
@@ -2255,6 +2267,7 @@
         "build_chase_mail",
         "build_emergency_reset_mail",
         "build_follower_update_mail",
+        "build_forward_already_logged_mail",
         "build_mailbox_change_mail",
         "build_message_mail",
         "build_msp_forward_mail",
@@ -2294,8 +2307,10 @@
         "app.email_templates",
         "app.emergency",
         "app.followers",
+        "app.forwards",
         "app.graph_client",
         "app.identity",
+        "app.mail_display",
         "app.mail_threading",
         "app.messages",
         "app.models",
@@ -2326,6 +2341,7 @@
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_linked_identities.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_on_behalf.py",
@@ -2353,9 +2369,11 @@
         "body_html",
         "is_emailed",
         "is_picture_line",
-        "mail_html"
+        "mail_html",
+        "mail_text"
       ],
       "imported_by": [
+        "app.mail",
         "app.templating",
         "app.treat_as_empty"
       ],
@@ -2365,6 +2383,7 @@
       "summary": "Tidy view of an emailed message (#343), display only: the stored `Message.body` is never changed.",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_mail_display.py"
       ]
     },
@@ -2392,6 +2411,7 @@
       "summary": "Mail threading (issue #350): which earlier email a ticket email is sent as a reply to, and how the Graph id of each email we",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_mail_threading.py"
       ]
     },
@@ -2726,6 +2746,7 @@
         "tests/test_email_reactions.py",
         "tests/test_escalation_tidy.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_inbound_mail.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_changes.py",
@@ -2861,6 +2882,7 @@
         "app.feedback",
         "app.follower_updates",
         "app.followers",
+        "app.forwards",
         "app.identity",
         "app.inbound",
         "app.intake",
@@ -3238,6 +3260,7 @@
         "tests/test_feedback_views.py",
         "tests/test_follower_updates.py",
         "tests/test_followers.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_hardening.py",
@@ -3840,6 +3863,7 @@
         "queue_chase",
         "queue_emergency_reset",
         "queue_follower_update",
+        "queue_forward_already_logged",
         "queue_mailbox_change_mail",
         "queue_message",
         "queue_msp_forward",
@@ -3889,6 +3913,7 @@
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
@@ -4392,6 +4417,7 @@
       "summary": "Which channel an agent's reply (or an automatic notice) to the requester travels by (phase 8F, #193).",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_message_channel.py",
         "tests/test_teams_followups.py",
         "tests/test_ticket_thread.py"
@@ -7015,6 +7041,7 @@
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_inbound_mail.py",
@@ -8025,6 +8052,7 @@
       "summary": "The activity thread of the agent ticket page (#255): the boxes, newest first.",
       "tables": [],
       "tests": [
+        "tests/test_forward_join.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -8497,6 +8525,7 @@
         "tests/test_access_context.py",
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
+        "tests/test_forward_join.py",
         "tests/test_messages.py",
         "tests/test_msp_mail.py",
         "tests/test_permissions.py",
@@ -8651,6 +8680,12 @@
         "detail": "select() on Message",
         "file": "app/attachments.py",
         "in": "ticket_files",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/forwards.py",
+        "in": "is_forward_message",
         "rule": "messages-via-messages-module"
       },
       {
@@ -9135,6 +9170,7 @@
     "tests/test_feedback_views.py",
     "tests/test_follower_updates.py",
     "tests/test_followers.py",
+    "tests/test_forward_join.py",
     "tests/test_forward_mail.py",
     "tests/test_handoff_bells_holidays.py",
     "tests/test_hardening.py",

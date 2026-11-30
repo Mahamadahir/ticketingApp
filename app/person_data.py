@@ -215,6 +215,7 @@ COLUMNS: dict[str, ColumnUse] = {
     "message.channel": _use(NOT_PERSON, LABEL, "where the message came from or went (email, portal, teams, agent, system); names no one", anon=KEEP),
     "teamsintake.activity_key": _use(NOT_PERSON, LABEL, "one-way hash of an object id and a Teams activity id; names no one and holds no words"),
     "anonymised_requester.address_hash": _use(NOT_PERSON, LABEL, "keyed one-way hash of an anonymised address; the only trace of it, kept so a repeat is recognised"),
+    "ticket.forward_fingerprint": _use(NOT_PERSON, LABEL, "a hash of a forwarded email's sender, time and subject; cleared so it can no longer be matched to the person", anon=NULL),
     "ticket.split_from_id": _use(NOT_PERSON, LABEL, "a ticket id"),
     "ticket.required_by": _use(NOT_PERSON, LABEL, "a date"),
     "ticket.scheduled_for": _use(NOT_PERSON, LABEL, "a date"),

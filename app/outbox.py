@@ -35,6 +35,7 @@ MSP_FORWARD = "msp_forward"  # an MSP message the user was left off, passed on t
 EMERGENCY_RESET = "emergency_reset"  # tells an agent their emergency password was cleared when outage mode ended (app/outage.py); about no ticket
 REQUESTER_CHANGED = "requester_changed"  # "this ticket is now yours", to the new requester (app/requester_change.py)
 MAILBOX_CHANGE = "mailbox_change"  # tells the other person of a scheduled mailbox change it started or stopped (app/mailbox_changes.py); the text is fixed when queued
+FORWARD_ALREADY_LOGGED = "forward_already_logged"  # "this was already logged as INC-8", to someone whose empty forward joined an open ticket (#380); to the forwarder, not the requester
 FOLLOWER_UPDATE = "follower_update"  # an inbound update passed to someone who was not on the mail it came in
 
 # Kinds that go to the requester without an agent having just written them. These are what the
@@ -188,6 +189,17 @@ def queue_chase(session: Session, ticket: Ticket) -> Optional[OutboundEmail]:
         return None
     session.flush()
     row = OutboundEmail(kind=CHASE, ticket_id=ticket.id, to_address=ticket.requester_email, reaction_kind=AWAITING_USER)
+    session.add(row)
+    return row
+
+
+def queue_forward_already_logged(session: Session, ticket: Ticket, to_address: str) -> Optional[OutboundEmail]:
+    """Queues "this was already logged as {reference}" to the forwarder whose empty forward joined the ticket (#380). Whether to
+    send it at all is the caller's (the admin setting); whether it is still wanted is asked again when it is sent."""
+    if not is_on():
+        return None
+    session.flush()
+    row = OutboundEmail(kind=FORWARD_ALREADY_LOGGED, ticket_id=ticket.id, to_address=to_address.strip().lower())
     session.add(row)
     return row
 

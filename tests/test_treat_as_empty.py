@@ -100,7 +100,9 @@ def test_a_disabled_rule_does_not_count_and_a_new_admin_rule_does(db_session):
     assert requester_of(db_session, above("Sent from my iPhone")) == "owen@corp.example"
     treat_as_empty.add_rule(db_session, "starts_with", "Typed on my*", "admin@example.com")
     db_session.commit()
-    assert requester_of(db_session, above("Typed on my watch, sorry"), message_id="f2") == "sam@outside.example"
+    # A different email (another Sent time): the same one would join the first ticket (#380).
+    other = above("Typed on my watch, sorry").replace("09:00", "09:05")
+    assert requester_of(db_session, other, message_id="f2") == "sam@outside.example"
 
 
 def test_contact_labels_are_a_constant_and_only_when_they_start_the_line(db_session):

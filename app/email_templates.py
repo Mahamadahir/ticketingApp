@@ -158,6 +158,22 @@ REGISTRY: dict[str, TemplateDef] = {
             sample={"reference": "INC-1042", "ticket_number": "1042"},
         ),
         TemplateDef(
+            key="forward_already_logged",
+            label="Forward already logged",
+            description=(
+                "Sent to someone who forwarded an email to IT with nothing typed above it, when that same email was already an open "
+                "ticket: their forward joined it and they now follow it. {reference} and {subject} are that ticket's. It goes out "
+                "under the ticket's own subject, so a reply finds the ticket, and counts towards the automatic email limit. "
+                "The switch is under Admin > Settings (Mail)."
+            ),
+            body_default=(
+                "This was already logged as {reference} ({subject}). You now follow it. "
+                "Reply to this email to add to it."
+            ),
+            body_placeholders=_COMMON,
+            sample=_COMMON_SAMPLE,
+        ),
+        TemplateDef(
             key="split_notice",
             label="Split notice",
             description=(
@@ -803,7 +819,7 @@ AUDIENCES: tuple[tuple[str, str, str], ...] = (
     ("legal", "Legal pages", "Not emails: the Teams app's privacy and terms pages."),
 )
 AUDIENCE_OF: dict[str, str] = {
-    "raised_for": "requester", "requester_changed": "requester", "acknowledgement": "requester", "split_notice": "requester", "follower_update": "requester", "resolution": "requester",
+    "raised_for": "requester", "requester_changed": "requester", "acknowledgement": "requester", "forward_already_logged": "requester", "split_notice": "requester", "follower_update": "requester", "resolution": "requester",
     "closed": "requester", "chase": "requester", "auto_resolve_note": "requester", "mailbox_reply_notice": "requester", "link_code": "requester",
     "msp_forward": "requester", "msp_sent_notice": "requester", "approval_approved": "requester",
     "approval_declined": "requester", "approval_waived": "requester",

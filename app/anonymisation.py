@@ -295,6 +295,7 @@ def step_ticket_requester(ctx: Context) -> None:
     for ticket in ctx.session.exec(select(Ticket).where(_in(Ticket.id, ctx.ticket_ids))).all():
         ticket.requester_email = ctx.placeholder
         ticket.graph_conversation_id = None
+        ticket.forward_fingerprint = None  # a hash of the forwarded email's sender, so it could still be matched to the person (#380)
         ctx.session.add(ticket)
     ctx.count("Tickets kept, requester replaced", len(ctx.ticket_ids))
 
@@ -588,6 +589,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     # the ticket
     "ticket.requester_email": step_ticket_requester,
     "ticket.graph_conversation_id": step_ticket_requester,
+    "ticket.forward_fingerprint": step_ticket_requester,
     "ticket.subject": _scrub_column(Ticket, "subject", "Ticket subjects, address replaced"),
     "ticket.escalation_reason": _scrub_column(Ticket, "escalation_reason", "Escalation reasons, address replaced"),
     "ticket.scheduled_reason": _scrub_column(Ticket, "scheduled_reason", "Scheduled reasons, address replaced"),
