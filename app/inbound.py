@@ -113,6 +113,7 @@ from app.outbox import is_on, queue_acknowledgement, queue_forward_already_logge
 from app.storage import Storage
 from app.subscriptions import parse_graph_time
 from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES
+from app.merging import follow as follow_merged
 from app.ticket_service import create_ticket, get_by_number, record_event
 from app.time_zones import note_requester
 
@@ -727,6 +728,11 @@ def ingest_mail(
                 return settle(FORWARD_JOINED, existing)
     else:
         ticket, how = find_ticket_for(session, mail)
+    merged_from = None
+    if ticket is not None and ticket.merged_into_id is not None:
+        # A reply to a merged ticket's number or thread (#381) goes to the ticket it was merged into, tagged with the number it was
+        # written on, and never reopens the merged one.
+        merged_from, ticket = ticket, follow_merged(session, ticket)
     closed = None
     if ticket is not None:
         # A thread that already carried on in a ticket opened after closure goes on in that one.
@@ -747,6 +753,9 @@ def ingest_mail(
             has_attachment=_has_real_attachment(mail, files), action="replied_by_email", how=f"matched by {how}",
             channel=EMAIL, graph_message_id=mail.graph_message_id,
         )
+        if merged_from is not None:
+            message.merged_from_ticket_id = merged_from.id
+            session.add(message)
         _store_files(session, storage, ticket, message, files)
         # Whoever follows the ticket and was not on this mail hears of it (the sender and those on
         # the mail already have it).

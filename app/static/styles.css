@@ -1213,3 +1213,55 @@ html.act-open { overflow: hidden; }
 .needs-group { display: contents; }
 .form-grid:has(select[name="approval_group_id"] option[value=""]:checked) .needs-group { display: none; }
 .form-grid:has(input[name="any_one_approver"]:checked) .pass-percent { display: none; }
+
+/* Merging tickets (#381). The merge page, the refusal card, the merge event box and the "From INC-8" tag. 9A tokens only. */
+.merge { display: flex; flex-direction: column; gap: 16px; max-width: 980px; }
+.merge h1 { margin: 0; }
+.merge .note { margin: 0; }
+.refusal {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--red-bg); color: var(--text);
+  border: 1px solid var(--red); border-left: 4px solid var(--red); border-radius: var(--radius);
+}
+.refusal p { margin: 0; }
+.refusal b { color: var(--red); }
+.merge-refusals, .merge-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.merge-list { padding-left: 18px; list-style: disc; }
+.cand { display: grid; margin: 0 -20px; border-top: 1px solid var(--border); }
+.cand-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 20px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.cand-row:last-child { border-bottom: 0; }
+.cand-row:has(input:checked) { background: var(--accent-soft); }
+.cand-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cand-side { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.cand-card .btn { margin-top: 12px; }
+.moves { display: grid; }
+.mv { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.mv:last-child { border-bottom: 0; }
+.mv.head { padding-top: 0; font-size: 11.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.mv > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .mv { grid-template-columns: 1fr 1fr; }
+  .mv.head { display: none; }
+  .mv > div:first-child { grid-column: 1 / -1; }
+  .mv > div[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+}
+.merge-email { margin-top: 8px; }
+.merge-email > summary { cursor: pointer; font-weight: 600; }
+.email-box { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--raised); padding: 12px 14px; display: grid; gap: 8px; }
+.email-box .hd { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; font-size: 13px; }
+.email-box .hd span:nth-child(odd) { color: var(--muted); font-weight: 600; }
+.email-box pre { margin: 0; white-space: pre-wrap; font-family: var(--font); line-height: 1.55; border-top: 1px solid var(--border); padding-top: 10px; overflow-wrap: anywhere; }
+.confirm-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.confirm-bar p { margin: 0; flex: 1 1 260px; font-size: 13px; color: var(--muted); }
+.tp-msg-merge { border-left: 4px solid var(--green); background: var(--raised); }
+.from-tag { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.from-tag a { font-weight: 600; }
+.notice-bar.notice-ok { border-left: 4px solid var(--green); }
+.moved-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.moved-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px; background: var(--raised); border-radius: var(--radius); font-size: 13px; }
+.moved-list .excerpt { overflow-wrap: anywhere; }
+.rq-merged { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--border); border-left: 4px solid var(--blue); background: var(--surface); border-radius: var(--radius-lg); }
+.rq-merged h2 { font-size: 16px; margin: 0; }
+.rq-merged p { margin: 0; }
+.rq-merged-link { display: grid; gap: 2px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; color: var(--text); }
+.rq-merged-link:hover { border-color: var(--accent); }
+.rq-merged-link b { color: var(--accent); }

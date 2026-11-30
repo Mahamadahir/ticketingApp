@@ -40,7 +40,7 @@ from app.subscriptions import parse_graph_time
 # The kinds of email that go to a requester or follower about their ticket. Approval emails are their own conversation per approver,
 # the MSP's thread is its own, and an email about no ticket (or to the other person of a mailbox change) has nothing to reply to.
 THREADED_KINDS = (
-    outbox.REPLY, outbox.NOTICE, outbox.RAISED_FOR, outbox.ACKNOWLEDGEMENT, outbox.CHASE, outbox.SPLIT_NOTICE, outbox.FOLLOWER_UPDATE,
+    outbox.REPLY, outbox.NOTICE, outbox.RAISED_FOR, outbox.ACKNOWLEDGEMENT, outbox.CHASE, outbox.SPLIT_NOTICE, outbox.MERGE_NOTICE, outbox.FOLLOWER_UPDATE,
     outbox.FORWARD_ALREADY_LOGGED,
 )
 AMBIGUOUS_GAP = timedelta(seconds=30)

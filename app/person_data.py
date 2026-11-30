@@ -217,6 +217,14 @@ COLUMNS: dict[str, ColumnUse] = {
     "anonymised_requester.address_hash": _use(NOT_PERSON, LABEL, "keyed one-way hash of an anonymised address; the only trace of it, kept so a repeat is recognised"),
     "ticket.forward_fingerprint": _use(NOT_PERSON, LABEL, "a hash of a forwarded email's sender, time and subject; cleared so it can no longer be matched to the person", anon=NULL),
     "ticket.split_from_id": _use(NOT_PERSON, LABEL, "a ticket id"),
+    "ticket.merged_into_id": _use(NOT_PERSON, LABEL, "a ticket id: the ticket this one was merged into (#381)"),
+    "ticket.merged_at": _use(NOT_PERSON, LABEL, "when the ticket was merged into another (#381)"),
+    "ticket.merged_by_id": _use(STAFF, USER_ID, "the agent who merged the ticket into another (#381)"),
+    "message.merged_from_ticket_id": _use(
+        NOT_PERSON, LABEL, "a ticket id: the ticket a merge moved this message from (#381); the message itself is found by its sender, "
+        "so an export or an anonymisation of the person who wrote it finds it on the ticket it was moved to",
+    ),
+    "ticketfollower.merged_from_ticket_id": _use(NOT_PERSON, LABEL, "a ticket id: the merged ticket this follower came from (#381); goes with the follower row"),
     "ticket.required_by": _use(NOT_PERSON, LABEL, "a date"),
     "ticket.scheduled_for": _use(NOT_PERSON, LABEL, "a date"),
     "ticket.scheduled_reason": _use(TEXT, FREE_TEXT, "agent-written, internal (why a ticket is Scheduled)", anon=SCRUB),

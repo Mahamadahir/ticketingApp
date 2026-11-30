@@ -1,0 +1,6 @@
+{# The lookup under the Merge into... card's number field (#381): the ticket that was typed, or why it cannot be the one to keep. No frame. #}
+{% if problem %}
+<div class="refusal" role="alert"><p>{{ problem.reason }}</p>{% if problem.use_instead %}{% endif %}</div>
+{% elif target %}
+<p class="note"><span class="chip t-green">Found</span> <b>{{ target.reference }}</b> {{ target.subject }} &middot; {{ target.requester_email }} &middot; {{ target.status|status_label }}</p>
+{% endif %}

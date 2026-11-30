@@ -72,6 +72,7 @@ AUDIT_ENTITY = "subject_access"
 AUDIT_ACTION = "subject_access_export"
 
 REQUESTER, FOLLOWER, COPIED = "requester", "follower", "copied"
+MOVED = "messages_moved_here"  # a merge (#381) moved messages from their ticket onto this one
 
 NOT_INCLUDED = [
     "Password, one-time-code and session secrets (hashes and keys are never exported).",
@@ -229,6 +230,17 @@ def _ticket_roles(session: Session, person: Person) -> tuple[dict[int, set[str]]
     for ticket in session.exec(select(Ticket).where(_in(Ticket.id, copied))).all():
         if copied[ticket.id] & {m.id for m in requester_visible_messages(session, ticket)}:
             roles.setdefault(ticket.id, set()).add(COPIED)
+    # A merge (#381) moves a ticket's messages to the ticket it was merged into. A person's own messages, and the emails agents sent
+    # them, are then on a ticket that is not theirs: it is theirs for the export while those messages are there.
+    mine = [t for t in roles if REQUESTER in roles[t]]
+    for message_id, ticket_id, sender, direction in session.exec(
+        select(Message.id, Message.ticket_id, Message.sender, Message.direction).where(
+            Message.merged_from_ticket_id.is_not(None), Message.direction != MessageDirection.INTERNAL,
+            list_matches(Message.sender, person) | Message.merged_from_ticket_id.in_(mine or [0]),
+        )
+    ).all():
+        if ticket_id not in roles and (direction == MessageDirection.OUTBOUND or mentions(sender, person)):
+            roles.setdefault(ticket_id, set()).add(MOVED)
     staff_followed -= set(roles)
     return roles, staff_followed
 
@@ -253,8 +265,13 @@ def _tickets(session: Session, person: Person, roles: dict[int, set[str]], budge
     sections, internal_sections, files, listed = [], [], [], []
     spent = 0
     tickets = session.exec(select(Ticket).where(_in(Ticket.id, roles)).order_by(Ticket.number)).all()
+    requested = {t for t, r in roles.items() if REQUESTER in r}
     for ticket in tickets:
         visible = requester_visible_messages(session, ticket)
+        only_moved = roles[ticket.id] == {MOVED}
+        if only_moved:
+            # Not their ticket: only what a merge moved here from theirs, and what they wrote, not the rest of that conversation.
+            visible = [m for m in visible if _is_own_message(m, person) or m.merged_from_ticket_id in requested]
         visible_ids = {m.id for m in visible}
         own_ids = {m.id for m in visible if _is_own_message(m, person)}
         is_requester = REQUESTER in roles[ticket.id]
@@ -284,6 +301,8 @@ def _tickets(session: Session, person: Person, roles: dict[int, set[str]], budge
         sections.append(section)
 
         notes = not_requester_visible_messages(session, ticket)
+        if only_moved:
+            notes = [n for n in notes if n.merged_from_ticket_id in requested]
         note_ids = {n.id for n in notes}
         note_files = []
         for attachment in session.exec(select(Attachment).where(Attachment.ticket_id == ticket.id).order_by(Attachment.id)).all():

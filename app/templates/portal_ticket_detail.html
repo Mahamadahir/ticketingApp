@@ -10,6 +10,16 @@
   <h1>{{ ticket.subject }}</h1>
 </div>
 
+{% if merged_target %}
+<section class="rq-merged" aria-labelledby="rq-merged-h" id="rq-merged">
+  <h2 id="rq-merged-h">We merged this request into {{ merged_target.reference if merged_readable else "another request" }}</h2>
+  <p>It was the same problem as another request that IT Support was already working on, so we are handling them together. You do not need to do anything.{% if merged_readable %} Any reply you send there reaches IT Support.{% else %} Any reply you send here reaches IT Support.{% endif %}</p>
+  {% if merged_readable %}
+  <a class="rq-merged-link" href="/portal/{{ merged_target.number }}"><b>{{ merged_target.reference }} &middot; {{ merged_target.subject }}</b><span class="muted small">Last updated {{ merged_target.updated_at|local_time }}</span></a>
+  <div class="rq-actions"><a class="btn btn-primary" href="/portal/{{ merged_target.number }}">Open {{ merged_target.reference }}</a></div>
+  {% endif %}
+</section>
+{% else %}
 <ol class="rq-steps" aria-label="Progress" style="--steps: {{ steps|length }}">
   {% for step in steps %}
   <li class="rq-step rq-step-{{ step.state }} rq-tone-{{ step.tone }}"{% if step.state == "current" %} aria-current="step"{% endif %}>
@@ -18,6 +28,7 @@
   </li>
   {% endfor %}
 </ol>
+{% endif %}
 {% if approval_rule %}<p class="note">Waiting for approval ({{ approval_rule }}).{% if approval_note %} {{ approval_note }}{% endif %}</p>{% endif %}
 {% if notice %}<p class="note" id="rq-notice" role="alert">{{ notice }}</p>{% endif %}
 {% if mailbox_ended %}<p class="note" id="mailbox-ended" role="status">{{ mailbox_ended }}</p>{% endif %}
@@ -56,7 +67,9 @@
     {% endif %}
   </section>
   {% endfor %}
-  {% if can_comment %}
+  {% if merged_target and merged_readable %}
+  {# The conversation goes on the ticket this was merged into (#381). #}
+  {% elif can_comment %}
   <div class="card rq-reply{{ " rq-reply-wanted" if ticket.status.value == "awaiting_user" and is_requester else "" }}">
     <form hx-post="/portal/{{ ticket.number }}/comment" hx-encoding="multipart/form-data" hx-target="main" hx-swap="innerHTML" class="rq-form">
       <label for="reply" class="rq-label">Reply to IT Support</label>

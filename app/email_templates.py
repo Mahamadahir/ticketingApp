@@ -202,6 +202,37 @@ REGISTRY: dict[str, TemplateDef] = {
             },
         ),
         TemplateDef(
+            key="merge_notice",
+            label="Merge notice",
+            description=(
+                "Sent to the requester of each merged ticket when an agent merges it into another (once per person, even when "
+                "two of their tickets were merged). It goes out even before the ticket is triaged, and says only that the request was "
+                "merged and which ticket it is now handled on. {reference} and {subject} are the merged ticket's; {survivor_reference} "
+                "and {survivor_subject} are the ticket that was kept. The switch is under Admin > Settings (Mail). "
+                "The subject must keep {reference}, so a reply finds its ticket."
+            ),
+            subject_default="[{reference}] {subject}",
+            subject_placeholders=_COMMON,
+            subject_required=("reference",),
+            body_default=(
+                "Your request {reference} ({subject}) is the same issue as {survivor_reference} ({survivor_subject}), which IT Support is "
+                "already working on, so we have merged the two.\n\n"
+                "You do not need to do anything. Reply to this email to add to {survivor_reference}; your reply will reach the same people. "
+                "You will get updates on it as a follower."
+            ),
+            body_placeholders={
+                **_COMMON,
+                "survivor_reference": "the reference of the ticket it was merged into",
+                "survivor_subject": "that ticket's subject",
+            },
+            required=("survivor_reference",),
+            sample={
+                **_COMMON_SAMPLE,
+                "survivor_reference": "INC-1030",
+                "survivor_subject": "Printer on floor 2 jams on every print",
+            },
+        ),
+        TemplateDef(
             key="follower_update",
             label="Follower update",
             description=(
@@ -819,7 +850,7 @@ AUDIENCES: tuple[tuple[str, str, str], ...] = (
     ("legal", "Legal pages", "Not emails: the Teams app's privacy and terms pages."),
 )
 AUDIENCE_OF: dict[str, str] = {
-    "raised_for": "requester", "requester_changed": "requester", "acknowledgement": "requester", "forward_already_logged": "requester", "split_notice": "requester", "follower_update": "requester", "resolution": "requester",
+    "raised_for": "requester", "requester_changed": "requester", "acknowledgement": "requester", "forward_already_logged": "requester", "split_notice": "requester", "merge_notice": "requester", "follower_update": "requester", "resolution": "requester",
     "closed": "requester", "chase": "requester", "auto_resolve_note": "requester", "mailbox_reply_notice": "requester", "link_code": "requester",
     "msp_forward": "requester", "msp_sent_notice": "requester", "approval_approved": "requester",
     "approval_declined": "requester", "approval_waived": "requester",

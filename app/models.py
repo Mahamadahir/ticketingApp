@@ -387,6 +387,13 @@ class Ticket(SQLModel, table=True):
     # grouping tickets under a Major Incident or Problem.
     split_from_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
 
+    # Set on a ticket that was merged into another (#381, app/merging.py): the ticket that was kept. The ticket is Closed, read-only,
+    # keeps its number and link, and counts as neither met nor breached in the SLA figures. Never a chain: when the kept ticket is
+    # itself merged later, every ticket merged into it is re-pointed to the final one. merged_at and merged_by_id say when and by whom.
+    merged_into_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
+    merged_at: Optional[datetime] = Field(default=None)
+    merged_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
+
     # Set only on a ticket a forward opened (#380, app/forwards.py `fingerprint_of`): a hash of the original sender, the Sent
     # date and time and the normalised subject of the forwarded email, so an empty forward of the same email joins this ticket.
     forward_fingerprint: Optional[str] = Field(default=None, index=True, max_length=64)
@@ -459,7 +466,8 @@ class Ticket(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    messages: list["Message"] = Relationship(back_populates="ticket")
+    # Message has two keys to a ticket since #381 (ticket_id, and merged_from_ticket_id for a message a merge moved), so say which one this is.
+    messages: list["Message"] = Relationship(back_populates="ticket", sa_relationship_kwargs={"foreign_keys": "[Message.ticket_id]"})
 
 
 class Message(SQLModel, table=True):
@@ -506,9 +514,12 @@ class Message(SQLModel, table=True):
     # (app/messages.py is the rule for the requester's side).
     deleted_at: Optional[datetime] = Field(default=None)
     deleted_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    # The ticket this message was written on, when a merge moved it to the ticket it is on now (#381): the thread tags it
+    # "From INC-1193". Kept as the first ticket when it is moved again. None on every message that was never moved by a merge.
+    merged_from_ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    ticket: Ticket = Relationship(back_populates="messages")
+    ticket: Ticket = Relationship(back_populates="messages", sa_relationship_kwargs={"foreign_keys": "[Message.ticket_id]"})
 
 
 class Attachment(SQLModel, table=True):
@@ -553,6 +564,9 @@ class TicketFollower(SQLModel, table=True):
     user_id: Optional[int] = Field(default=None, foreign_key="user.id")
     is_internal: bool = Field(default=False)
     added_by_email: str
+    # Set when a merge put this follower on the ticket (#381): the merged ticket they followed, or whose requester they are. The
+    # followers box says "added by merge". None for every other follower.
+    merged_from_ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

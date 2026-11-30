@@ -38,6 +38,7 @@ KIND_LABELS = {
     outbox.APPROVAL_WITHDRAWN: "Approval withdrawn",
     outbox.ACKNOWLEDGEMENT: "Acknowledgement",
     outbox.SPLIT_NOTICE: "Split notice",
+    outbox.MERGE_NOTICE: "Merge notice",
     outbox.CHASE: "Chase: is this still an issue?",
     outbox.MSP_HANDOFF: "Sent to the MSP",
     outbox.MSP_RELEASE: "No longer needed, to the MSP",

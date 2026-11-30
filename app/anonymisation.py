@@ -202,10 +202,11 @@ def _their_messages(ctx: Context) -> list[Message]:
 
 
 def _agent_emails_to_them(ctx: Context) -> list[Message]:
+    """The emails agents sent to them, on their tickets and, after a merge (#381), on the ticket those emails were moved to."""
     return list(
         ctx.session.exec(
             select(Message).where(
-                _in(Message.ticket_id, ctx.ticket_ids),
+                or_(_in(Message.ticket_id, ctx.ticket_ids), _in(Message.merged_from_ticket_id, ctx.ticket_ids)),
                 Message.direction == MessageDirection.OUTBOUND,
                 Message.visibility == MessageVisibility.PUBLIC,
             )

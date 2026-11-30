@@ -36,6 +36,7 @@ APPROVAL_WITHDRAWN = "approval_withdrawn"
 APPROVAL_OVERDUE = "approval_overdue"
 APPROVAL_WAITING = "approval_waiting"
 DUE_TODAY = "due_today"
+TICKET_MERGED = "ticket_merged"  # #381: a ticket of yours was merged into another (not a listed event type, so always on)
 MAILBOX_CHANGE_FAILED = "mailbox_change_failed"  # #307: a scheduled mailbox change failed for good; the team is told
 NO_ACTIVE_APPROVERS = "approval_no_active_approvers"  # #161: a request waits because nobody active can approve it (not a listed event type)
 LINK_REQUESTED = "link_requested"  # #165: someone asked to link two accounts and a super admin must decide (not a listed event type)

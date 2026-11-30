@@ -39,6 +39,8 @@ _EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 # Kinds of box. The template draws each one; the chip words and tones are here so a test and the page agree.
 EMAIL_OUT, EMAIL_IN, NOTE, VISIBLE_NOTE, NOTE_DELETED = "email_out", "email_in", "note", "visible_note", "note_deleted"
 CHANGE, TRIAGE, RESOLVED, SYSTEM_BOX = "change", "triage", "resolved", "system"
+MERGE = "merge"  # a merge: tickets merged into this one, or this one merged into another (#381)
+MERGE_EVENTS = ("merged_in", "merged_into")
 REACTION = "reaction"  # a reaction to a bot message that is not one of the ticket's messages (an approval card, a notice)
 
 CHIPS = {
@@ -51,6 +53,7 @@ CHIPS = {
     TRIAGE: ("Triage", "green"),
     RESOLVED: ("Resolved", "green"),
     SYSTEM_BOX: ("System", "gray"),
+    MERGE: ("Merged", "green"),
     REACTION: ("Reaction", "gray"),
 }
 REACTION_TONES = {POSITIVE: "green", NEGATIVE: "red"}  # a neutral reaction is gray
@@ -92,6 +95,7 @@ class Box:
     files: list = field(default_factory=list)
     notes: Optional[str] = None  # a resolved or closed box: the resolution notes
     source: Optional[Ticket] = None  # another ticket of a split request this item belongs to
+    merged_from: Optional[Ticket] = None  # the ticket a merge moved this message from (#381): drawn as "From INC-8"
     extra: list[str] = field(default_factory=list)  # small muted lines (copied to, MSP state)
     can_manage: bool = False  # the note menu is shown (author or super admin)
     is_visible_note: bool = False
@@ -242,6 +246,10 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"Split off {to}."
     if t == "split_from":
         return f"Split from {to}."
+    if t == "merged_in":
+        return f"Merged {to} into this ticket" + (f" ({detail})." if detail else ".")
+    if t == "merged_into":
+        return f"Merged this ticket into {to}."
     if t == "email_sent_anyway":
         return f"Sent an email anyway that the limit on automatic emails had held back: {detail or 'an email'}."
     if t == "sent_to_msp":
@@ -307,7 +315,7 @@ _TITLES = {
     "status_changed": "Changed", "reopened": "Reopened", "reclosed": "Closed again", "created": "Created",
     "note_visibility_changed": "Changed a note", "attachment_renamed": "Renamed a file", "sent_to_msp": "Sent to the MSP",
     "taken_back_from_msp": "Took back from the MSP", "linked": "Linked", "unlinked": "Unlinked", "split": "Split",
-    "split_from": "Split", "backdated": "Backdated", "follower_added": "Added a follower", "follower_removed": "Removed a follower",
+    "split_from": "Split", "merged_in": "Merged", "merged_into": "Merged", "backdated": "Backdated", "follower_added": "Added a follower", "follower_removed": "Removed a follower",
     "approval_requested": "Asked for approval", "approval_decided": "Decided", "approval_outcome": "Approval",
     "chased": "Chased", "requester_changed": "Changed the end user", "auto_closed": "Closed", "answer_changed": "Updated an answer",
 }
@@ -451,6 +459,11 @@ def _event_box(
             rest.insert(0, detail if detail.endswith(".") else detail + ".")
         return Box(id=box_id, num=num, kind=RESOLVED, at=at, who=who, who_email=who_email, title=f"{word} the ticket" if not automatic else f"{word} automatically",
                    chip=chip, tone=tone, lines=rest, notes=notes, source=source)
+    if all(e.event_type in MERGE_EVENTS for e in events):
+        chip, tone = CHIPS[MERGE]
+        into = events[0].event_type == "merged_into"
+        return Box(id=box_id, num=num, kind=MERGE, at=at, who=who, who_email=who_email, title="merged this ticket into another" if into else "merged tickets into this one",
+                   chip=chip, tone=tone, lines=[_sentence(e, n) for e in events], source=source)
     chip, tone = CHIPS[SYSTEM_BOX] if automatic else CHIPS[CHANGE]
     lines = [_sentence(e, n) for e in events]
     kind = SYSTEM_BOX if automatic else CHANGE
@@ -512,10 +525,22 @@ def build_thread(
 
     # Newest first. At the same moment an event comes before the message that caused it (the oldest-first order of
     # `agent_timeline` reversed), and the later row before the earlier.
+    _add_merge_tags(session, boxes)
     _add_emails(session, ticket, boxes, ticket_access(viewer, ticket, levels) >= Access.WORK)
     _add_reactions(session, ticket, boxes)
     boxes.sort(key=lambda b: (b.at, 0 if b.message is not None else 1, b.num), reverse=True)
     return boxes
+
+
+def _add_merge_tags(session: Session, boxes: list[Box]) -> None:
+    """A message a merge moved here says which ticket it was written on (#381), so one thread still shows where each part came from."""
+    ids = {b.message.merged_from_ticket_id for b in boxes if b.message is not None and b.message.merged_from_ticket_id}
+    if not ids:
+        return
+    tickets = {t.id: t for t in session.exec(select(Ticket).where(Ticket.id.in_(ids))).all()}
+    for b in boxes:
+        if b.message is not None and b.message.merged_from_ticket_id:
+            b.merged_from = tickets.get(b.message.merged_from_ticket_id)
 
 
 def _add_emails(session: Session, ticket: Ticket, boxes: list[Box], can_work: bool) -> None:
