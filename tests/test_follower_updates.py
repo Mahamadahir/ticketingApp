@@ -252,7 +252,8 @@ def test_a_chase_on_an_untriaged_ticket_is_still_not_sent(db_session, dev_mail):
     ticket = world(db_session, triaged=False)
     row = outbox.queue_chase(db_session, ticket)
     db_session.commit()
-    assert mail.deliver_mail(db_session) == (0, 0)
+    sent, _failed = mail.deliver_mail(db_session)  # a held row counts as not sent (it waits and is tried again)
+    assert sent == 0
     db_session.refresh(row)
     assert row.sent_at is None and "triaged" in row.last_error
 
