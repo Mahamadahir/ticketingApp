@@ -28,7 +28,7 @@ from typing import Optional
 from sqlalchemy import and_, case, func, null, or_, select as sa_select
 from sqlmodel import Session
 
-from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketStatus, TicketType
+from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketEvent, TicketStatus, TicketType
 from app.settings_store import SLA_AT_RISK_PERCENT, get_int_setting, sla_key
 from app.time_zones import end_of_day_for_email
 from app.ticket_types import pauses_sla, scheduled_date
@@ -238,11 +238,18 @@ def _end_pause(session: Session, ticket: Ticket, now: datetime) -> None:
 
 def follow_type_change(session: Session, ticket: Ticket, now: Optional[datetime] = None) -> None:
     """The ticket's type has just changed: a Scheduled ticket's pause follows the new type's rule (a service request's
-    Scheduled does not pause; the others' does). Called by `triage.change_type` after the dates have been moved."""
+    Scheduled does not pause; the others' does). Called by `triage.change_type` after the dates have been moved. A pause
+    that starts here counts from when the ticket went into its status (its latest status event), not from the retype, so the
+    time already spent Scheduled is not counted against the new type's target."""
     now = now or datetime.now(timezone.utc)
     should_pause = pauses_sla(ticket.type, ticket.status)
     if should_pause and ticket.sla_paused_at is None:
-        ticket.sla_paused_at = now
+        entered = session.exec(
+            sa_select(func.max(TicketEvent.created_at)).where(
+                TicketEvent.ticket_id == ticket.id, TicketEvent.event_type == "status_changed", TicketEvent.to_value == ticket.status.value,
+            )
+        ).scalar() if ticket.id is not None else None
+        ticket.sla_paused_at = min(_aware(entered), now) if entered is not None else now
     elif not should_pause and ticket.sla_paused_at is not None:
         _end_pause(session, ticket, now)
 

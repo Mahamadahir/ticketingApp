@@ -17,6 +17,6 @@
   <label>{{ "Due date, needed for Scheduled" if is_sr else "Scheduled for (needed for Scheduled; the day it comes back to Open, never an SLA target, the SLA clock is paused meanwhile)" }}
     <input type="date" name="due_on" value="{{ card_values.get("due_on", "") if card_error and "due_on" in card_values else (own_date.isoformat() if own_date else "") }}" /></label>
   <label>{{ "Why the date is being moved (only if you change it)" if is_sr else "Why it is Scheduled (required, for example: user busy until Friday)" }}
-    <input type="text" name="due_reason" maxlength="500" value="{{ card_values.get("due_reason", "") if card_error else ("" if is_sr else (ticket.scheduled_reason or "")) }}" /></label>
+    <input type="text" name="due_reason" maxlength="500" value="{{ card_values.get("due_reason", "") if card_error else "" }}" /></label>
 </div>
 {% endif %}

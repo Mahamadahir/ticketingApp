@@ -14,7 +14,7 @@ from sqlmodel import Session
 from app.approvals import start_approvals, status_after_triage
 from app.categories import is_selectable, path_of, team_id_for
 from app.notifications import notify_assigned
-from app.required_by import clear_dates, refresh_default_due
+from app.required_by import RequiredByError, clear_dates, refresh_default_due, refuse_morning_started, requester_today
 from app.models import (
     FINISHED_STATUSES,
     Category,
@@ -54,6 +54,16 @@ def change_type(session: Session, ticket: Ticket, new_type: TicketType, actor_em
     if new_type == ticket.type:
         return
     old_type = ticket.type
+    if (
+        new_type == TicketType.SERVICE_REQUEST and ticket.status == TicketStatus.SCHEDULED and ticket.scheduled_for is not None
+    ):
+        # Its Scheduled-for day becomes the Due date (the SLA target), so it must be a day Scheduled could be set for.
+        try:
+            if ticket.scheduled_for < requester_today(session, ticket):
+                raise RequiredByError("its Scheduled for day is already past")
+            refuse_morning_started(session, ticket, ticket.scheduled_for)
+        except RequiredByError as error:
+            raise TriageError(f"Take the ticket out of Scheduled before making it a service request: {error}")
     ticket.type = new_type
     session.add(ticket)
     record_event(session, ticket, EVENT_TYPE_CHANGED, actor_email, old_type.value, new_type.value)

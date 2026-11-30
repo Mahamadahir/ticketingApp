@@ -494,3 +494,50 @@ def test_existing_incidents_with_a_due_date_are_migrated(scratch):
     alembic("downgrade", BEFORE)
     alembic("upgrade", "head")
     alembic("check")
+
+
+# ---- Review findings ---------------------------------------------------------------------------------
+
+
+def test_a_pause_started_by_a_retype_counts_from_when_the_ticket_went_into_scheduled(db_session):
+    team = create_team(db_session, "Desk")
+    ticket = worked(db_session, team, SR, due_on=datetime.now(timezone.utc).date() + timedelta(days=9))
+    set_status(db_session, ticket, TicketStatus.SCHEDULED, "agent@example.com")
+    entered = datetime.now(timezone.utc) - timedelta(days=5)
+    event = db_session.exec(select(TicketEvent).where(TicketEvent.ticket_id == ticket.id, TicketEvent.event_type == "status_changed")).one()
+    event.created_at = entered
+    db_session.add(event)
+    db_session.commit()
+
+    change_type(db_session, ticket, INC, "agent@example.com")
+
+    assert abs((aware(ticket.sla_paused_at) - entered).total_seconds()) < 1  # not the moment of the retype
+
+
+def test_moving_the_scheduled_for_date_needs_a_fresh_reason(client, db_session):
+    team = desk(client, db_session)
+    ticket = worked(db_session, team, INC)
+    assert schedule(client, ticket, due_on=day(3), due_reason="User on holiday").status_code == 200
+    # Choosing Scheduled again with the same date keeps the reason; a new date without one is refused.
+    assert schedule(client, ticket, due_on=day(3)).status_code == 200
+    moved = schedule(client, ticket, due_on=day(5))
+    assert moved.status_code == 400 and "why the Scheduled for date is being moved" in moved.text
+    ok = schedule(client, ticket, due_on=day(5), due_reason="Back a day later")
+    assert ok.status_code == 200
+    db_session.refresh(ticket)
+    assert ticket.scheduled_for.isoformat() == day(5) and ticket.scheduled_reason == "Back a day later"
+    [first, second] = events(db_session, ticket, "scheduled_for_changed")
+    assert second.from_value == day(3) and second.detail == "Back a day later"
+
+
+def test_a_scheduled_incident_cannot_become_a_service_request_on_a_day_that_has_started(client, db_session):
+    team = desk(client, db_session)
+    ticket = worked(db_session, team, INC, scheduled_for=datetime.now(timezone.utc).date(), scheduled_reason="x")
+    set_status(db_session, ticket, TicketStatus.SCHEDULED, "agent@example.com")
+    db_session.commit()
+
+    response = client.post(f"/tickets/{ticket.number}/type", data={"ticket_type": "service_request"})
+
+    assert response.status_code == 400 and "Take the ticket out of Scheduled" in response.text
+    db_session.refresh(ticket)
+    assert ticket.type == INC and ticket.due_on is None and ticket.sla_paused_at is not None

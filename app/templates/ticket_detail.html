@@ -304,8 +304,8 @@
         {% else %}
         <label>Scheduled for (the day it comes back to Open; never an SLA target, the SLA clock is paused meanwhile)
           <input type="date" name="due_on" value="{{ ticket.scheduled_for.isoformat() if ticket.scheduled_for else "" }}" /></label>
-        <label>Why it is Scheduled (required, for example: user busy until Friday)
-          <input type="text" name="due_reason" maxlength="500" value="{{ ticket.scheduled_reason or "" }}" /></label>
+        <label>Why it is Scheduled (required; a new reason if you move the date, for example: user busy until Friday)
+          <input type="text" name="due_reason" maxlength="500" /></label>
         {% endif %}
         <p class="note">Resolve is an action above: it takes notes and emails the requester.</p>
         <div class="tp-edit-actions">{{ cancel_edit("box-sla") }}</div>

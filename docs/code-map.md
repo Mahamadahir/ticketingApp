@@ -1344,7 +1344,7 @@ The Required by date and the Due date on a ticket (SRP-1, issue #92; the Due dat
 File: `app/required_by.py`
 
 - Classes: `RequiredByError`
-- Functions: `apply_form_dates`, `clear_dates`, `default_due`, `due_days_before`, `offers_required_by`, `parse_due`, `parse_required_by`, `prepare_scheduled`, `refresh_default_due`, `requester_today`, `set_due`, `set_required_by`, `sub_request_due`
+- Functions: `apply_form_dates`, `clear_dates`, `default_due`, `due_days_before`, `offers_required_by`, `parse_due`, `parse_required_by`, `prepare_scheduled`, `refresh_default_due`, `refuse_morning_started`, `requester_today`, `set_due`, `set_required_by`, `sub_request_due`
 - Imports: `app.audit`, `app.models`, `app.settings_store`, `app.sla`, `app.ticket_service`, `app.ticket_types`, `app.time_zones`
 - Imported by: `app.raising`, `app.routers.portal`, `app.routers.tickets`, `app.subrequests`, `app.triage`
 - Tests: `test_due_date.py`, `test_required_by.py`, `test_subrequests.py`, `test_ticket_types.py`

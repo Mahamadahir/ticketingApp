@@ -245,10 +245,10 @@ def prepare_scheduled(
         set_due(session, ticket, typed, reason, actor_email, reopening=ticket.status in FINISHED_STATUSES)
     elif value < requester_today(session, ticket):
         raise RequiredByError("The Due date is already past: choose the day the work is planned for")
-    _refuse_morning_started(session, ticket, value)
+    refuse_morning_started(session, ticket, value)
 
 
-def _refuse_morning_started(session: Session, ticket: Ticket, value: date) -> None:
+def refuse_morning_started(session: Session, ticket: Ticket, value: date) -> None:
     if morning_of(value, zone_for_email(session, ticket.requester_email), scheduled_morning_hour(session)) <= datetime.now(timezone.utc):
         # The morning job would take it straight back to Open and tell the assignee it is due today.
         raise RequiredByError("The morning of that day has already started: choose a later day for Scheduled")
@@ -262,11 +262,16 @@ def _prepare_scheduled_for(
     them when the ticket leaves Scheduled."""
     typed = parse_required_by(text, "Scheduled for")
     value = typed or ticket.scheduled_for
-    reason = (reason or "").strip() or (ticket.scheduled_reason or "")
+    moving = ticket.scheduled_for is not None and value != ticket.scheduled_for
+    # The reason on the ticket is kept only while the date stays; moving the date needs a fresh one.
+    reason = (reason or "").strip() or ("" if moving else (ticket.scheduled_reason or ""))
     if value is None:
         raise RequiredByError("Scheduled needs a date: enter the Scheduled for date")
     if not reason:
-        raise RequiredByError("Say why the ticket is Scheduled (for example: the user is busy until Friday)")
+        raise RequiredByError(
+            "Say why the Scheduled for date is being moved" if moving
+            else "Say why the ticket is Scheduled (for example: the user is busy until Friday)"
+        )
     if len(reason) > MAX_REASON_LENGTH:
         raise RequiredByError(f"Keep the reason under {MAX_REASON_LENGTH} characters")
     today = requester_today(session, ticket)
@@ -274,7 +279,7 @@ def _prepare_scheduled_for(
         raise RequiredByError("The Scheduled for date is already past: choose the day the work is planned for")
     if value > today + timedelta(days=MAX_DAYS_AHEAD):
         raise RequiredByError("That Scheduled for date is too far ahead")
-    _refuse_morning_started(session, ticket, value)
+    refuse_morning_started(session, ticket, value)
     before = ticket.scheduled_for
     ticket.scheduled_for, ticket.scheduled_reason = value, reason
     session.add(ticket)

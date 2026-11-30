@@ -900,7 +900,11 @@ def edit_type(
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
         raise HTTPException(status_code=400, detail="The type cannot be changed while the request waits for approval")
     previous = ticket.type
-    change_type(session, ticket, ticket_type, user.email)
+    try:
+        change_type(session, ticket, ticket_type, user.email)
+    except TriageError as error:
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
     if ticket.type != previous:
         ticket.updated_at = datetime.now(timezone.utc)
         log_action(session, user.email, "ticket", ticket.id, "type_changed", f"{previous.value} -> {ticket.type.value}")
@@ -1725,7 +1729,10 @@ def change_status(
     if status == TicketStatus.NEW:
         raise HTTPException(status_code=400, detail="A ticket only starts in New; it leaves New by being triaged")
     if (
-        status == TicketStatus.SCHEDULED and ticket.status != TicketStatus.SCHEDULED and ticket.triaged_at is not None
+        status == TicketStatus.SCHEDULED and ticket.triaged_at is not None
+        # Choosing Scheduled again on an incident, major incident or problem that is already Scheduled moves its
+        # Scheduled-for date (a service request's Due date moves in its own Due box).
+        and (ticket.status != TicketStatus.SCHEDULED or not takes_due_date(ticket.type))
         and not has_sub_tickets(session, ticket)  # an original follows its parts: check_manual_status says so below
     ):
         # Scheduled is a plan for a day: ask for it first (a reopen to Scheduled included).
