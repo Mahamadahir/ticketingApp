@@ -837,6 +837,7 @@ Microsoft Graph client for the shared IT support mailbox.
 File: `app/graph_client.py`
 
 - Classes: `GraphClient`
+- Functions: `end_with_blank_line`, `plain_to_html`
 - Imports: `app.config`
 - Imported by: `app.attachment_retries`, `app.email_reactions`, `app.entra_check`, `app.inbound`, `app.mail`, `app.people_directory`, `app.presence`, `app.subscriptions`, `app.time_zones`
 - Tests: `test_email_reactions.py`, `test_entra_check.py`, `test_forward_mail.py`, `test_inbound_mail.py`, `test_mail_subscriptions.py`, `test_mail_threading.py`, `test_msp_mail.py`, `test_outbound_mail.py`, `test_portal_mailbox.py`, `test_presence.py`, `test_requester_change.py`, `test_time_zones.py`, `test_treat_as_empty.py`

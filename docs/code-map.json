@@ -1787,7 +1787,10 @@
         "GraphClient"
       ],
       "file": "app/graph_client.py",
-      "functions": [],
+      "functions": [
+        "end_with_blank_line",
+        "plain_to_html"
+      ],
       "imported_by": [
         "app.attachment_retries",
         "app.email_reactions",
