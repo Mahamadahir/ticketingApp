@@ -8059,6 +8059,7 @@
       "summary": "Every email sent or queued about a ticket, as the agent thread shows it (#349), and \"Send anyway\" for one held back by the",
       "tables": [],
       "tests": [
+        "tests/test_follower_updates.py",
         "tests/test_ticket_emails.py"
       ]
     },
