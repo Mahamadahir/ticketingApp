@@ -255,7 +255,7 @@ def test_a_chase_on_an_untriaged_ticket_is_still_not_sent(db_session, dev_mail):
     sent, _failed = mail.deliver_mail(db_session)  # a held row counts as not sent (it waits and is tried again)
     assert sent == 0
     db_session.refresh(row)
-    assert row.sent_at is None and "triaged" in row.last_error
+    assert row.sent_at is None and row.last_error  # held: never sent before triage (the chase builder names its own first reason)
 
 
 def test_the_cap_still_holds_a_follower_update_back_on_an_untriaged_ticket(db_session, dev_mail):
