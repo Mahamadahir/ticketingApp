@@ -276,13 +276,14 @@ def build_chase_mail(session: Session, row: OutboundEmail) -> Mail:
 
 def build_follower_update_mail(session: Session, row: OutboundEmail) -> Mail:
     """An update from the requester or a follower, passed to someone who was not on the mail. Asked
-    again now: the ticket is triaged, the requester may see the message, the person still follows the
-    ticket (or is its requester), is not on the never-follow list and has not turned these off."""
+    again now: the requester may see the message, the person still follows the ticket (or is its
+    requester), is not on the never-follow list and has not turned these off. It does not wait for
+    triage (`messages.EMAIL_BEFORE_TRIAGE`), so `can_email_now` is asked with its kind."""
     ticket = _ticket_of(session, row)
     message = session.get(Message, row.about_message_id) if row.about_message_id else None
     if message is None:
         raise Unsendable("Message not found")
-    if not is_triaged(ticket):
+    if not can_email_now(ticket, row.kind):
         raise NotReady("The ticket has not been triaged yet, so it cannot be emailed")
     if message.id not in {m.id for m in requester_visible_messages(session, ticket)}:
         raise Unsendable("The requester may not see this message")

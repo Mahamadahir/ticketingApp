@@ -8,12 +8,12 @@ import pytest
 from sqlmodel import select
 
 from app import email_templates as et
-from app import mail, outbox
+from app import mail, outbox, ticket_emails
 from app.config import settings
 from app.follower_updates import queue_follower_updates
 from app.followers import add_follower, bare_address, followers_of, remove_follower, uncopied_recipients
 from app.inbound import DUPLICATE, REPLY_ADDED, ingest_mail, parse_graph_message
-from app.messages import add_note
+from app.messages import add_note, can_email_now, is_triaged
 from app.models import InboundMail, Message, NeverFollowAddress, NotificationPreference, OutboundEmail, Ticket, User, UserRole
 from app.settings_store import AUTOMATIC_EMAIL_CAP, set_setting
 from tests.conftest import login_as
@@ -231,17 +231,35 @@ def test_only_what_the_sender_wrote_goes_out_never_a_note_on_the_ticket(db_sessi
     assert len(built) == 2 and all("SECRET" not in m.body and "my words" in m.body and m.cc == [] and m.automatic for m in built)
 
 
-def test_an_untriaged_ticket_waits_and_goes_when_it_is_triaged(db_session, dev_mail):
+def test_an_untriaged_ticket_still_sends_the_follower_update_at_once(db_session, dev_mail):
+    """#378: a follower update is an exception to the triage hold (messages.EMAIL_BEFORE_TRIAGE)."""
     ticket = world(db_session, triaged=False)
     reply(db_session, ticket, "r1")
-    assert mail.deliver_mail(db_session) == (0, 0)
-    assert all(r.sent_at is None and r.attempts == 0 and "triaged" in r.last_error for r in updates(db_session))
-    triage_by_hand(db_session, db_session.get(Ticket, ticket.id))
-    for row in updates(db_session):
-        row.next_attempt_at = None
-        db_session.add(row)
-    db_session.commit()
+    assert who(db_session) == ["pat@example.com", "sam@example.com"]
     assert mail.deliver_mail(db_session) == (2, 0)
+    assert all(r.sent_at is not None and ticket_emails.state_of(r)[0] == ticket_emails.SENT for r in updates(db_session))
+    assert not is_triaged(db_session.get(Ticket, ticket.id))
+
+
+def test_everything_carrying_it_content_still_waits_for_triage(db_session):
+    ticket = world(db_session, triaged=False)
+    assert can_email_now(ticket, outbox.FOLLOWER_UPDATE)
+    for kind in (outbox.REPLY, outbox.NOTICE, outbox.CHASE, outbox.APPROVAL, outbox.AUTOMATIC_TO_REQUESTER, None):
+        assert not can_email_now(ticket, kind)
+
+
+def test_the_cap_still_holds_a_follower_update_back_on_an_untriaged_ticket(db_session, dev_mail):
+    ticket = world(db_session, triaged=False)
+    set_setting(db_session, AUTOMATIC_EMAIL_CAP, "1")
+    db_session.add(OutboundEmail(
+        kind=outbox.FOLLOWER_UPDATE, ticket_id=ticket.id, to_address="Sam@example.com", sent_at=datetime.now(timezone.utc),
+    ))
+    db_session.commit()
+    reply(db_session, ticket, "r1")
+    assert mail.deliver_mail(db_session) == (1, 0)
+    sent = {r.to_address: r for r in updates(db_session) if r.about_message_id}
+    assert sent["pat@example.com"].sent_at is not None
+    assert sent["sam@example.com"].sent_at is None and ticket_emails.state_of(sent["sam@example.com"])[0] == ticket_emails.HELD
 
 
 def test_someone_who_stopped_following_after_queuing_is_not_sent_it(db_session, dev_mail):
