@@ -1978,7 +1978,8 @@
         "ignored_as_never_follow",
         "record_first_message",
         "record_reply",
-        "store_files"
+        "store_files",
+        "ticket_subject"
       ],
       "imported_by": [
         "app.attachment_retries",
@@ -4763,6 +4764,7 @@
         "tests/test_auto_close_chase.py",
         "tests/test_bulk_resolve.py",
         "tests/test_email_header.py",
+        "tests/test_inbound_mail.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_msp.py",
@@ -8172,6 +8174,7 @@
         "tests/test_due_date.py",
         "tests/test_email_preview.py",
         "tests/test_email_reactions.py",
+        "tests/test_inbound_mail.py",
         "tests/test_linked_identities.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_msp_mail.py",
