@@ -1,7 +1,7 @@
 """ticket forward fingerprint
 
 Revision ID: b6e1c4a8d357
-Revises: a359e1c7d2b4
+Revises: b372c1a9d4e7
 Create Date: 2026-11-30 12:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlmodel
 
 # revision identifiers, used by Alembic.
 revision: str = 'b6e1c4a8d357'
-down_revision: Union[str, Sequence[str], None] = 'a359e1c7d2b4'
+down_revision: Union[str, Sequence[str], None] = 'b372c1a9d4e7'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

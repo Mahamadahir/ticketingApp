@@ -65,7 +65,7 @@ def link_ticket(session: Session, ticket: Ticket, parent: Ticket, actor_email: s
     if parent.status == TicketStatus.CLOSED:
         raise LinkError("That parent is closed")
     if parent.type not in PARENT_TYPES:
-        raise LinkError("Only a Major Incident or a Problem can be a parent")
+        raise LinkError("Only a Major incident or a problem can be a parent")
     if parent.triaged_at is None:
         raise LinkError("Triage the parent first")
     if parent.linked_parent_id is not None:

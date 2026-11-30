@@ -592,6 +592,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "ticket.forward_fingerprint": step_ticket_requester,
     "ticket.subject": _scrub_column(Ticket, "subject", "Ticket subjects, address replaced"),
     "ticket.escalation_reason": _scrub_column(Ticket, "escalation_reason", "Escalation reasons, address replaced"),
+    "ticket.scheduled_reason": _scrub_column(Ticket, "scheduled_reason", "Scheduled reasons, address replaced"),
     "ticket.resolution_notes": _scrub_column(Ticket, "resolution_notes", "Resolution notes, address replaced"),
     "ticketanswer.value": step_answers,
     "ticketfeedback.comment": step_feedback_comment,

@@ -18,7 +18,7 @@
   <label>Type
     <select name="type">
       <option value="">Any</option>
-      {% for t in types %}<option value="{{ t.value }}" {{ "selected" if values.get('type') == t.value else "" }}>{{ t.value|replace("_", " ")|capitalize }}</option>{% endfor %}
+      {% for t in types %}<option value="{{ t.value }}" {{ "selected" if values.get('type') == t.value else "" }}>{{ t.label }}</option>{% endfor %}
     </select>
   </label>
   <label>Category

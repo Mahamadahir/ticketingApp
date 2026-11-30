@@ -55,7 +55,7 @@ CARDS: dict[str, tuple[str, str]] = {
     "escalate": ("Escalate", "escalating"),
     "msp": ("Send to the MSP", "sending to the MSP"),
     "takeback": ("Take back from the MSP", "taking it back from the MSP"),
-    "link": ("Link under a Major Incident or Problem", "linking it"),
+    "link": ("Link under a major incident or problem", "linking it"),
     "split": ("Split ticket", "splitting it"),
     "backdate": ("Backdate (log after the fact)", "backdating it"),
     "close": ("Close", "closing it"),

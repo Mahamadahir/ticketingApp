@@ -4,7 +4,7 @@ its pinning, the empty states and the one search box. Who sees what is still dec
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from app.models import Ticket, TicketSource, TicketStatus, UserRole
+from app.models import Ticket, TicketSource, TicketStatus, TicketType, UserRole
 from app.sla import queue_sla, sla_view
 from tests.conftest import create_category, create_team, set_role
 from tests.test_triage import agent, new_ticket
@@ -42,7 +42,7 @@ def test_first_response_counts_down_to_the_first_response():
 
 def test_resolution_counts_down_and_a_due_date_is_named():
     assert words(resolution_due_at=NOW + timedelta(days=1, hours=4), created_at=NOW - timedelta(hours=1)) == ("green", "1d 4h left")
-    tone, text = words(resolution_due_at=NOW + timedelta(hours=30), due_on=date(2026, 11, 10), created_at=NOW - timedelta(hours=1))
+    tone, text = words(resolution_due_at=NOW + timedelta(hours=30), due_on=date(2026, 11, 10), type=TicketType.SERVICE_REQUEST, created_at=NOW - timedelta(hours=1))
     assert (tone, text) == ("green", "1d 6h left · due 2026-11-10")
 
 

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from app import pagination
 from app.routers import tickets as tickets_router
-from app.models import FINISHED_STATUSES, TicketStatus
+from app.models import FINISHED_STATUSES, TicketStatus, TicketType
 from app.status_display import STATUS_LABELS, STATUS_TONES, status_label, status_options, status_tone
 from tests.conftest import add_membership, create_category, create_team
 from tests.test_queue_page import triaged
@@ -176,7 +176,7 @@ def test_the_sort_agrees_with_the_chip_on_a_due_date_lead_time(client, db_sessio
     # deadline that is nearer in calendar terms.
     clocked(db_session, desk, category, "Plain-3d", UTC_NOW + timedelta(days=3))
     # Default lead time is one day, so the dated one counts as due in 2.5 days against the plain one's 3.
-    clocked(db_session, desk, category, "Dated-3.5d", UTC_NOW + timedelta(days=3, hours=12), due_on=(UTC_NOW + timedelta(days=3, hours=12)).date())
+    clocked(db_session, desk, category, "Dated-3.5d", UTC_NOW + timedelta(days=3, hours=12), due_on=(UTC_NOW + timedelta(days=3, hours=12)).date(), type=TicketType.SERVICE_REQUEST)
     order = subjects(client.get("/tickets", params={"sort": "breach"}).text)
     assert order.index("Dated-3.5d") < order.index("Plain-3d")
 

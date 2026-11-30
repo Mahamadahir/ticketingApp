@@ -115,6 +115,7 @@ summary.person-row > svg { flex: none; color: var(--muted); transform: rotate(18
   font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
 }
 .count-badge[hidden] { display: none; }
+[data-sr-only][hidden] { display: none; }
 
 .content { padding: 24px 28px 32px; max-width: 1360px; width: 100%; }
 #flash { margin: 0 28px; }

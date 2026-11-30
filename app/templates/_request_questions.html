@@ -1,7 +1,7 @@
 {# The form questions of a kind of request, as form fields named q_<id> (app/request_questions.py). Needs: rows (a list of
    (question, current answer text)), div_id (the box to swap), oob (true when swapped in out of band, as the
    triage form does when the kind of request changes). With no rows only the empty box is drawn. #}
-<div id="{{ div_id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+<div id="{{ div_id }}"{% if oob %} hx-swap-oob="true"{% endif %}{% if sr is defined %} data-sr-only{% if not sr %} hidden{% endif %}{% endif %}>
 {% for q, value in rows %}
   <label>{{ q.label }}{{ " (required)" if q.is_required else "" }}
     {% if q.kind == "choice" %}

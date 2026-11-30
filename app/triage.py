@@ -14,7 +14,7 @@ from sqlmodel import Session
 from app.approvals import start_approvals, status_after_triage
 from app.categories import is_selectable, path_of, team_id_for
 from app.notifications import notify_assigned
-from app.required_by import refresh_default_due
+from app.required_by import RequiredByError, clear_dates, refresh_default_due, refuse_morning_started, requester_today
 from app.models import (
     FINISHED_STATUSES,
     Category,
@@ -25,18 +25,21 @@ from app.models import (
     TicketType,
     User,
 )
-from app.sla import Level, apply_impact_urgency, describe_priority
+from app.sla import Level, apply_impact_urgency, describe_priority, follow_type_change, recalculate_deadlines
 from app.ticket_service import (
     EVENT_ASSIGNED,
     EVENT_CATEGORY_CHANGED,
+    EVENT_DUE_CHANGED,
     EVENT_ESCALATED,
     EVENT_REQUEST_TYPE,
+    EVENT_SCHEDULED_FOR_CHANGED,
     EVENT_TEAM_CHANGED,
     EVENT_TRIAGED,
     EVENT_TYPE_CHANGED,
     record_event,
     set_status,
 )
+from app.ticket_types import takes_due_date
 from app.request_questions import QuestionError, drop_other_answers, save_answers
 from app.visibility import team_members
 
@@ -51,9 +54,20 @@ def change_type(session: Session, ticket: Ticket, new_type: TicketType, actor_em
     if new_type == ticket.type:
         return
     old_type = ticket.type
+    if (
+        new_type == TicketType.SERVICE_REQUEST and ticket.status == TicketStatus.SCHEDULED and ticket.scheduled_for is not None
+    ):
+        # Its Scheduled-for day becomes the Due date (the SLA target), so it must be a day Scheduled could be set for.
+        try:
+            if ticket.scheduled_for < requester_today(session, ticket):
+                raise RequiredByError("its Scheduled for day is already past")
+            refuse_morning_started(session, ticket, ticket.scheduled_for)
+        except RequiredByError as error:
+            raise TriageError(f"Take the ticket out of Scheduled before making it a service request: {error}")
     ticket.type = new_type
     session.add(ticket)
     record_event(session, ticket, EVENT_TYPE_CHANGED, actor_email, old_type.value, new_type.value)
+    _follow_type_dates(session, ticket, old_type, actor_email)
     if new_type != TicketType.SERVICE_REQUEST and ticket.request_type_id is not None:
         # No longer a service request, so no longer one of the catalogue's kinds (and its
         # approvers have nothing to approve).
@@ -63,6 +77,31 @@ def change_type(session: Session, ticket: Ticket, new_type: TicketType, actor_em
             session, ticket, EVENT_REQUEST_TYPE, actor_email,
             from_value=request_type.name if request_type else None, detail="retyped",
         )
+
+
+def _follow_type_dates(session: Session, ticket: Ticket, old_type: TicketType, actor_email: str) -> None:
+    """Only a service request has a Due date and a Required by (#372). Leaving that type clears both, each with its ticket
+    event (the kind of request is cleared by `change_type`); a Scheduled ticket keeps its day, which becomes its
+    Scheduled-for date. Becoming a service request while Scheduled turns that day into the Due date, which Scheduled needs
+    there. The deadlines and the pause (Scheduled pauses every type's clock but a service request's) follow the new type."""
+    was, now = takes_due_date(old_type), takes_due_date(ticket.type)
+    if was == now:
+        return
+    why = "no longer a service request" if was else "now a service request"
+    if was:
+        day = ticket.due_on
+        clear_dates(session, ticket, actor_email, why)
+        if ticket.status == TicketStatus.SCHEDULED and day is not None:
+            ticket.scheduled_for = day
+            ticket.scheduled_reason = "Planned day kept when the ticket stopped being a service request"
+            record_event(session, ticket, EVENT_SCHEDULED_FOR_CHANGED, actor_email, None, day.isoformat(), ticket.scheduled_reason)
+    elif ticket.status == TicketStatus.SCHEDULED and ticket.scheduled_for is not None:
+        day, ticket.scheduled_for, ticket.scheduled_reason = ticket.scheduled_for, None, None
+        ticket.due_on, ticket.due_set_by_hand = day, True
+        record_event(session, ticket, EVENT_DUE_CHANGED, actor_email, None, day.isoformat(), "the day it was Scheduled for, now a service request")
+    session.add(ticket)
+    recalculate_deadlines(session, ticket)
+    follow_type_change(session, ticket)
 
 
 MAX_REASON_LENGTH = 500

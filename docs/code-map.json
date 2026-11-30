@@ -58,6 +58,10 @@
         "revision": "b6e1c4a8d357"
       },
       {
+        "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
+        "revision": "b372c1a9d4e7"
+      },
+      {
         "file": "migrations/versions/a359e1c7d2b4_treat_as_empty_rules.py",
         "revision": "a359e1c7d2b4"
       },
@@ -68,13 +72,9 @@
       {
         "file": "migrations/versions/a355c0de01b2_sla_reopen_restart.py",
         "revision": "a355c0de01b2"
-      },
-      {
-        "file": "migrations/versions/c3e9a1d7b546_outbound_cap_override.py",
-        "revision": "c3e9a1d7b546"
       }
     ],
-    "count": 91,
+    "count": 92,
     "heads": [
       {
         "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
@@ -1391,6 +1391,7 @@
         "app.run_summary",
         "app.splitting",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.due_today",
@@ -1399,7 +1400,8 @@
       "tables": [],
       "tests": [
         "tests/test_due_date.py",
-        "tests/test_mailbox_changes.py"
+        "tests/test_mailbox_changes.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -2730,6 +2732,7 @@
         "app.splitting",
         "app.storage",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones",
         "app.visibility"
       ],
@@ -2770,7 +2773,8 @@
         "tests/test_ticket_emails.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
-        "tests/test_ticket_thread.py"
+        "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -2960,6 +2964,7 @@
         "app.ticket_emails",
         "app.ticket_presence",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones",
         "app.treat_as_empty",
         "app.triage",
@@ -3352,6 +3357,7 @@
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py",
         "tests/test_ticket_urls.py",
         "tests/test_tickets_rbac.py",
         "tests/test_time_zones.py",
@@ -4714,6 +4720,7 @@
       "file": "app/required_by.py",
       "functions": [
         "apply_form_dates",
+        "clear_dates",
         "default_due",
         "due_days_before",
         "offers_required_by",
@@ -4721,6 +4728,7 @@
         "parse_required_by",
         "prepare_scheduled",
         "refresh_default_due",
+        "refuse_morning_started",
         "requester_today",
         "set_due",
         "set_required_by",
@@ -4739,6 +4747,7 @@
         "app.settings_store",
         "app.sla",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.required_by",
@@ -4748,7 +4757,8 @@
       "tests": [
         "tests/test_due_date.py",
         "tests/test_required_by.py",
-        "tests/test_subrequests.py"
+        "tests/test_subrequests.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -6399,6 +6409,7 @@
         "app.ticket_emails",
         "app.ticket_presence",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones",
         "app.triage",
         "app.visibility"
@@ -7081,6 +7092,7 @@
         "tests/test_ticket_emails.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py",
         "tests/test_time_zones.py",
         "tests/test_triage.py"
       ]
@@ -7101,10 +7113,12 @@
         "breach_order",
         "describe_priority",
         "due_date_is_target",
+        "follow_type_change",
         "header_sla",
         "impact_options",
         "note_first_response",
         "on_status_change",
+        "paused_text",
         "priority_for",
         "queue_order",
         "queue_sla",
@@ -7141,6 +7155,7 @@
         "app.models",
         "app.settings_store",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.sla",
@@ -7158,6 +7173,7 @@
         "tests/test_sla_reopen.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_redesign.py",
+        "tests/test_ticket_types.py",
         "tests/test_with_supplier.py"
       ]
     },
@@ -7415,6 +7431,7 @@
         "app.sla",
         "app.splitting",
         "app.ticket_service",
+        "app.ticket_types",
         "app.triage",
         "app.visibility"
       ],
@@ -8194,6 +8211,7 @@
         "app.sla",
         "app.splitting",
         "app.teams",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.ticket_service",
@@ -8228,7 +8246,37 @@
         "tests/test_thanks_rules.py",
         "tests/test_ticket_core.py",
         "tests/test_ticket_thread.py",
+        "tests/test_ticket_types.py",
         "tests/test_triage.py"
+      ]
+    },
+    {
+      "classes": [],
+      "file": "app/ticket_types.py",
+      "functions": [
+        "pauses_sla",
+        "scheduled_date",
+        "takes_due_date"
+      ],
+      "imported_by": [
+        "app.due_today",
+        "app.messages",
+        "app.required_by",
+        "app.routers.tickets",
+        "app.sla",
+        "app.subrequests",
+        "app.ticket_service",
+        "app.triage"
+      ],
+      "imports": [
+        "app.models"
+      ],
+      "module": "app.ticket_types",
+      "routes": [],
+      "summary": "What each ticket type may carry (#372). The one place the per-type rules live; the labels are `TicketType.label`.",
+      "tables": [],
+      "tests": [
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -8377,6 +8425,7 @@
         "app.required_by",
         "app.sla",
         "app.ticket_service",
+        "app.ticket_types",
         "app.visibility"
       ],
       "module": "app.triage",
@@ -8385,7 +8434,8 @@
       "tables": [],
       "tests": [
         "tests/test_entra_check.py",
-        "tests/test_escalation_tidy.py"
+        "tests/test_escalation_tidy.py",
+        "tests/test_ticket_types.py"
       ]
     },
     {
@@ -9227,6 +9277,7 @@
     "tests/test_ticket_presence.py",
     "tests/test_ticket_redesign.py",
     "tests/test_ticket_thread.py",
+    "tests/test_ticket_types.py",
     "tests/test_ticket_urls.py",
     "tests/test_tickets_rbac.py",
     "tests/test_time_zones.py",
