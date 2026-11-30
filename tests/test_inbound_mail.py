@@ -321,10 +321,12 @@ def test_a_new_ticket_from_a_forward_or_reply_takes_the_clean_subject_but_is_mat
 
 
 def test_a_follow_on_ticket_opened_after_closure_takes_the_clean_subject(db_session):
+    from app.resolution import resolve_ticket
     from app.ticket_service import set_status
 
     old = open_ticket(db_session)
     triage_by_hand(db_session, old)
+    resolve_ticket(db_session, old, None, "Replaced the roller", send_email=False)
     set_status(db_session, old, TicketStatus.CLOSED, "system")
     db_session.commit()
     result = ingest_mail(db_session, mail("r1", subject=f"RE: [{old.reference}] Printer jam"))

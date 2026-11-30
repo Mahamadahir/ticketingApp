@@ -454,6 +454,7 @@ def test_ordinary_mail_is_unchanged_without_the_stamp(db_session):
 
 
 def test_a_forward_still_runs_the_forward_rules_but_the_ticket_subject_loses_the_prefix(db_session):
+    person(db_session, "owen@corp.example", "Owen Owner")
     ticket = forward(db_session, OUTLOOK_BLOCK, subject="Fwd: RE: Printer jam")
     assert ticket.subject == "Printer jam"
     assert events_of(db_session, ticket, forwards.EVENT_MAIL_FORWARDED)  # the check saw the raw "Fwd:"
