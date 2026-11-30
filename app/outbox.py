@@ -36,7 +36,7 @@ EMERGENCY_RESET = "emergency_reset"  # tells an agent their emergency password w
 REQUESTER_CHANGED = "requester_changed"  # "this ticket is now yours", to the new requester (app/requester_change.py)
 MAILBOX_CHANGE = "mailbox_change"  # tells the other person of a scheduled mailbox change it started or stopped (app/mailbox_changes.py); the text is fixed when queued
 FORWARD_ALREADY_LOGGED = "forward_already_logged"  # "this was already logged as INC-8", to someone whose empty forward joined an open ticket (#380); to the forwarder, not the requester
-FOLLOWER_UPDATE = "follower_update"  # an inbound update passed to someone who was not on the mail it came in
+FOLLOWER_UPDATE = "follower_update"  # an inbound update passed to someone who was not on the mail it came in; sent before triage too (messages.EMAIL_BEFORE_TRIAGE)
 
 # Kinds that go to the requester without an agent having just written them. These are what the
 # per-ticket cap counts; an agent's own reply never is.

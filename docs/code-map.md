@@ -1864,7 +1864,7 @@ File: `app/ticket_emails.py`
 - Functions: `describe`, `is_held`, `kind_label`, `send_anyway`, `state_of`, `ticket_emails`
 - Imports: `app.audit`, `app.mail`, `app.models`, `app.outbox`, `app.teams`, `app.ticket_service`
 - Imported by: `app.routers.tickets`, `app.thread`
-- Tests: `test_ticket_emails.py`
+- Tests: `test_follower_updates.py`, `test_ticket_emails.py`
 
 ### `app.ticket_presence`
 

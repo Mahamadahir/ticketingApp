@@ -4,9 +4,10 @@ notes, what the requester is allowed to see, and the agent timeline.
 Rules that live here and nowhere else:
 - Only requester_visible_messages may feed the portal or outbound mail. It
   returns PUBLIC messages only, so an internal note cannot reach either.
-- A ticket cannot be emailed until it is triaged (`can_email_now`). Notes can be added any time. The one exception is
-  the split notice (`EMAIL_BEFORE_TRIAGE`): an automatic "your request was split" that says nothing hidden and is sent
-  whether or not the original or its parts are triaged yet.
+- A ticket cannot be emailed until it is triaged (`can_email_now`). Notes can be added any time. The exceptions are
+  the kinds in `EMAIL_BEFORE_TRIAGE`: the split notice (an automatic "your request was split" that says nothing hidden)
+  and the follower update (what the requester or another follower wrote, passed on to a follower who was not on it).
+  Both are sent whether or not the ticket is triaged yet.
 - Which messages show on which ticket of a split request (_shared_conversation), the
   one thread subject (thread_subject) and the "About:" line (about_labels).
 - What a requester is told about a ticket's state, in plain words: `requester_status` (the one mapping from the
@@ -37,7 +38,7 @@ from app.models import (
 )
 from app.request_questions import answer_rows
 from app.notifications import notify_agent_emailed, notify_reply, withdraw_mentions
-from app.outbox import SPLIT_NOTICE
+from app.outbox import FOLLOWER_UPDATE, SPLIT_NOTICE
 from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, SPLIT_EMAIL_ENABLED, count_setting, get_flag
 from app.sla import note_first_response
 from app.ticket_types import scheduled_date
@@ -96,9 +97,11 @@ def _record(
 
 # Outbox kinds (app/outbox.py) that go to the requester even though the ticket is not triaged. A deliberate exception to "no
 # email until triaged", decided here and nowhere else: the split notice carries only the new references and subjects the
-# requester themselves caused, and is sent when an agent splits an untriaged ticket (#259). The acknowledgement
-# is the other automatic receipt that does not wait; it has its own builder and carries no ticket content.
-EMAIL_BEFORE_TRIAGE = (SPLIT_NOTICE,)
+# requester themselves caused, and is sent when an agent splits an untriaged ticket (#259). The follower update is the
+# second (#378): it only passes on what the requester or another follower wrote (never IT's own content), so holding it
+# would leave followers out of the conversation. The acknowledgement is the other automatic receipt that does not
+# wait; it has its own builder and carries no ticket content.
+EMAIL_BEFORE_TRIAGE = (SPLIT_NOTICE, FOLLOWER_UPDATE)
 
 
 def can_email_now(ticket: Ticket, kind: Optional[str] = None) -> bool:
