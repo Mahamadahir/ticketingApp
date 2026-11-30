@@ -1699,6 +1699,7 @@
       "summary": "Followers: people copied on a ticket's public emails.",
       "tables": [],
       "tests": [
+        "tests/test_acknowledgement.py",
         "tests/test_bell_access.py",
         "tests/test_follower_updates.py",
         "tests/test_followers.py",

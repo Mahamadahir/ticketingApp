@@ -719,11 +719,13 @@ def ingest_mail(
             session, new, EVENT_REFERENCE_NOT_USED, None, to_value=ticket.tag,
             detail="The subject or thread names that ticket, but the sender is not its requester or a follower",
         )
+    opening_followers: list[str] = []  # who the acknowledgement copies (#375): only those added from this mail
     if forward is not None:
         detail = forward.detail
         if forward.follower:
             try:
-                add_follower(session, new, forward.follower, sender)
+                if add_follower(session, new, forward.follower, sender) is not None:
+                    opening_followers.append(forward.follower.strip().lower())
             except (InvalidEmail, NeverFollowListed, TooManyFollowers):
                 detail += f" {forward.follower} could not be added as a follower."
         if detail:
@@ -738,7 +740,8 @@ def ingest_mail(
     recipients = [a for a in dict.fromkeys(a.strip().lower() for a in mail.to + mail.cc) if a and a not in skip]
     for address in recipients[: count_setting(session, INBOUND_MAX_CC)]:
         try:
-            add_follower(session, new, address, sender)
+            if add_follower(session, new, address, sender) is not None:
+                opening_followers.append(address)
         except (InvalidEmail, NeverFollowListed):
             continue
         except TooManyFollowers:
@@ -747,7 +750,7 @@ def ingest_mail(
     # A receipt to a real person only: automatic mail, bounces, our own mail, floods and mail from a
     # never-follow address (a list or shared mailbox) were all set aside above.
     if is_on() and (sender == new.requester_email or (forward is not None and forward.applied)):
-        queue_acknowledgement(session, new)
+        queue_acknowledgement(session, new, cc=opening_followers)
     return settle(TICKET_CREATED, new, message)
 
 

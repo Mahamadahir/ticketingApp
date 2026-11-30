@@ -146,11 +146,13 @@ def queue_approval_overdue(session: Session, ticket: Ticket, admin: User) -> Opt
     return row
 
 
-def queue_acknowledgement(session: Session, ticket: Ticket) -> Optional[OutboundEmail]:
+def queue_acknowledgement(session: Session, ticket: Ticket, cc: Optional[list[str]] = None) -> Optional[OutboundEmail]:
     """Queues the one "your issue has been logged" receipt for a ticket opened by someone's email.
     A deliberate exception to "no email until triaged": it carries no ticket content (see
     mail.build_acknowledgement_mail). The caller decides the mail came from a real person
-    (inbound.py does, after its loop guards); this only makes sure a ticket is told once."""
+    (inbound.py does, after its loop guards); this only makes sure a ticket is told once. `cc` is the followers
+    added from the opening email (#375), decided now and kept on the row, so a later change to the follower list
+    changes nobody's copy; the requester and duplicates are dropped."""
     if not is_on():
         return None
     session.flush()
@@ -159,7 +161,11 @@ def queue_acknowledgement(session: Session, ticket: Ticket) -> Optional[Outbound
     ).first()
     if already is not None:
         return None
-    row = OutboundEmail(kind=ACKNOWLEDGEMENT, ticket_id=ticket.id, to_address=ticket.requester_email)
+    requester = ticket.requester_email.strip().lower()
+    copied = [a for a in dict.fromkeys(a.strip().lower() for a in cc or []) if a and a != requester]
+    row = OutboundEmail(
+        kind=ACKNOWLEDGEMENT, ticket_id=ticket.id, to_address=ticket.requester_email, cc=", ".join(copied) or None
+    )
     session.add(row)
     return row
 
