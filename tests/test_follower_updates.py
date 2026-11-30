@@ -248,6 +248,15 @@ def test_everything_carrying_it_content_still_waits_for_triage(db_session):
         assert not can_email_now(ticket, kind)
 
 
+def test_a_chase_on_an_untriaged_ticket_is_still_not_sent(db_session, dev_mail):
+    ticket = world(db_session, triaged=False)
+    row = outbox.queue_chase(db_session, ticket)
+    db_session.commit()
+    assert mail.deliver_mail(db_session) == (0, 0)
+    db_session.refresh(row)
+    assert row.sent_at is None and "triaged" in row.last_error
+
+
 def test_the_cap_still_holds_a_follower_update_back_on_an_untriaged_ticket(db_session, dev_mail):
     ticket = world(db_session, triaged=False)
     set_setting(db_session, AUTOMATIC_EMAIL_CAP, "1")
