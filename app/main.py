@@ -18,7 +18,7 @@ from app.config import settings, unsafe_setting_errors
 from app.log_redaction import redact_approval_tokens
 from app.static_url import STATIC_DIR, file_version
 from app.sessions import COOKIE_MAX_AGE_SECONDS
-from app.telemetry import start_telemetry
+from app.telemetry import quiet_http_client_logging, start_telemetry
 from app.models import User, UserRole
 from app.routers import action_links, admin, approvals, attachments, auth, bulk_resolve, data_protection, dev_tools, feedback, health, legal, msp_mail, link_account, my_settings, notifications, portal, reports, teams_bot, tickets, webhooks
 
@@ -157,6 +157,7 @@ def build_app(role: str) -> FastAPI:
 
 
 redact_approval_tokens()
+quiet_http_client_logging()
 start_telemetry()
 # An unknown role is not served as anything wider than public: the start-up check refuses it with a
 # clear message, and until then it gets the smallest set of routes.

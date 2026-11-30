@@ -358,6 +358,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 |---|---|---|
 | `APP_ROLE` | `str` | `'all'` |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | `str` | `''` |
+| `APPLICATIONINSIGHTS_SAMPLING_RATIO` | `float` | `1.0` |
 | `ATTACHMENT_INLINE_MIN_BYTES` | `int` | `5 * 1024` |
 | `ATTACHMENT_LINK_SECONDS` | `int` | `90` |
 | `ATTACHMENT_MAX_BYTES` | `int` | `10 * 1024 * 1024` |
@@ -1797,7 +1798,7 @@ File: `app/teams_reactions.py`
 
 Application Insights, switched on by APPLICATIONINSIGHTS_CONNECTION_STRING (the Bicep sets it).  
 File: `app/telemetry.py`
-- Functions: `start_telemetry`
+- Functions: `quiet_http_client_logging`, `start_telemetry`
 - Imports: `app.config`
 - Imported by: `app.main`, `app.worker`
 - Tests: `test_action_links.py`, `test_wiring_3f.py`
@@ -1956,4 +1957,4 @@ File: `app/worker.py`
 - Functions: `acquire_single_instance_lock`, `build_scheduler`, `install_signal_handlers`, `job_errors`, `lock_is_held`, `main`, `make_lock_watchdog`, `release_lock`, `run_job`
 - Imports: `app.config`, `app.database`, `app.jobs`, `app.scheduled_jobs`, `app.telemetry`
 - Imported by: none
-- Tests: `test_worker.py`
+- Tests: `test_wiring_3f.py`, `test_worker.py`
