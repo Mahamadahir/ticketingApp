@@ -250,7 +250,7 @@ def build_acknowledgement_mail(session: Session, row: OutboundEmail) -> Mail:
     rendered = render_template(session, "acknowledgement", ticket_values(ticket))
     text = email_header(session, ticket, HEADER_REPLY_ONLY) + rendered.body
     return Mail(
-        to=row.to_address, cc=[], subject=mail_subject(session, ticket),
+        to=row.to_address, cc=[a.strip() for a in (row.cc or "").split(",") if a.strip()], subject=mail_subject(session, ticket),
         body=text, record=text, automatic=True, reference=ticket.reference,
     )
 
