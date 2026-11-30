@@ -56,7 +56,8 @@ def clean_subject(subject: str) -> str:
 
 _REPLY_PREFIX = re.compile(r"\s*(?:re|fwd?)\s*:", re.IGNORECASE)
 _OWN_REFERENCE = re.compile(
-    r"\s*\[(?:" + "|".join(sorted(TICKET_TYPE_PREFIXES.values())) + r")-[1-9][0-9]{0,8}\]", re.IGNORECASE
+    r"\s*\[(?:" + "|".join(re.escape(p) for p in sorted(TICKET_TYPE_PREFIXES.values())) + r")-[1-9][0-9]{0,8}\]",
+    re.IGNORECASE,
 )
 
 
