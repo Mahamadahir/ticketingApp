@@ -483,6 +483,8 @@ def _join_forward(session: Session, ticket: Ticket, forwarder: str) -> None:
     """An empty forward of the same email as `ticket` (#380): the forwarder becomes a follower (the usual refusals), an agents-only event
     says "Also forwarded by {name}", and the forwarder is told it was already logged (when the admin switch is on). Nothing is passed
     to anyone else and the status does not change."""
+    if may_reply(session, ticket, forwarder):
+        return  # the requester or a follower forwarding it again: nothing new to record, and no second "already logged"
     account = person_for_address(session, forwarder)
     name = (account.display_name if account is not None and account.display_name else None) or forwarder
     detail = f"Also forwarded by {name}"

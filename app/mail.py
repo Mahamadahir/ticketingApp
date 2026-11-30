@@ -41,7 +41,7 @@ from app.never_follow import is_listed
 from app.approvals import may_answer
 from app.notification_settings import APPROVAL_OVERDUE as APPROVAL_OVERDUE_EVENT, EMAIL, FOLLOWER_UPDATE as FOLLOWER_UPDATE_EVENT, is_enabled, wants_approval_email
 from app.identity import person_for_address
-from app.forwards import looks_forwarded
+from app.forwards import is_forward_message
 from app.mail_display import mail_text
 from app.mail_threading import THREADED_KINDS, claim_sent_copy, reply_target
 from app.models import (
@@ -314,7 +314,7 @@ def build_follower_update_mail(session: Session, row: OutboundEmail) -> Mail:
     account = person_for_address(session, to)
     if account is not None and not is_enabled(session, account, FOLLOWER_UPDATE_EVENT, EMAIL):
         raise Unsendable("The person turned these updates off in their notification settings")
-    if looks_forwarded(message.body):
+    if is_forward_message(session, ticket, message):
         # Belt and braces (#380): a forward is never a reply and so never reaches here; if one is recorded on a ticket anyway its text
         # (written for IT, with the whole forwarded email under it) is never relayed.
         raise Unsendable("A forwarded email is never passed on to followers")

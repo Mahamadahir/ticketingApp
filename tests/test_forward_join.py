@@ -232,14 +232,37 @@ def test_a_follower_update_has_no_picture_line_tel_part_or_bare_link(db_session,
         assert "Guide (https://example.com/g)" in row.body and "Phone 0123" in row.body
 
 
-def test_a_forward_recorded_on_a_ticket_is_never_relayed_to_followers(db_session, dev_mail):
+def test_the_message_a_forward_opened_a_ticket_with_is_never_relayed_to_followers(db_session, dev_mail):
+    from app.outbox import queue_follower_update
+
+    person(db_session, "owen@corp.example", "Owen Owner")
+    ticket = forward_result(db_session, "Can you look?\n\n" + OUTLOOK_BLOCK, sender="owen@corp.example", message_id="u2").ticket
+    triage_by_hand(db_session, ticket)
+    first = messages_of(db_session, ticket)[0]
+    queue_follower_update(db_session, ticket, first, "sam@outside.example")  # sam follows it
+    db_session.commit()
+    mail.deliver_mail(db_session)  # (the receipt to the forwarder goes too)
+    [row] = rows(db_session, outbox.FOLLOWER_UPDATE)
+    assert row.sent_at is None and "forwarded" in (row.last_error or "").lower()
+
+
+def test_a_reply_that_quotes_a_header_block_is_still_relayed(db_session, dev_mail):
     from tests.test_follower_updates import reply, updates, world
 
     ticket = world(db_session)
-    reply(db_session, ticket, "u2", body="Can you look?\n\n" + OUTLOOK_BLOCK)
-    assert mail.deliver_mail(db_session) == (0, 2)
-    for row in updates(db_session):
-        assert row.sent_at is None and "forward" in (row.last_error or "").lower()
+    reply(db_session, ticket, "u3", body="Can you look?\n\n" + OUTLOOK_BLOCK)
+    assert mail.deliver_mail(db_session) == (2, 0)
+    assert all(row.sent_at is not None for row in updates(db_session))
+
+
+def test_a_repeat_forward_by_a_follower_records_nothing_and_sends_no_second_email(db_session, dev_mail):
+    two_forwarders(db_session)
+    forward_result(db_session, OUTLOOK_BLOCK, sender="owen@corp.example", message_id="d1")
+    forward_result(db_session, OUTLOOK_BLOCK, sender="pia@corp.example", message_id="d2")
+    again = forward_result(db_session, OUTLOOK_BLOCK, sender="pia@corp.example", message_id="d3")
+    assert again.outcome == FORWARD_JOINED
+    assert len(events_of(db_session, again.ticket, "mail_forward_joined")) == 1
+    assert len(rows(db_session, outbox.FORWARD_ALREADY_LOGGED)) == 1
 
 
 # ---- Names --------------------------------------------------------------------------------------------------------

@@ -21,12 +21,13 @@ checklist in docs/build-plan.md.
 """
 
 import hashlib
+import hmac
 import logging
 import re
 from dataclasses import dataclass
 from typing import Optional
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app import identity, people_directory
 from app.config import settings
@@ -99,14 +100,16 @@ def read_sent(text: str) -> Optional[str]:
 
 
 def fingerprint_of(address: Optional[str], parts: ForwardParts) -> Optional[str]:
-    """"The same email" as one value (#380): a hash of the original sender's address, the Sent date and time to the minute and the
+    """"The same email" as one value (#380): a keyed hash of the original sender's address, the Sent date and time to the minute and the
     normalised subject (lower case, spaces collapsed, RE:/FW: prefixes removed as `intake.ticket_subject` does). None when any of
     the three cannot be read: the forward then has no fingerprint and makes a new ticket."""
     sent = read_sent(parts.sent)
     subject = " ".join(ticket_subject(parts.subject).lower().split())
     if not address or sent is None or not subject:
         return None
-    return hashlib.sha256(f"{address.strip().lower()}\n{sent}\n{subject}".encode("utf-8")).hexdigest()
+    # Keyed (not a bare hash of an address, which could be confirmed by guessing): changing the secret only stops old forwards matching.
+    key = settings.session_secret_key.encode("utf-8")
+    return hmac.new(key, f"{address.strip().lower()}\n{sent}\n{subject}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def read_forward(subject: str, body: str) -> Optional[ForwardParts]:
@@ -133,10 +136,22 @@ def read_forward(subject: str, body: str) -> Optional[ForwardParts]:
     return None
 
 
-def looks_forwarded(body: str) -> bool:
-    """Whether a recorded message's text holds a forwarded block (the marker and a From: line), whatever its subject was (#380): such text
-    is never passed on to followers."""
-    return read_forward("FW:", body or "") is not None
+def is_forward_message(session: Session, ticket, message) -> bool:
+    """Whether `message` is the one a forward opened `ticket` with (#380): the ticket's first inbound message, on a ticket with a
+    fingerprint or a forward event. A forward is never a reply, so such a message is never relayed to followers. A reply that merely
+    quotes a From/Sent/To/Subject block is not one."""
+    from app.models import Message, MessageDirection, TicketEvent
+
+    first = session.exec(
+        select(Message.id).where(Message.ticket_id == ticket.id, Message.direction == MessageDirection.INBOUND).order_by(Message.id).limit(1)
+    ).first()
+    if first is None or first != message.id:
+        return False
+    if ticket.forward_fingerprint:
+        return True
+    return session.exec(
+        select(TicketEvent.id).where(TicketEvent.ticket_id == ticket.id, TicketEvent.event_type == EVENT_MAIL_FORWARDED).limit(1)
+    ).first() is not None
 
 
 @dataclass
