@@ -57,10 +57,14 @@ def start_telemetry(configure: Optional[Callable[..., None]] = None) -> bool:
     try:
         if configure is None:
             from azure.monitor.opentelemetry import configure_azure_monitor as configure
+        options = {"connection_string": connection_string}
         ratio = settings.applicationinsights_sampling_ratio
-        if not 0 < ratio <= 1:
-            ratio = 1.0  # the start-up check refuses the app with a message; never hand the exporter a bad value
-        configure(connection_string=connection_string, sampling_ratio=ratio)
+        # Only below 1.0: with no ratio given the distro uses its own default sampler (a rate limit of 5 traces a
+        # second in azure-monitor-opentelemetry 1.8.11), and an explicit 1.0 would replace it with "keep every
+        # trace". A value out of range is refused by the start-up check; never hand the exporter one.
+        if 0 < ratio < 1:
+            options["sampling_ratio"] = ratio
+        configure(**options)
     except Exception:
         log.warning("Application Insights could not be started; carrying on without telemetry", exc_info=True)
         return False

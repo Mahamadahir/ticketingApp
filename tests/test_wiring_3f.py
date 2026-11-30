@@ -1,5 +1,7 @@
 """The app side of the 3F wiring: two base URLs, and Application Insights that never sees an approval token."""
 
+import os
+
 import pytest
 
 from app import telemetry
@@ -61,7 +63,8 @@ def test_it_starts_with_the_connection_string_and_skips_approval_links(monkeypat
 
     assert start_telemetry(lambda **kwargs: calls.append(kwargs)) is True
 
-    assert calls == [{"connection_string": "InstrumentationKey=abc", "sampling_ratio": 1.0}]
+    # No sampling_ratio at the default 1.0: the distro keeps its own default sampler (see start_telemetry).
+    assert calls == [{"connection_string": "InstrumentationKey=abc"}]
     import os
 
     for name in EXCLUSION_VARIABLES:
@@ -155,13 +158,21 @@ def test_the_worker_start_up_quiets_the_http_loggers(root_at_info, monkeypatch):
     _assert_http_loggers_quiet_and_app_loud()
 
 
-def test_the_web_app_start_up_quiets_the_http_loggers(root_at_info):
-    import importlib
+def test_the_web_app_start_up_quiets_the_http_loggers():
+    # A fresh interpreter imports app.main the way uvicorn does; reloading it here would rebuild the app
+    # other tests hold and run the start-up calls twice in this process.
+    import subprocess
+    import sys
 
-    import app.main
-
-    importlib.reload(app.main)
-    _assert_http_loggers_quiet_and_app_loud()
+    code = (
+        "import logging; logging.getLogger().setLevel(logging.INFO); import app.main; "
+        "assert logging.getLogger('azure.core.pipeline.policies.http_logging_policy').getEffectiveLevel() == logging.WARNING; "
+        "assert logging.getLogger('azure').getEffectiveLevel() == logging.WARNING; "
+        "assert logging.getLogger('app.main').getEffectiveLevel() == logging.INFO"
+    )
+    env = {**os.environ, "ENV": "dev", "APP_ROLE": "web"}
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
 
 
 def test_the_configured_sampling_ratio_is_passed_on(monkeypatch):
@@ -172,6 +183,16 @@ def test_the_configured_sampling_ratio_is_passed_on(monkeypatch):
     start_telemetry(lambda **kwargs: calls.append(kwargs))
 
     assert calls[0]["sampling_ratio"] == 0.25
+
+
+def test_the_default_ratio_leaves_the_distros_own_sampler_alone(monkeypatch):
+    monkeypatch.setattr(settings, "applicationinsights_connection_string", "InstrumentationKey=abc")
+    monkeypatch.setattr(settings, "applicationinsights_sampling_ratio", 1.0)
+    calls = []
+
+    start_telemetry(lambda **kwargs: calls.append(kwargs))
+
+    assert "sampling_ratio" not in calls[0]
 
 
 def test_the_sampling_ratio_defaults_to_keeping_everything():

@@ -2543,8 +2543,7 @@
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py",
-        "tests/test_triage.py",
-        "tests/test_wiring_3f.py"
+        "tests/test_triage.py"
       ]
     },
     {
