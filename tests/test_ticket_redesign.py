@@ -183,9 +183,9 @@ def test_the_page_draws_the_chip_row_for_a_triaged_open_ticket(client, db_sessio
     html = page(client, ticket).text
 
     assert chip_labels(html) == ["Email user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]
-    assert more_labels(html) == ["Close"]  # Backdate joins it for a ticket an agent raised for someone (backdating.may_backdate)
+    assert more_labels(html) == ["Merge into...", "Close"]  # Backdate joins it for a ticket an agent raised for someone (backdating.may_backdate)
     save(db_session, ticket, source=TicketSource.AGENT)
-    assert more_labels(page(client, ticket).text) == ["Backdate", "Close"]
+    assert more_labels(page(client, ticket).text) == ["Backdate", "Merge into...", "Close"]
     assert 'aria-label="More actions"' in html and "More actions</summary>" not in html  # the old menu is gone
     assert primary_chips(html) == ["Resolve"]  # Resolve is the one primary button
 

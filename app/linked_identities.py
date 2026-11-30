@@ -85,6 +85,7 @@ MOVED_COLUMNS = (
     Ticket.resolved_by_id,
     Ticket.triaged_by_id,
     Ticket.escalated_by_id,
+    Ticket.merged_by_id,  # the agent who merged the ticket into another (#381): staff work, moves to the main account like resolved_by_id
     Ticket.msp_warned_user_id,  # who was told the ticket goes to the MSP tonight (#271); the main account, so it is not told twice
     Message.author_user_id,
     Attachment.uploaded_by_id,
