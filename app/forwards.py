@@ -20,6 +20,7 @@ Nothing here writes; it only reads the mail and the directory. Only the real tex
 checklist in docs/build-plan.md.
 """
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from sqlmodel import Session
 from app import identity, people_directory
 from app.config import settings
 from app.followers import InvalidEmail, normalise_email
+from app.intake import ticket_subject
 from app.never_follow import is_listed, is_msp
 from app.quoted_text import lines_of, quote_start
 from app.treat_as_empty import judge_above
@@ -45,10 +47,66 @@ _ANGLE = re.compile(r"(?:<|\[mailto:)\s*(" + _ADDRESS.pattern + r")")
 _BLOCK_LINES = 8  # how far below the marker the From: line may sit
 
 
+_SENT_LINE = re.compile(r"^\s*\**(?:Sent|Date)\**\s*:\s*(.*\S)\s*$", re.IGNORECASE)
+_SUBJECT_LINE = re.compile(r"^\s*\**Subject\**\s*:\s*(.*\S)\s*$", re.IGNORECASE)
+_HEADER_LINE = re.compile(r"^\s*\**(From|Sent|Date|To|Cc|Subject)\**\s*:", re.IGNORECASE)
+_MONTHS = {m: n for n, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_TIME = re.compile(r"\b(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*([AaPp])\.?[Mm]\.?)?")
+_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
+_NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.](\d{1,2})[/.]((?:19|20)\d{2})\b")
+_MONTH_WORD = re.compile(r"\b(" + "|".join(_MONTHS) + r")[a-z]*\b", re.IGNORECASE)
+_BLOCK_TAIL = 12  # how far below the From: line the Sent and Subject lines may sit
+
+
 @dataclass
 class ForwardParts:
     above: str  # what the forwarder wrote above the forwarded block ("" when nothing)
     from_text: str  # the block's From: line, after "From:"
+    sent: str = ""  # the block's Sent: (or Date:) line, after the label ("" when there is none)
+    subject: str = ""  # the block's Subject: line, after the label
+
+
+def read_sent(text: str) -> Optional[str]:
+    """The date and time of a forwarded block's Sent line as written, to the minute ("2026-11-30T10:15"), or None when the
+    day, month, year or time cannot all be read. Outlook writes "Monday, 30 November 2026 10:15" or "November 30, 2026 10:15 AM",
+    Gmail "Mon, 30 Nov 2026 at 10:15"; a numeric date is read day first. The time zone is not converted: the forwarder's mail
+    program shows its own, so forwarders in different zones may read different times (the fingerprint then does not match and
+    the forward makes its own ticket, which agents merge)."""
+    time = _TIME.search(text or "")
+    if time is None:
+        return None
+    hour, minute = int(time.group(1)), int(time.group(2))
+    if time.group(3):
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if time.group(3).lower() == "p" else 0)
+    rest = text[: time.start()] + " " + text[time.end():]
+    numeric = _NUMERIC_DATE.search(rest)
+    if numeric:
+        day, month, year = int(numeric.group(1)), int(numeric.group(2)), int(numeric.group(3))
+    else:
+        year_found, month_found = _YEAR.search(rest), _MONTH_WORD.search(rest)
+        if year_found is None or month_found is None:
+            return None
+        year, month = int(year_found.group(1)), _MONTHS[month_found.group(1).lower()]
+        digits = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\b", rest.replace(year_found.group(1), " "))
+        if digits is None:
+            return None
+        day = int(digits.group(1))
+    if not (1 <= day <= 31 and 1 <= month <= 12 and 0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}"
+
+
+def fingerprint_of(address: Optional[str], parts: ForwardParts) -> Optional[str]:
+    """"The same email" as one value (#380): a hash of the original sender's address, the Sent date and time to the minute and the
+    normalised subject (lower case, spaces collapsed, RE:/FW: prefixes removed as `intake.ticket_subject` does). None when any of
+    the three cannot be read: the forward then has no fingerprint and makes a new ticket."""
+    sent = read_sent(parts.sent)
+    subject = " ".join(ticket_subject(parts.subject).lower().split())
+    if not address or sent is None or not subject:
+        return None
+    return hashlib.sha256(f"{address.strip().lower()}\n{sent}\n{subject}".encode("utf-8")).hexdigest()
 
 
 def read_forward(subject: str, body: str) -> Optional[ForwardParts]:
@@ -60,11 +118,25 @@ def read_forward(subject: str, body: str) -> Optional[ForwardParts]:
     cut = quote_start(lines)
     if cut is None:
         return None
-    for line in lines[cut : cut + _BLOCK_LINES]:
-        found = _FROM_LINE.match(line)
+    for at in range(cut, min(cut + _BLOCK_LINES, len(lines))):
+        found = _FROM_LINE.match(lines[at])
         if found:
-            return ForwardParts(above="\n".join(lines[:cut]).strip(), from_text=found.group(1))
+            sent = subject = ""
+            for tail in lines[at + 1 : at + 1 + _BLOCK_TAIL]:
+                if not sent and (m := _SENT_LINE.match(tail)):
+                    sent = m.group(1)
+                elif not subject and (m := _SUBJECT_LINE.match(tail)):
+                    subject = m.group(1)
+                elif tail.strip() and not _HEADER_LINE.match(tail):
+                    break  # the block ended: its first line of text
+            return ForwardParts(above="\n".join(lines[:cut]).strip(), from_text=found.group(1), sent=sent, subject=subject)
     return None
+
+
+def looks_forwarded(body: str) -> bool:
+    """Whether a recorded message's text holds a forwarded block (the marker and a From: line), whatever its subject was (#380): such text
+    is never passed on to followers."""
+    return read_forward("FW:", body or "") is not None
 
 
 @dataclass
@@ -73,6 +145,10 @@ class ForwardDecision:
     follower: Optional[str] = None  # who follows, if anyone
     detail: str = ""  # the event text; empty when nothing changed and nothing needs saying
     applied: bool = False  # the original sender is the requester or a follower (the rule was applied)
+    # An internal, authenticated forward (#380): never handled as a reply, whatever the conversation or Message-ID says.
+    never_reply: bool = False
+    empty: bool = False  # nothing was written above the block (after the "Treat as empty" rules): the forward may join a ticket
+    fingerprint: Optional[str] = None  # "the same email" (fingerprint_of), stored on the ticket the forward opens; None when unreadable
 
 
 def original_address(session: Session, from_text: str) -> tuple[Optional[str], str]:
@@ -137,24 +213,26 @@ def decide(session: Session, forwarder: str, subject: str, body: str, authentica
     address, why = original_address(session, parts.from_text)
     mailbox = settings.graph_shared_mailbox.strip().lower()
     if address is not None and address in identity.addresses_of(session, forwarder):
-        return None  # they forwarded their own mail to themselves: nothing to change
+        return ForwardDecision(requester=forwarder, never_reply=True)  # their own mail to themselves: nothing to change, but still no reply
     if address is not None and (address == mailbox or is_msp(session, address) or is_listed(session, address)):
         why = "it is the support mailbox, the MSP or an address on the never-follow list"
         address = None
     if address is None:
         return ForwardDecision(
-            requester=forwarder,
+            requester=forwarder, never_reply=True,
             detail=f"Forwarded by {forwarder}. The original sender could not be read ({why}), so the forwarder is the requester.",
         )
     # Lines the mail program or the forwarder's signature put above the block do not count as text (#359).
     judged = judge_above(session, parts.above, (who.name, who.job_title, who.department))
     ignored = f" ({judged.ignored} line{'s' if judged.ignored != 1 else ''} treated as empty)" if judged.ignored else ""
+    fingerprint = fingerprint_of(address, parts)
     if judged.text:
+        # Something typed: always a new ticket, never a join (the forwarder's words are for IT, not for the original sender).
         return ForwardDecision(
-            requester=forwarder, follower=address, applied=True,
+            requester=forwarder, follower=address, applied=True, never_reply=True, fingerprint=fingerprint,
             detail=f"Forwarded by {forwarder} with a message; {forwarder} is the requester and {address} follows{ignored}.",
         )
     return ForwardDecision(
-        requester=address, follower=forwarder, applied=True,
+        requester=address, follower=forwarder, applied=True, never_reply=True, empty=True, fingerprint=fingerprint,
         detail=f"Forwarded by {forwarder}; {address} is the requester{ignored}.",
     )

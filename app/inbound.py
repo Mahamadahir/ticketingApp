@@ -62,10 +62,11 @@ from app.attachments import clean_filename
 from app.audit import log_action
 from app.config import settings
 from app.settings_store import (
-    ACCEPTED_DOMAINS, INBOUND_MAX_ATTACHMENTS, INBOUND_MAX_CC, INBOUND_MAX_PER_SENDER_HOUR, count_setting, get_setting,
+    ACCEPTED_DOMAINS, FORWARD_JOIN_EMAIL_ENABLED, INBOUND_MAX_ATTACHMENTS, INBOUND_MAX_CC, INBOUND_MAX_PER_SENDER_HOUR, count_setting, get_flag,
+    get_setting,
 )
 from app.follower_updates import queue_follower_updates
-from app.reopening import latest_follow_on, open_follow_on_ticket
+from app.reopening import EVENT_FOLLOWED_BY, EVENT_FOLLOWS, latest_follow_on, open_follow_on_ticket
 from app.followers import (
     InvalidEmail,
     NeverFollowListed,
@@ -86,11 +87,13 @@ from app.never_follow import is_listed
 from app.forwards import EVENT_MAIL_FORWARDED, ForwardDecision, decide as decide_forward
 from app.identity import addresses_of, person_for_address
 from app.models import (
+    FINISHED_STATUSES,
     AttachmentRetry,
     TICKET_TYPE_PREFIXES,
     GraphNotification,
     InboundMail,
     Message,
+    RelatedTicket,
     Ticket,
     TicketSource,
     TicketStatus,
@@ -106,7 +109,7 @@ from app.msp import (
     ticket_by_msp_number,
     ticket_of_acknowledgement,
 )
-from app.outbox import is_on, queue_acknowledgement
+from app.outbox import is_on, queue_acknowledgement, queue_forward_already_logged
 from app.storage import Storage
 from app.subscriptions import parse_graph_time
 from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES
@@ -118,6 +121,7 @@ log = logging.getLogger("app.inbound")
 # What came of a mail.
 TICKET_CREATED = "ticket_created"
 REPLY_ADDED = "reply_added"
+FORWARD_JOINED = "forward_joined"  # an empty forward of an email that is already an open ticket: the forwarder follows it (#380)
 DUPLICATE = "duplicate"  # already handled: nothing was done this time
 GONE = "gone"  # Graph no longer has the message
 IGNORED_AUTOMATIC = "ignored_automatic"
@@ -127,11 +131,12 @@ IGNORED_FLOOD = "ignored_flood"
 IGNORED_DRAFT = "ignored_draft"
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"  # sent from an address on the never-follow list
 IGNORED_MSP = "ignored_msp"  # from the MSP address but not added to a ticket: failed the sender check (audited), or matched none (kept in the unmatched list)
-HANDLED = (TICKET_CREATED, REPLY_ADDED)
+HANDLED = (TICKET_CREATED, REPLY_ADDED, FORWARD_JOINED)
 
 MSP_AUDIT_ACTION = "msp_mail_ignored"
 EVENT_REFERENCE_NOT_USED = "mail_reference_not_used"
 EVENT_FOLLOWER_FROM_MAIL = "follower_added_from_mail"
+EVENT_FORWARD_JOINED = "mail_forward_joined"  # agents only: "Also forwarded by {name}"
 STRONG_MATCHES = ("conversation", "in-reply-to")  # the thread itself, not just a reference in the subject
 
 BATCH = 25
@@ -462,6 +467,34 @@ def find_ticket_for(session: Session, mail: IncomingMail) -> tuple[Optional[Tick
     return None, None
 
 
+def ticket_of_fingerprint(session: Session, fingerprint: Optional[str]) -> tuple[Optional[Ticket], Optional[Ticket]]:
+    """(the open ticket, the finished ticket) a forward's fingerprint names (#380). The open one is the oldest not yet Resolved or Closed;
+    the finished one is the newest that is, used only when there is no open one (the forward then opens a new ticket linked to it)."""
+    if not fingerprint:
+        return None, None
+    found = session.exec(select(Ticket).where(Ticket.forward_fingerprint == fingerprint).order_by(Ticket.id)).all()
+    open_ones = [t for t in found if t.status not in FINISHED_STATUSES]
+    if open_ones:
+        return open_ones[0], None
+    return None, (found[-1] if found else None)
+
+
+def _join_forward(session: Session, ticket: Ticket, forwarder: str) -> None:
+    """An empty forward of the same email as `ticket` (#380): the forwarder becomes a follower (the usual refusals), an agents-only event
+    says "Also forwarded by {name}", and the forwarder is told it was already logged (when the admin switch is on). Nothing is passed
+    to anyone else and the status does not change."""
+    account = person_for_address(session, forwarder)
+    name = (account.display_name if account is not None and account.display_name else None) or forwarder
+    detail = f"Also forwarded by {name}"
+    try:
+        add_follower(session, ticket, forwarder, forwarder)
+    except (InvalidEmail, NeverFollowListed, TooManyFollowers):
+        detail += f" ({forwarder} could not be added as a follower)"
+    record_event(session, ticket, EVENT_FORWARD_JOINED, forwarder, to_value=forwarder, detail=detail)
+    if get_flag(session, FORWARD_JOIN_EMAIL_ENABLED):
+        queue_forward_already_logged(session, ticket, forwarder)
+
+
 def may_reply(session: Session, ticket: Ticket, sender: str) -> bool:
     """Only the requester or a follower may add to a ticket by mail. An agent copied as an internal
     follower is not one: agents answer from the ticket page."""
@@ -680,7 +713,18 @@ def ingest_mail(
     account = person_for_address(session, sender)
     author_id = account.id if account is not None else None
 
-    ticket, how = find_ticket_for(session, mail)
+    # A forward from an inside, authenticated forwarder is never a reply, whatever its conversation or Message-ID says (#380): an
+    # empty one joins the open ticket for the same email, anything else is a ticket of its own.
+    finished = None
+    if forward is not None and forward.never_reply:
+        ticket, how = None, None
+        if forward.empty:
+            existing, finished = ticket_of_fingerprint(session, forward.fingerprint)
+            if existing is not None:
+                _join_forward(session, existing, sender)
+                return settle(FORWARD_JOINED, existing)
+    else:
+        ticket, how = find_ticket_for(session, mail)
     closed = None
     if ticket is not None:
         # A thread that already carried on in a ticket opened after closure goes on in that one.
@@ -724,6 +768,14 @@ def ingest_mail(
             session, new, EVENT_REFERENCE_NOT_USED, None, to_value=ticket.tag,
             detail="The subject or thread names that ticket, but the sender is not its requester or a follower",
         )
+    if forward is not None and forward.fingerprint:
+        new.forward_fingerprint = forward.fingerprint  # only forwards set it: a later empty forward of this email joins this ticket
+        session.add(new)
+    if finished is not None:
+        # The same email was already a ticket that is now finished: this one follows on from it, as a reply after closure does.
+        session.add(RelatedTicket(ticket_id=new.id, related_ticket_id=finished.id))
+        record_event(session, new, EVENT_FOLLOWS, None, to_value=finished.tag, detail="The same email was forwarded after the earlier ticket was finished")
+        record_event(session, finished, EVENT_FOLLOWED_BY, None, to_value=new.tag, detail="The same email was forwarded after it was finished, so a new ticket was opened")
     opening_followers: list[str] = []  # who the acknowledgement copies (#375): only those added from this mail
     if forward is not None:
         detail = forward.detail

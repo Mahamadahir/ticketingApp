@@ -41,6 +41,8 @@ from app.never_follow import is_listed
 from app.approvals import may_answer
 from app.notification_settings import APPROVAL_OVERDUE as APPROVAL_OVERDUE_EVENT, EMAIL, FOLLOWER_UPDATE as FOLLOWER_UPDATE_EVENT, is_enabled, wants_approval_email
 from app.identity import person_for_address
+from app.forwards import looks_forwarded
+from app.mail_display import mail_text
 from app.mail_threading import THREADED_KINDS, claim_sent_copy, reply_target
 from app.models import (
     Attachment,
@@ -55,9 +57,9 @@ from app.models import (
     User,
     UserRole,
 )
-from app.outbox import ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY, REQUESTER_CHANGED
+from app.outbox import ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, FORWARD_ALREADY_LOGGED, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY, REQUESTER_CHANGED
 from app.raising import should_tell_requester
-from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
+from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, FORWARD_JOIN_EMAIL_ENABLED, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
 from app.storage import get_storage
 from app.person_data import is_placeholder_address
 from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES, Unsendable
@@ -255,6 +257,23 @@ def build_acknowledgement_mail(session: Session, row: OutboundEmail) -> Mail:
     )
 
 
+def build_forward_already_logged_mail(session: Session, row: OutboundEmail) -> Mail:
+    """"This was already logged as {reference}", to the forwarder whose empty forward joined the ticket (#380). Carries only the
+    reference and subject. Asked again now: the switch is still on and the ticket is not already finished. Goes under the ticket's
+    own subject, as a reply to the forward when it can (app/mail_threading.py)."""
+    ticket = _ticket_of(session, row)
+    if not get_flag(session, FORWARD_JOIN_EMAIL_ENABLED):
+        raise Unsendable("The email to a forwarder whose forward joined a ticket is switched off")
+    if ticket.status in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+        raise Unsendable("The ticket is already resolved or closed")
+    _guard_recipient(row)
+    rendered = render_template(session, "forward_already_logged", ticket_values(ticket))
+    text = email_header(session, ticket, HEADER_REPLY_ONLY) + rendered.body
+    return Mail(
+        to=row.to_address, cc=[], subject=mail_subject(session, ticket), body=text, record=text, automatic=True, reference=ticket.reference,
+    )
+
+
 def build_chase_mail(session: Session, row: OutboundEmail) -> Mail:
     """"Is this still an issue?" Asked again now: the ticket is still waiting on the requester (a reply, a status
     change or a resolve since the chase was queued cancels it) and is triaged. Goes under the ticket's own subject."""
@@ -295,8 +314,12 @@ def build_follower_update_mail(session: Session, row: OutboundEmail) -> Mail:
     account = person_for_address(session, to)
     if account is not None and not is_enabled(session, account, FOLLOWER_UPDATE_EVENT, EMAIL):
         raise Unsendable("The person turned these updates off in their notification settings")
+    if looks_forwarded(message.body):
+        # Belt and braces (#380): a forward is never a reply and so never reaches here; if one is recorded on a ticket anyway its text
+        # (written for IT, with the whole forwarded email under it) is never relayed.
+        raise Unsendable("A forwarded email is never passed on to followers")
     rendered = render_template(session, "follower_update", {
-        **ticket_values(ticket), "sender": message.sender, "message_text": message.body,
+        **ticket_values(ticket), "sender": message.sender, "message_text": mail_text(message.body),
     })
     body = _with_about(session, ticket, rendered.body)
     return Mail(
@@ -574,12 +597,13 @@ BUILDERS: dict[str, Callable[[Session, OutboundEmail], Mail]] = {
     MSP_FORWARD: build_msp_forward_mail,
     MAILBOX_CHANGE: build_mailbox_change_mail,
     FOLLOWER_UPDATE: build_follower_update_mail,
+    FORWARD_ALREADY_LOGGED: build_forward_already_logged_mail,
     EMERGENCY_RESET: build_emergency_reset_mail,
 }
 
 
 # Kinds with an allowance of their own, counted per recipient (see cap_release).
-PER_RECIPIENT_ALLOWANCE = (FOLLOWER_UPDATE, APPROVAL_REMINDER, MSP_FORWARD)
+PER_RECIPIENT_ALLOWANCE = (FOLLOWER_UPDATE, APPROVAL_REMINDER, MSP_FORWARD, FORWARD_ALREADY_LOGGED)
 
 
 def automatic_cap(session: Session) -> int:

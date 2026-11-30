@@ -44,6 +44,7 @@ KIND_LABELS = {
     outbox.MSP_FORWARD: "MSP mail passed on to the user",
     outbox.MAILBOX_CHANGE: "Mailbox change notice",
     outbox.FOLLOWER_UPDATE: "Update to a follower",
+    outbox.FORWARD_ALREADY_LOGGED: "Already logged, to a forwarder",
 }
 
 QUEUED, SENT, FAILED, HELD = "queued", "sent", "failed", "held"

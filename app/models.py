@@ -369,6 +369,10 @@ class Ticket(SQLModel, table=True):
     # grouping tickets under a Major Incident or Problem.
     split_from_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
 
+    # Set only on a ticket a forward opened (#380, app/forwards.py `fingerprint_of`): a hash of the original sender, the Sent
+    # date and time and the normalised subject of the forwarded email, so an empty forward of the same email joins this ticket.
+    forward_fingerprint: Optional[str] = Field(default=None, index=True, max_length=64)
+
     team_id: Optional[int] = Field(default=None, foreign_key="team.id")
     assigned_agent_id: Optional[int] = Field(default=None, foreign_key="user.id")
 
