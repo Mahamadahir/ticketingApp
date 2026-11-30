@@ -1762,7 +1762,7 @@
       "functions": [
         "decide",
         "fingerprint_of",
-        "looks_forwarded",
+        "is_forward_message",
         "original_address",
         "read_forward",
         "read_sent"
@@ -1776,6 +1776,7 @@
         "app.followers",
         "app.identity",
         "app.intake",
+        "app.models",
         "app.never_follow",
         "app.people_directory",
         "app.quoted_text",
@@ -2877,6 +2878,7 @@
         "app.feedback",
         "app.follower_updates",
         "app.followers",
+        "app.forwards",
         "app.identity",
         "app.inbound",
         "app.intake",
@@ -8628,6 +8630,12 @@
         "detail": "select() on Message",
         "file": "app/attachments.py",
         "in": "ticket_files",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/forwards.py",
+        "in": "is_forward_message",
         "rule": "messages-via-messages-module"
       },
       {
