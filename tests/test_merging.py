@@ -248,6 +248,15 @@ def test_each_requester_is_emailed_once_about_their_own_ticket_and_never_the_sur
     assert "priya@example.com" not in {r.to_address for r in rows}
 
 
+def test_a_merged_ticket_of_the_survivors_own_requester_is_not_emailed(client, db_session):
+    (keep, _, _), team, user = world(client, db_session)
+    again = make(db_session, team, "Priya again", "Priya@Example.com", triage=False)
+
+    result = do_merge(db_session, user, keep, again)
+
+    assert queued(db_session) == [] and result.emailed == 0
+
+
 def test_two_merged_tickets_of_one_requester_make_one_email_naming_both(client, db_session):
     (keep, other, _), team, user = world(client, db_session)
     again = make(db_session, team, "Tom again", "tom@example.com", triage=False)
@@ -481,8 +490,9 @@ def test_nothing_mergeable_has_no_confirm_button(client, db_session):
 
     page = client.get("/merge", params={"number": [major.number, 9999]}).text
 
-    assert "cannot be merged" in page and "Major incident with 1 linked ticket" in page and "no ticket 9999" in page.lower() or "There is no ticket 9999" in page
-    assert 'type="submit" class="btn btn-primary"' not in page.split("<main")[1] or "Confirm" not in page
+    assert "None of the 2 ticked tickets can be merged" in page and "Major incident with 1 linked ticket" in page
+    assert "There is no ticket 9999" in page
+    assert 'id="merge-form"' not in page and "Merge 2 tickets" not in page and "Back to the queue" in page
 
 
 def test_some_refused_leaves_them_out_and_lists_each_with_its_reason(client, db_session):
@@ -531,9 +541,36 @@ def test_the_merged_ticket_page_is_read_only_and_points_at_the_survivor(client, 
 
     assert f"Merged into {keep.reference}" in page and f'href="/tickets/{keep.number}"' in page
     assert "Moved to" in page and "Still crashing today" in page
-    assert "Resolve" not in page.split('id="tp-chips"')[1].split("</nav>")[0] if 'id="tp-chips"' in page else True
-    assert client.post(f"/tickets/{other.number}/notes", data={"body": "late note"}).status_code in (403, 404, 405, 422)
+    assert 'id="tp-chips"' not in page  # no Email user, Add note, Resolve or Merge: nothing can be done on it
+    assert client.post(f"/tickets/{other.number}/note", data={"body": "late note"}).status_code == 403
     assert client.post(f"/tickets/{other.number}/assign").status_code == 403
+    assert not db_session.exec(select(Message).where(Message.body == "late note")).all()
+
+
+def test_a_merged_ticket_that_was_never_triaged_cannot_be_triaged_claimed_or_noted(client, db_session):
+    (keep, _, _), team, user = world(client, db_session)
+    raw = make(db_session, team, "outlook crash", "leila@example.com", triage=False)
+    do_merge(db_session, user, keep, raw)
+
+    page = client.get(f"/tickets/{raw.number}").text
+
+    assert "?action=triage" not in page and "Assign to me" not in page and "?action=note" not in page
+    category = create_category(db_session, team, "Other things")
+    triage = client.post(f"/tickets/{raw.number}/triage", data={"ticket_type": "incident", "impact": "low", "urgency": "low", "category_id": category.id})
+    assert triage.status_code in (400, 403)
+    assert client.post(f"/tickets/{raw.number}/note", data={"body": "late note"}).status_code == 403
+    assert client.post(f"/tickets/{raw.number}/assign").status_code == 403
+    after = fresh(db_session, raw)
+    assert after.triaged_at is None and after.assigned_agent_id is None and after.status == TicketStatus.CLOSED
+
+
+def test_team_activity_shows_the_merge_in_words(client, db_session):
+    (keep, other, _), _, user = world(client, db_session)
+    do_merge(db_session, user, keep, other)
+
+    page = client.get("/tickets/activity").text
+
+    assert f"Merged {other.tag} into this ticket" in page and f"Merged into {keep.tag}" in page
 
 
 def test_the_merge_into_card_is_offered_on_an_open_ticket_and_not_on_a_merged_one(client, db_session):
@@ -581,7 +618,7 @@ def test_a_reply_by_email_to_the_old_number_lands_on_the_survivor_tagged_and_nev
     reply = db_session.exec(select(Message).where(Message.body == "Still broken")).one()
     assert (reply.ticket_id, reply.merged_from_ticket_id) == (keep.id, other.id)
     assert fresh(db_session, other).status == TicketStatus.CLOSED
-    assert not db_session.exec(select(Ticket).where(Ticket.id.not_in([keep.id, other.id, fresh(db_session, other).id]))).all() or True
+    assert len(db_session.exec(select(Ticket)).all()) == 3  # a reply after closure would have opened a follow-on ticket
 
 
 def test_the_requester_sees_merged_into_and_a_link_in_the_portal_and_a_reply_goes_to_the_survivor(client, db_session):
@@ -631,6 +668,8 @@ def test_merged_tickets_count_as_neither_met_nor_breached_in_the_sla_report(clie
 
     notes = dict(report.notes)
     assert notes["Left out: merged tickets"] == "1"
+    everything = report.rows[-1]
+    assert everything[:2] == ["All", "All"] and everything[5] == 0 and everything[6] == 0  # the merged ticket is not a resolution met or breached
 
 
 def test_the_subject_access_export_finds_a_persons_messages_on_the_ticket_a_merge_moved_them_to_and_nothing_else(client, db_session):

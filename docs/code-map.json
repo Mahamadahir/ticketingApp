@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
+        "revision": "c7d2e9f1a346"
+      },
+      {
         "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
         "revision": "b6e1c4a8d357"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/e5b2c8d4f731_outbound_mail_threading.py",
         "revision": "e5b2c8d4f731"
-      },
-      {
-        "file": "migrations/versions/a355c0de01b2_sla_reopen_restart.py",
-        "revision": "a355c0de01b2"
       }
     ],
-    "count": 92,
+    "count": 93,
     "heads": [
       {
-        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
-        "revision": "b6e1c4a8d357"
+        "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
+        "revision": "c7d2e9f1a346"
       }
     ]
   },
@@ -351,6 +351,7 @@
       "tests": [
         "tests/test_anonymisation.py",
         "tests/test_mailbox_changes.py",
+        "tests/test_merging.py",
         "tests/test_reactions.py",
         "tests/test_requester_change.py",
         "tests/test_teams_followups.py"
@@ -634,6 +635,7 @@
         "tests/test_anonymisation.py",
         "tests/test_attachments.py",
         "tests/test_inbound_mail.py",
+        "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_reply_files.py",
         "tests/test_subject_access.py",
@@ -667,6 +669,7 @@
         "app.intake",
         "app.linked_identities",
         "app.mailbox_changes",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.msp_actions",
@@ -728,6 +731,7 @@
         "app.routers.data_protection",
         "app.routers.feedback",
         "app.routers.link_account",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
@@ -1255,6 +1259,7 @@
         "tests/test_mailbox_executor_azure.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_third_person.py",
+        "tests/test_merging.py",
         "tests/test_message_channel.py",
         "tests/test_msp.py",
         "tests/test_msp_actions.py",
@@ -1312,6 +1317,7 @@
         "app.routers.health",
         "app.routers.legal",
         "app.routers.link_account",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
@@ -1356,6 +1362,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_merging.py",
         "tests/test_notification_dismiss.py",
         "tests/test_notification_followup.py",
         "tests/test_outbound_mail.py",
@@ -1495,6 +1502,7 @@
         "tests/test_follower_updates.py",
         "tests/test_forward_join.py",
         "tests/test_mailbox_access.py",
+        "tests/test_merging.py",
         "tests/test_msp_actions.py",
         "tests/test_requester_change.py",
         "tests/test_resolution.py",
@@ -1679,6 +1687,7 @@
         "app.forwards",
         "app.inbound",
         "app.mail",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.notifications",
@@ -1871,6 +1880,7 @@
         "app.mail",
         "app.mail_threading",
         "app.mailbox_changes",
+        "app.merging",
         "app.msp",
         "app.notifications",
         "app.people_directory",
@@ -1947,6 +1957,7 @@
         "app.identity",
         "app.intake",
         "app.mail",
+        "app.merging",
         "app.models",
         "app.msp",
         "app.never_follow",
@@ -1975,6 +1986,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_reply_notice.py",
+        "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_msp_real_mail.py",
         "tests/test_never_follow.py",
@@ -2269,6 +2281,7 @@
         "build_follower_update_mail",
         "build_forward_already_logged_mail",
         "build_mailbox_change_mail",
+        "build_merge_notice_mail",
         "build_message_mail",
         "build_msp_forward_mail",
         "build_msp_handoff_mail",
@@ -2346,6 +2359,7 @@
         "tests/test_mail_threading.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_reopen.py",
+        "tests/test_merging.py",
         "tests/test_msp.py",
         "tests/test_msp_actions.py",
         "tests/test_msp_mail.py",
@@ -2592,6 +2606,7 @@
         "app.routers.health",
         "app.routers.legal",
         "app.routers.link_account",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
@@ -2640,6 +2655,55 @@
     },
     {
       "classes": [
+        "MergeError",
+        "Plan",
+        "Refusal",
+        "Result",
+        "SourceView"
+      ],
+      "file": "app/merging.py",
+      "functions": [
+        "build_plan",
+        "display_name",
+        "follow",
+        "into_itself",
+        "linked_count",
+        "merge_context",
+        "merge_tickets",
+        "not_found",
+        "refusal",
+        "same_person",
+        "suggested_survivor"
+      ],
+      "imported_by": [
+        "app.inbound",
+        "app.routers.merging",
+        "app.routers.portal",
+        "app.routers.tickets"
+      ],
+      "imports": [
+        "app.audit",
+        "app.followers",
+        "app.identity",
+        "app.messages",
+        "app.models",
+        "app.notifications",
+        "app.settings_store",
+        "app.splitting",
+        "app.status_display",
+        "app.ticket_service",
+        "app.visibility"
+      ],
+      "module": "app.merging",
+      "routes": [],
+      "summary": "Merging duplicate tickets (#381). Nothing here commits: the route does, so the merge, its events and its audit entries land in",
+      "tables": [],
+      "tests": [
+        "tests/test_merging.py"
+      ]
+    },
+    {
+      "classes": [
         "BadStatusChoice",
         "EmailPreview",
         "EmptyEmail",
@@ -2672,10 +2736,12 @@
         "latest_message_id",
         "mail_reference",
         "mail_subject",
+        "merge_notice_text",
         "not_requester_visible_messages",
         "posts_since",
         "preview_email",
         "record_inbound",
+        "record_merge_notice",
         "record_msp_message",
         "record_notice",
         "record_split_notice",
@@ -2701,6 +2767,7 @@
         "app.intake",
         "app.mail",
         "app.mailbox_changes",
+        "app.merging",
         "app.msp",
         "app.msp_actions",
         "app.raising",
@@ -2751,6 +2818,7 @@
         "tests/test_mail_threading.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_merging.py",
         "tests/test_message_channel.py",
         "tests/test_messages.py",
         "tests/test_msp_mail.py",
@@ -2896,6 +2964,7 @@
         "app.mailbox_executor",
         "app.mailbox_executor_azure",
         "app.main",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.msp_actions",
@@ -2933,6 +3002,7 @@
         "app.routers.data_protection",
         "app.routers.feedback",
         "app.routers.link_account",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
@@ -3282,6 +3352,7 @@
         "tests/test_mailbox_reply_notice.py",
         "tests/test_mailbox_seed_types.py",
         "tests/test_mailbox_third_person.py",
+        "tests/test_merging.py",
         "tests/test_message_channel.py",
         "tests/test_messages.py",
         "tests/test_msp.py",
@@ -3756,6 +3827,7 @@
         "app.jobs",
         "app.linked_identities",
         "app.mailbox_changes",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.navigation",
@@ -3766,6 +3838,7 @@
         "app.routers.auth",
         "app.routers.bulk_resolve",
         "app.routers.feedback",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
@@ -3921,6 +3994,7 @@
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_reply_notice.py",
+        "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_outbound_mail.py",
         "tests/test_reply_files.py",
@@ -4072,6 +4146,7 @@
         "tests/test_attachment_retries.py",
         "tests/test_job_runs.py",
         "tests/test_mailbox_changes.py",
+        "tests/test_merging.py",
         "tests/test_reactions.py",
         "tests/test_requester_change.py",
         "tests/test_subject_access.py",
@@ -4503,6 +4578,7 @@
       "summary": "What every report shares (issue #173, Phase 7): the date range in the viewer's zone, the filters, the",
       "tables": [],
       "tests": [
+        "tests/test_merging.py",
         "tests/test_reports.py"
       ]
     },
@@ -4541,6 +4617,7 @@
       "summary": "The Phase 7A-i reports (issue #173): volume, SLA compliance, response and resolution times, backlog age and",
       "tables": [],
       "tests": [
+        "tests/test_merging.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py"
       ]
@@ -5859,6 +5936,50 @@
     },
     {
       "classes": [],
+      "file": "app/routers/merging.py",
+      "functions": [
+        "check",
+        "confirm",
+        "lookup"
+      ],
+      "imported_by": [
+        "app.main"
+      ],
+      "imports": [
+        "app.auth",
+        "app.database",
+        "app.merging",
+        "app.models",
+        "app.notifications",
+        "app.settings_store",
+        "app.templating",
+        "app.ticket_service",
+        "app.visibility"
+      ],
+      "module": "app.routers.merging",
+      "routes": [
+        {
+          "handler": "check",
+          "method": "GET",
+          "path": "/merge"
+        },
+        {
+          "handler": "confirm",
+          "method": "POST",
+          "path": "/merge"
+        },
+        {
+          "handler": "lookup",
+          "method": "GET",
+          "path": "/tickets/{number}/merge-into"
+        }
+      ],
+      "summary": "Merging tickets (#381). The rules are in app/merging.py; these routes only read the form and draw the pages.",
+      "tables": [],
+      "tests": []
+    },
+    {
+      "classes": [],
       "file": "app/routers/msp_mail.py",
       "functions": [
         "dismiss_item",
@@ -6100,6 +6221,7 @@
         "app.forms",
         "app.identity",
         "app.mailbox_changes",
+        "app.merging",
         "app.messages",
         "app.models",
         "app.pagination",
@@ -6375,6 +6497,7 @@
         "app.identity",
         "app.linking",
         "app.mailbox_changes",
+        "app.merging",
         "app.messages",
         "app.models",
         "app.msp",
@@ -6975,6 +7098,7 @@
         "app.linked_identities",
         "app.mail",
         "app.mailbox_changes",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.never_follow",
@@ -6994,6 +7118,7 @@
         "app.routers.bulk_resolve",
         "app.routers.data_protection",
         "app.routers.link_account",
+        "app.routers.merging",
         "app.routers.my_settings",
         "app.routers.portal",
         "app.routers.tickets",
@@ -7053,6 +7178,7 @@
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_third_person.py",
+        "tests/test_merging.py",
         "tests/test_msp.py",
         "tests/test_msp_actions.py",
         "tests/test_msp_mail.py",
@@ -7206,6 +7332,7 @@
         "app.closing",
         "app.due_today",
         "app.intake",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.msp_actions",
@@ -7271,6 +7398,7 @@
       ],
       "imported_by": [
         "app.admin_people",
+        "app.merging",
         "app.routers.tickets",
         "app.team_activity",
         "app.templating"
@@ -7333,6 +7461,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
@@ -7377,6 +7506,7 @@
         "tests/test_agent_mailbox.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_merging.py",
         "tests/test_reactions.py",
         "tests/test_requester_change.py",
         "tests/test_subject_access.py",
@@ -7921,6 +8051,7 @@
         "app.routers.feedback",
         "app.routers.legal",
         "app.routers.link_account",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
@@ -8179,6 +8310,7 @@
         "app.linked_identities",
         "app.linking",
         "app.mailbox_changes",
+        "app.merging",
         "app.messages",
         "app.msp",
         "app.msp_actions",
@@ -8192,6 +8324,7 @@
         "app.resolution",
         "app.routers.admin",
         "app.routers.bulk_resolve",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.portal",
         "app.routers.tickets",
@@ -8228,6 +8361,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_linked_identities.py",
         "tests/test_mailbox_third_person.py",
+        "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_portal.py",
         "tests/test_reactions.py",
@@ -8490,6 +8624,7 @@
         "app.bulk_resolve",
         "app.feedback",
         "app.main",
+        "app.merging",
         "app.messages",
         "app.msp_actions",
         "app.navigation",
@@ -8500,6 +8635,7 @@
         "app.routers.admin",
         "app.routers.attachments",
         "app.routers.bulk_resolve",
+        "app.routers.merging",
         "app.routers.msp_mail",
         "app.routers.portal",
         "app.routers.reports",
@@ -8526,6 +8662,7 @@
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
         "tests/test_forward_join.py",
+        "tests/test_merging.py",
         "tests/test_messages.py",
         "tests/test_msp_mail.py",
         "tests/test_permissions.py",
@@ -8703,6 +8840,12 @@
       },
       {
         "detail": "select() on Message",
+        "file": "app/merging.py",
+        "in": "merge_context",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
         "file": "app/msp.py",
         "in": "_thread_messages",
         "rule": "messages-via-messages-module"
@@ -8754,6 +8897,12 @@
         "detail": "select() on Message",
         "file": "app/subject_access.py",
         "in": "_staff_references",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/subject_access.py",
+        "in": "_ticket_roles",
         "rule": "messages-via-messages-module"
       },
       {
@@ -9194,6 +9343,7 @@
     "tests/test_mailbox_reply_notice.py",
     "tests/test_mailbox_seed_types.py",
     "tests/test_mailbox_third_person.py",
+    "tests/test_merging.py",
     "tests/test_message_channel.py",
     "tests/test_message_channel_migration.py",
     "tests/test_messages.py",

@@ -752,6 +752,15 @@ the mail in phase 3). The original's own SLA clock is untouched by its derived s
 the usual pause while it is Awaiting user. A part's agents see the original's public messages even
 if they cannot open the original, because it is the requester's one conversation.
 
+**Merging duplicates (#381, 30 Nov 2026).** An agent merges two or more tickets that are the same issue, from the queue (tick them, Merge
+selected tickets, choose the survivor, check the preview, Confirm) or from a ticket (Merge into... and a number), also before triage. The survivor
+gains the others' messages (moved, tagged "From INC-8", in true time order), files and followers; the merged tickets close as "Merged into INC-8",
+read-only, their numbers and links still working and replies to them going to the survivor; their requesters become followers of the survivor
+(a tick on the merge page) and are emailed once (setting `merge_email_enabled`, template `merge_notice`). Refused: into itself, a finished
+ticket, a Major incident or Problem with linked tickets, a ticket in a split, a ticket at the MSP or waiting for approval, a ticket the agent
+cannot work. A merged ticket counts as neither met nor breached in the SLA reports. No unmerge. Rules: `app/merging.py`; decisions in
+`docs/build-plan.md`.
+
 **Status of the original while it has sub-tickets.** It is derived, so agents do
 not set it by hand: if every sub-ticket has the same status, the original takes
 it; if exactly one sub-ticket is still unfinished, the original takes that one's
