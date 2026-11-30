@@ -32,6 +32,9 @@ param mailSending = empty(mailSendingRaw) ? 'off' : (mailSendingRaw == 'graph' ?
 
 param alertEmail = readEnvironmentVariable('ALERT_EMAIL')
 
+// Share of traces Application Insights keeps: staging keeps a quarter (the bill is what it is for). Production keeps all.
+param appInsightsSamplingRatio = '0.25'
+
 param ssoTenantId = readEnvironmentVariable('SSO_TENANT_ID', '')
 param ssoClientId = readEnvironmentVariable('SSO_CLIENT_ID', '')
 param graphTenantId = readEnvironmentVariable('GRAPH_TENANT_ID', '')

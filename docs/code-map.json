@@ -7839,6 +7839,7 @@
       "classes": [],
       "file": "app/telemetry.py",
       "functions": [
+        "quiet_http_client_logging",
         "start_telemetry"
       ],
       "imported_by": [
@@ -8505,6 +8506,7 @@
       "summary": "The background worker (phase 2C): `python -m app.worker`.",
       "tables": [],
       "tests": [
+        "tests/test_wiring_3f.py",
         "tests/test_worker.py"
       ]
     }
@@ -8708,6 +8710,12 @@
       "env": "APPLICATIONINSIGHTS_CONNECTION_STRING",
       "name": "applicationinsights_connection_string",
       "type": "str"
+    },
+    {
+      "default": "1.0",
+      "env": "APPLICATIONINSIGHTS_SAMPLING_RATIO",
+      "name": "applicationinsights_sampling_ratio",
+      "type": "float"
     },
     {
       "default": "5 * 1024",
