@@ -136,7 +136,7 @@ def test_only_the_requester_builders_make_a_header():  # the four of #257, the s
         if fn.__module__ == mail.__name__ and "email_header(" in inspect.getsource(fn)
     }
     assert callers == {"build_message_mail", "build_raised_for_mail", "build_acknowledgement_mail", "build_chase_mail",
-                       "build_split_notice_mail", "build_requester_changed_mail"}
+                       "build_split_notice_mail", "build_requester_changed_mail", "build_forward_already_logged_mail"}
 
 
 def test_a_follower_update_has_no_header(client, db_session, dev_mail):
