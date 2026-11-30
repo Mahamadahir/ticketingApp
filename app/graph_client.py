@@ -44,8 +44,25 @@ URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 URL_TRAILING_PUNCTUATION = ".,;:!?)]}"
 
 
+def _trim_url(url: str) -> str:
+    """Drops trailing punctuation from a URL found in prose, and a closing bracket only when it has no opening one in the URL."""
+    while url and url[-1] in URL_TRAILING_PUNCTUATION:
+        closer = url[-1]
+        opener = {")": "(", "]": "[", "}": "{"}.get(closer)
+        if opener and url.count(opener) >= url.count(closer):
+            break
+        url = url[:-1]
+    return url
+
+
+def end_with_blank_line(body: str) -> str:
+    """Exchange adds its compliance disclaimer straight after the last line, so every email ends with a blank line (not doubled)."""
+    return body.rstrip("\n") + "\n\n"
+
+
 def _keep_spaces(escaped: str, at_line_start: bool) -> str:
     """Runs of spaces stay readable in HTML: leading spaces on a line and every space after the first in a run become &nbsp;."""
+    escaped = escaped.replace("\t", "    ")
     if at_line_start:
         stripped = escaped.lstrip(" ")
         escaped = "&nbsp;" * (len(escaped) - len(stripped)) + stripped
@@ -60,7 +77,7 @@ def plain_to_html(text: str) -> str:
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         parts, position = [], 0
         for found in URL_IN_TEXT.finditer(line):
-            url = found.group().rstrip(URL_TRAILING_PUNCTUATION)
+            url = _trim_url(found.group())
             parts.append(_keep_spaces(html.escape(line[position:found.start()]), position == 0))
             address = html.escape(url)
             parts.append(f'<a href="{address}">{address}</a>')
@@ -215,7 +232,7 @@ class GraphClient:
         describe_failure() and never str() of it. Graph accepts only X- headers here, and threading
         rests on the ticket reference in the subject, which the inbound side matches on."""
         message = self._mail_message(to_address, subject, cc, headers, attachments)
-        message["body"] = {"contentType": "Text", "content": body}
+        message["body"] = {"contentType": "Text", "content": end_with_blank_line(body)}
         response = httpx.post(
             f"{GRAPH_BASE_URL}/users/{quote(settings.graph_shared_mailbox, safe='@')}/sendMail",
             json={"message": message, "saveToSentItems": True},
@@ -259,14 +276,14 @@ class GraphClient:
         attachments: list[tuple[str, str, bytes]] | None = None,
     ) -> None:
         """Sends an email as a reply in an existing conversation: POST /users/{mailbox}/messages/{id}/reply (Mail.Send, application,
-        limited to that mailbox; never createReply, whose draft needs Mail.ReadWrite). The new text goes in `comment` as HTML (plain_to_html; Exchange makes it an HTML body), so Exchange
-        quotes the replied-to message and its history below it (Graph rejects `comment` together with `message.body`). The
+        limited to that mailbox; never createReply, whose draft needs Mail.ReadWrite). The new text goes in `comment` as HTML (plain_to_html; Exchange makes it an HTML body, ending in an empty line
+        for the disclaimer), so Exchange quotes the replied-to message and its history below it (Graph rejects `comment` together with `message.body`). The
         recipients are set explicitly in `message`, never Graph's default reply recipients. Graph answers 202, saves the reply to
         Sent Items and returns no id. Raises on any failure; a 404 means the replied-to message is gone."""
         message = self._mail_message(to_address, subject, cc, headers, attachments)
         response = httpx.post(
             f"{GRAPH_BASE_URL}/users/{quote(settings.graph_shared_mailbox, safe='@')}/messages/{quote(message_id, safe='')}/reply",
-            json={"message": message, "comment": plain_to_html(comment)},
+            json={"message": message, "comment": plain_to_html(comment.rstrip("\n")) + "<div><br></div>"},
             headers={"Authorization": f"Bearer {self._get_access_token()}"},
             timeout=30,
         )

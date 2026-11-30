@@ -540,7 +540,7 @@ def test_the_graph_call_sends_plain_text_from_the_shared_mailbox_with_the_header
 
     assert captured["url"] == "https://graph.microsoft.com/v1.0/users/it-support@example.org/sendMail"
     message = captured["json"]["message"]
-    assert message["body"] == {"contentType": "Text", "content": "Hello"}
+    assert message["body"] == {"contentType": "Text", "content": "Hello\n\n"}
     assert message["toRecipients"] == [{"emailAddress": {"address": "walkin@example.com"}}]
     assert message["ccRecipients"] == [{"emailAddress": {"address": "boss@example.com"}}]
     assert message["internetMessageHeaders"] == [{"name": "X-Ticket-Reference", "value": "INC-5"}]

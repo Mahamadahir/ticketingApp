@@ -380,7 +380,7 @@ def test_the_reply_call_posts_to_reply_with_the_text_in_comment_and_explicit_rec
 
     assert captured["url"] == "https://graph.microsoft.com/v1.0/users/it-support@example.org/messages/AAMk%3Did%2F1/reply"
     payload = captured["json"]
-    assert payload["comment"] == "<div>Hello</div>" and "body" not in payload["message"]  # Graph refuses comment together with message.body
+    assert payload["comment"] == "<div>Hello</div><div><br></div>" and "body" not in payload["message"]  # Graph refuses comment together with message.body
     assert "createReply" not in captured["url"]
     message = payload["message"]
     assert message["toRecipients"] == [{"emailAddress": {"address": "walkin@example.com"}}]
@@ -399,6 +399,11 @@ def test_plain_text_becomes_safe_html_for_a_reply_comment():
     assert html_text.count("<a ") == 1 and "javascript:alert(1)" in html_text and "<b>" not in html_text
 
 
+def test_urls_keep_balanced_brackets_and_lose_trailing_punctuation():
+    assert '<a href="https://x.org/Foo_(bar)">https://x.org/Foo_(bar)</a>' in plain_to_html("see https://x.org/Foo_(bar)")
+    assert '<a href="https://x.org/a">https://x.org/a</a>)' in plain_to_html("(see https://x.org/a)")
+
+
 def test_a_fresh_send_stays_plain_text_and_the_outbox_keeps_the_plain_text(monkeypatch):
     monkeypatch.setattr(settings, "graph_shared_mailbox", "it-support@example.org")
     client = GraphClient()
@@ -411,7 +416,14 @@ def test_a_fresh_send_stays_plain_text_and_the_outbox_keeps_the_plain_text(monke
 
     monkeypatch.setattr(httpx, "post", fake_post)
     client.send_mail("a@example.com", "S", "line one\nline two")
-    assert captured["json"]["message"]["body"] == {"contentType": "Text", "content": "line one\nline two"}
+    assert captured["json"]["message"]["body"] == {"contentType": "Text", "content": "line one\nline two\n\n"}
+    client.send_mail("a@example.com", "S", "already\n\n\n")  # not doubled up
+    assert captured["json"]["message"]["body"]["content"] == "already\n\n"
+
+
+def test_urls_keep_balanced_brackets_and_lose_trailing_punctuation():
+    assert '<a href="https://x.org/Foo_(bar)">https://x.org/Foo_(bar)</a>' in plain_to_html("see https://x.org/Foo_(bar)")
+    assert '<a href="https://x.org/a">https://x.org/a</a>)' in plain_to_html("(see https://x.org/a)")
 
 
 def test_the_sent_items_lookup_reads_the_newest_messages(monkeypatch):
