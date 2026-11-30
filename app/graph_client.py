@@ -11,6 +11,8 @@ GRAPH_* values in .env and flesh out the TODOs when that's ready.
 """
 
 import base64
+import html
+import re
 import time
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -36,6 +38,36 @@ def _graph_time(moment: datetime) -> str:
     if moment.tzinfo is not None:
         moment = moment.astimezone(timezone.utc)
     return moment.replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+
+
+URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+URL_TRAILING_PUNCTUATION = ".,;:!?)]}"
+
+
+def _keep_spaces(escaped: str, at_line_start: bool) -> str:
+    """Runs of spaces stay readable in HTML: leading spaces on a line and every space after the first in a run become &nbsp;."""
+    if at_line_start:
+        stripped = escaped.lstrip(" ")
+        escaped = "&nbsp;" * (len(escaped) - len(stripped)) + stripped
+    return re.sub(r" {2,}", lambda run: " " + "&nbsp;" * (len(run.group()) - 1), escaped)
+
+
+def plain_to_html(text: str) -> str:
+    """Our plain-text email as safe HTML for a reply's `comment` (Exchange puts it in an HTML body, where plain line breaks
+    collapse). Everything is escaped, each line break is a <br> (a blank line stays visible), spaces keep their shape, and only
+    http and https URLs become links. Used for replies only; fresh sends stay plain text."""
+    lines = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        parts, position = [], 0
+        for found in URL_IN_TEXT.finditer(line):
+            url = found.group().rstrip(URL_TRAILING_PUNCTUATION)
+            parts.append(_keep_spaces(html.escape(line[position:found.start()]), position == 0))
+            address = html.escape(url)
+            parts.append(f'<a href="{address}">{address}</a>')
+            position = found.start() + len(url)
+        parts.append(_keep_spaces(html.escape(line[position:]), position == 0))
+        lines.append("".join(parts))
+    return "<div>" + "<br>".join(lines) + "</div>"
 
 
 class GraphClient:
@@ -227,14 +259,14 @@ class GraphClient:
         attachments: list[tuple[str, str, bytes]] | None = None,
     ) -> None:
         """Sends an email as a reply in an existing conversation: POST /users/{mailbox}/messages/{id}/reply (Mail.Send, application,
-        limited to that mailbox; never createReply, whose draft needs Mail.ReadWrite). The new text goes in `comment`, so Exchange
+        limited to that mailbox; never createReply, whose draft needs Mail.ReadWrite). The new text goes in `comment` as HTML (plain_to_html; Exchange makes it an HTML body), so Exchange
         quotes the replied-to message and its history below it (Graph rejects `comment` together with `message.body`). The
         recipients are set explicitly in `message`, never Graph's default reply recipients. Graph answers 202, saves the reply to
         Sent Items and returns no id. Raises on any failure; a 404 means the replied-to message is gone."""
         message = self._mail_message(to_address, subject, cc, headers, attachments)
         response = httpx.post(
             f"{GRAPH_BASE_URL}/users/{quote(settings.graph_shared_mailbox, safe='@')}/messages/{quote(message_id, safe='')}/reply",
-            json={"message": message, "comment": comment},
+            json={"message": message, "comment": plain_to_html(comment)},
             headers={"Authorization": f"Bearer {self._get_access_token()}"},
             timeout=30,
         )
