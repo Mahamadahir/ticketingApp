@@ -10,7 +10,7 @@ from sqlmodel import select
 
 from app import email_reactions, mail, mail_threading, outbox
 from app.config import settings
-from app.graph_client import GraphClient
+from app.graph_client import GraphClient, plain_to_html
 from app.messages import record_inbound
 from app.models import InboundMail, MessageVisibility, OutboundEmail, Ticket
 from tests.test_email_preview import follow, ticket_for_email
@@ -380,7 +380,7 @@ def test_the_reply_call_posts_to_reply_with_the_text_in_comment_and_explicit_rec
 
     assert captured["url"] == "https://graph.microsoft.com/v1.0/users/it-support@example.org/messages/AAMk%3Did%2F1/reply"
     payload = captured["json"]
-    assert payload["comment"] == "Hello" and "body" not in payload["message"]  # Graph refuses comment together with message.body
+    assert payload["comment"] == "<div>Hello</div><div><br></div>" and "body" not in payload["message"]  # Graph refuses comment together with message.body
     assert "createReply" not in captured["url"]
     message = payload["message"]
     assert message["toRecipients"] == [{"emailAddress": {"address": "walkin@example.com"}}]
@@ -389,6 +389,41 @@ def test_the_reply_call_posts_to_reply_with_the_text_in_comment_and_explicit_rec
     assert message["internetMessageHeaders"] == [{"name": "X-Ticket-Reference", "value": "INC-5"}]
     assert message["attachments"][0]["name"] == "a.txt"
     assert captured["headers"]["Authorization"] == "Bearer token"
+
+
+def test_plain_text_becomes_safe_html_for_a_reply_comment():
+    html_text = plain_to_html("Hi <b>& co</b>\n\n  indented\nSee https://example.org/a?x=1&y=2. Or javascript:alert(1) and ftp://x.org")
+    assert html_text.startswith("<div>") and html_text.endswith("</div>")
+    assert "Hi &lt;b&gt;&amp; co&lt;/b&gt;<br><br>&nbsp;&nbsp;indented<br>" in html_text
+    assert '<a href="https://example.org/a?x=1&amp;y=2">https://example.org/a?x=1&amp;y=2</a>. Or' in html_text
+    assert html_text.count("<a ") == 1 and "javascript:alert(1)" in html_text and "<b>" not in html_text
+
+
+def test_urls_keep_balanced_brackets_and_lose_trailing_punctuation():
+    assert '<a href="https://x.org/Foo_(bar)">https://x.org/Foo_(bar)</a>' in plain_to_html("see https://x.org/Foo_(bar)")
+    assert '<a href="https://x.org/a">https://x.org/a</a>)' in plain_to_html("(see https://x.org/a)")
+
+
+def test_a_fresh_send_stays_plain_text_and_the_outbox_keeps_the_plain_text(monkeypatch):
+    monkeypatch.setattr(settings, "graph_shared_mailbox", "it-support@example.org")
+    client = GraphClient()
+    monkeypatch.setattr(client, "_get_access_token", lambda: "token")
+    captured = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        captured.update(json=json)
+        return httpx.Response(202, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    client.send_mail("a@example.com", "S", "line one\nline two")
+    assert captured["json"]["message"]["body"] == {"contentType": "Text", "content": "line one\nline two\n\n"}
+    client.send_mail("a@example.com", "S", "already\n\n\n")  # not doubled up
+    assert captured["json"]["message"]["body"]["content"] == "already\n\n"
+
+
+def test_urls_keep_balanced_brackets_and_lose_trailing_punctuation():
+    assert '<a href="https://x.org/Foo_(bar)">https://x.org/Foo_(bar)</a>' in plain_to_html("see https://x.org/Foo_(bar)")
+    assert '<a href="https://x.org/a">https://x.org/a</a>)' in plain_to_html("(see https://x.org/a)")
 
 
 def test_the_sent_items_lookup_reads_the_newest_messages(monkeypatch):

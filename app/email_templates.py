@@ -148,12 +148,12 @@ REGISTRY: dict[str, TemplateDef] = {
             key="acknowledgement",
             label="Acknowledgement",
             description=(
-                "Sent once to the person who emails IT, when their email opens a ticket; the same words are the bot's answer when a "
+                "Sent once to the person who emails IT, when their email opens a ticket, copying the colleagues and forwarder who were on that email; the same words are the bot's answer when a "
                 "message in Teams opens one. It is only a receipt: "
                 "keep it free of ticket content, a queue position or a promised time (an emailed ticket has no "
                 "priority until it is triaged). It goes out under the ticket's own subject."
             ),
-            body_default="Your issue has been logged as {reference} with IT. We'll be in touch.",
+            body_default="This issue has been logged as {reference} with IT. We'll be in touch.",
             body_placeholders={"reference": _COMMON["reference"], "ticket_number": _COMMON["ticket_number"]},
             sample={"reference": "INC-1042", "ticket_number": "1042"},
         ),

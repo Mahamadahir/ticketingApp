@@ -36,7 +36,7 @@ def test_an_emailed_ticket_gets_one_receipt_before_triage(db_session, dev_mail):
     assert mail.deliver_mail(db_session) == (1, 0)  # goes although the ticket is not triaged
     [row] = acks(db_session)
     assert row.sent_at is not None
-    assert row.body.endswith(f"\n\nYour issue has been logged as {ticket.reference} with IT. We'll be in touch.")  # after the header
+    assert row.body.endswith(f"\n\nThis issue has been logged as {ticket.reference} with IT. We'll be in touch.")  # after the header
     assert row.subject == f"[{ticket.reference}] Printer jam"  # the requester's own subject, so a reply finds the ticket
 
 
@@ -132,3 +132,64 @@ def test_a_receipt_that_waited_until_the_ticket_was_resolved_is_not_sent(db_sess
     db_session.commit()
     assert mail.deliver_mail(db_session) == (0, 1)
     assert "resolved or closed" in acks(db_session)[0].last_error
+
+
+# ---- #375: the followers added from the opening email are copied ------------------------------------------------
+
+
+def test_colleagues_on_the_opening_email_are_copied_and_the_row_keeps_them(db_session, dev_mail):
+    ingest_mail(db_session, incoming("m1", to=[MAILBOX, "amy@example.com"], cc=["bob@example.com", MAILBOX]))
+    db_session.commit()
+    [row] = acks(db_session)
+    assert row.to_address == "jo@example.com" and row.cc == "amy@example.com, bob@example.com"  # decided when queued
+    built = []
+    mail.deliver_mail(db_session, send=built.append)
+    [sent] = built
+    assert sent.to == "jo@example.com" and sent.cc == ["amy@example.com", "bob@example.com"] and sent.automatic
+
+
+def test_an_internal_forward_with_nothing_typed_copies_the_forwarder(db_session, dev_mail):
+    from tests.test_forward_mail import OUTLOOK_BLOCK, forward, person
+
+    person(db_session, "owen@corp.example", "Owen Owner")
+    ticket = forward(db_session, OUTLOOK_BLOCK)
+    [row] = acks(db_session)
+    assert row.ticket_id == ticket.id and row.to_address == "sam@outside.example" and row.cc == "owen@corp.example"
+
+
+def test_a_later_follower_and_an_internal_follower_are_not_copied(db_session, dev_mail):
+    from app.followers import add_follower
+    from app.models import User, UserRole
+
+    agent = User(email="agent@corp.example", display_name="Agent", role=UserRole.AGENT)
+    db_session.add(agent)
+    ingest_mail(db_session, incoming("m1", to=[MAILBOX, "amy@example.com"]))
+    db_session.commit()
+    [ticket] = tickets(db_session)
+    add_follower(db_session, ticket, "late@example.com", "x@corp.example")
+    add_follower(db_session, ticket, agent.email, "x@corp.example", internal_user=agent)
+    db_session.commit()
+    built = []
+    mail.deliver_mail(db_session, send=built.append)
+    assert built[0].cc == ["amy@example.com"]
+
+
+def test_a_ticket_with_no_followers_has_no_cc_and_the_requester_is_never_copied(db_session, dev_mail):
+    ingest_mail(db_session, incoming("m1", to=[MAILBOX, "jo@example.com"]))
+    db_session.commit()
+    [row] = acks(db_session)
+    assert row.cc is None
+    [ticket] = tickets(db_session)
+    db_session.delete(row)
+    db_session.commit()
+    assert outbox.queue_acknowledgement(db_session, ticket, cc=["JO@example.com", "amy@example.com", "amy@example.com"]).cc == "amy@example.com"
+
+
+def test_the_default_wording_is_new_and_an_edited_template_is_left_alone(db_session, dev_mail):
+    assert et.definition("acknowledgement").body_default.startswith("This issue has been logged as {reference} with IT")
+    et.save_template(db_session, "acknowledgement", None, "Your issue has been logged as {reference} with IT.", "admin@example.com")
+    ingest_mail(db_session, incoming("m1"))
+    db_session.commit()
+    mail.deliver_mail(db_session)
+    [ticket] = tickets(db_session)
+    assert acks(db_session)[0].body.endswith(f"Your issue has been logged as {ticket.reference} with IT.")

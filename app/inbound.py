@@ -80,7 +80,7 @@ from app.mail import describe_failure
 from app.reply_channel import EMAIL
 from app.intake import (
     IncomingAttachment, clean_body, clean_subject, clean_text, ignored_as_never_follow,
-    record_first_message, record_reply, store_files,
+    record_first_message, record_reply, store_files, ticket_subject,
 )
 from app.never_follow import is_listed
 from app.forwards import EVENT_MAIL_FORWARDED, ForwardDecision, decide as decide_forward
@@ -495,6 +495,11 @@ def _subject_of(mail: IncomingMail) -> str:
     return clean_subject(mail.subject)
 
 
+def _new_ticket_subject(mail: IncomingMail) -> str:
+    """The subject of a ticket this mail opens: without RE:/FW: or an old [INC-8] (intake.ticket_subject)."""
+    return ticket_subject(mail.subject)
+
+
 def opening_text(mail: IncomingMail) -> str:
     """What the email that opens a ticket keeps: the whole message with the earlier chain or the forwarded email under it
     (the thread folds it, app/quoted_text.py), not only the new lines a reply keeps (#347)."""
@@ -704,7 +709,7 @@ def ingest_mail(
 
     if closed is not None:
         new = open_follow_on_ticket(
-            session, closed, subject=_subject_of(mail), sender_email=sender, source=TicketSource.EMAIL,
+            session, closed, subject=_new_ticket_subject(mail), sender_email=sender, source=TicketSource.EMAIL,
             actor_email=None,
         )
         forward = None  # a follow-on ticket's requester is the closed ticket's
@@ -712,18 +717,20 @@ def ingest_mail(
         # `forward` was decided by process_message before the claim (it needs the directory, so Graph): it may name
         # another requester (app/forwards.py).
         new = create_ticket(
-            session, subject=_subject_of(mail), requester_email=forward.requester if forward else sender, source=TicketSource.EMAIL
+            session, subject=_new_ticket_subject(mail), requester_email=forward.requester if forward else sender, source=TicketSource.EMAIL
         )
     if ticket is not None:
         record_event(
             session, new, EVENT_REFERENCE_NOT_USED, None, to_value=ticket.tag,
             detail="The subject or thread names that ticket, but the sender is not its requester or a follower",
         )
+    opening_followers: list[str] = []  # who the acknowledgement copies (#375): only those added from this mail
     if forward is not None:
         detail = forward.detail
         if forward.follower:
             try:
-                add_follower(session, new, forward.follower, sender)
+                if add_follower(session, new, forward.follower, sender) is not None:
+                    opening_followers.append(forward.follower.strip().lower())
             except (InvalidEmail, NeverFollowListed, TooManyFollowers):
                 detail += f" {forward.follower} could not be added as a follower."
         if detail:
@@ -738,7 +745,8 @@ def ingest_mail(
     recipients = [a for a in dict.fromkeys(a.strip().lower() for a in mail.to + mail.cc) if a and a not in skip]
     for address in recipients[: count_setting(session, INBOUND_MAX_CC)]:
         try:
-            add_follower(session, new, address, sender)
+            if add_follower(session, new, address, sender) is not None:
+                opening_followers.append(address)
         except (InvalidEmail, NeverFollowListed):
             continue
         except TooManyFollowers:
@@ -747,7 +755,7 @@ def ingest_mail(
     # A receipt to a real person only: automatic mail, bounces, our own mail, floods and mail from a
     # never-follow address (a list or shared mailbox) were all set aside above.
     if is_on() and (sender == new.requester_email or (forward is not None and forward.applied)):
-        queue_acknowledgement(session, new)
+        queue_acknowledgement(session, new, cc=opening_followers)
     return settle(TICKET_CREATED, new, message)
 
 
