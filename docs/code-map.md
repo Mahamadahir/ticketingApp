@@ -357,6 +357,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 |---|---|---|
 | `APP_ROLE` | `str` | `'all'` |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | `str` | `''` |
+| `APPLICATIONINSIGHTS_SAMPLING_RATIO` | `float` | `1.0` |
 | `ATTACHMENT_INLINE_MIN_BYTES` | `int` | `5 * 1024` |
 | `ATTACHMENT_LINK_SECONDS` | `int` | `90` |
 | `ATTACHMENT_MAX_BYTES` | `int` | `10 * 1024 * 1024` |
@@ -995,7 +996,7 @@ File: `app/main.py`
 - Functions: `build_app`, `handle_http_exception`, `handle_no_ticket_access`, `handle_not_authenticated`, `handle_validation_error`, `lifespan`, `root`
 - Imports: `app.activity`, `app.auth`, `app.config`, `app.log_redaction`, `app.models`, `app.routers.action_links`, `app.routers.admin`, `app.routers.approvals`, `app.routers.attachments`, `app.routers.auth`, `app.routers.bulk_resolve`, `app.routers.data_protection`, `app.routers.dev_tools`, `app.routers.feedback`, `app.routers.health`, `app.routers.legal`, `app.routers.link_account`, `app.routers.msp_mail`, `app.routers.my_settings`, `app.routers.notifications`, `app.routers.portal`, `app.routers.reports`, `app.routers.teams_bot`, `app.routers.tickets`, `app.routers.webhooks`, `app.sessions`, `app.static_url`, `app.telemetry`, `app.templating`, `app.visibility`
 - Imported by: none
-- Tests: `conftest.py`, `test_action_links.py`, `test_anonymisation.py`, `test_attachments.py`, `test_break_glass.py`, `test_card_refusals.py`, `test_entra_check.py`, `test_health.py`, `test_htmx_errors.py`, `test_outage_mode.py`, `test_portal_new.py`, `test_portal_request.py`, `test_public_surface.py`, `test_reply_files.py`, `test_sessions.py`, `test_subject_access.py`, `test_teams_bot.py`, `test_teams_hold.py`, `test_ticket_emails.py`, `test_ticket_page_queries.py`, `test_ticket_presence.py`, `test_ticket_redesign.py`, `test_ticket_thread.py`, `test_triage.py`
+- Tests: `conftest.py`, `test_action_links.py`, `test_anonymisation.py`, `test_attachments.py`, `test_break_glass.py`, `test_card_refusals.py`, `test_entra_check.py`, `test_health.py`, `test_htmx_errors.py`, `test_outage_mode.py`, `test_portal_new.py`, `test_portal_request.py`, `test_public_surface.py`, `test_reply_files.py`, `test_sessions.py`, `test_subject_access.py`, `test_teams_bot.py`, `test_teams_hold.py`, `test_ticket_emails.py`, `test_ticket_page_queries.py`, `test_ticket_presence.py`, `test_ticket_redesign.py`, `test_ticket_thread.py`, `test_triage.py`, `test_wiring_3f.py`
 
 ### `app.messages`
 
@@ -1784,7 +1785,7 @@ File: `app/teams_reactions.py`
 
 Application Insights, switched on by APPLICATIONINSIGHTS_CONNECTION_STRING (the Bicep sets it).  
 File: `app/telemetry.py`
-- Functions: `start_telemetry`
+- Functions: `quiet_http_client_logging`, `start_telemetry`
 - Imports: `app.config`
 - Imported by: `app.main`, `app.worker`
 - Tests: `test_action_links.py`, `test_wiring_3f.py`
@@ -1943,4 +1944,4 @@ File: `app/worker.py`
 - Functions: `acquire_single_instance_lock`, `build_scheduler`, `install_signal_handlers`, `job_errors`, `lock_is_held`, `main`, `make_lock_watchdog`, `release_lock`, `run_job`
 - Imports: `app.config`, `app.database`, `app.jobs`, `app.scheduled_jobs`, `app.telemetry`
 - Imported by: none
-- Tests: `test_worker.py`
+- Tests: `test_wiring_3f.py`, `test_worker.py`
