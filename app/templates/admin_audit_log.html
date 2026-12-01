@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Admin: Audit log{% endblock %}
 {% block content %}
-{# 9L: the filter bar in the 9G layout, then the table with paging. Filters and their names are unchanged. #}
+{% from "_list_macros.html" import filter_bar, results %}
+{# 9L: the filter bar in the 9G layout, then the table with paging. Filters and their names are unchanged. From the list macros the filters
+   apply as they change and the table (_audit_log_results.html) is swapped alone; the Time header sorts. #}
 <header class="admin-head">
   <h1>Audit log</h1>
   <p>The named actions on tickets, users, teams and settings: who did what, and to what.</p>
 </header>
 
-<form class="filter-bar" method="get" action="/admin/audit-log" role="search" aria-label="Filter the audit log">
+{% call filter_bar("/admin/audit-log", results_id, "Filter the audit log") %}
+  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}" /><input type="hidden" name="dir" value="{{ direction }}" />{% endif %}
   <label class="field">Type
     <select name="entity_type">
       <option value="">All</option>
@@ -32,32 +35,8 @@
       {% endfor %}
     </select>
   </label>
-  <button type="submit" class="btn btn-primary">Filter</button>
   <a class="btn" href="/admin/audit-log">Clear</a>
-</form>
+{% endcall %}
 
-{% if page.items %}
-<div class="table-box">
-  <table class="table log-table">
-    <thead>
-      <tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th></tr>
-    </thead>
-    <tbody>
-      {% for entry in page.items %}
-      <tr>
-        <td>{{ entry.created_at|local_time(seconds=True) }}</td>
-        <td>{{ entry.actor_email }}</td>
-        <td><span class="chip t-gray">{{ entry.action }}</span></td>
-        <td>{{ entry.entity_type }} #{{ entry.entity_id }}</td>
-        <td>{{ entry.detail or "" }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% else %}
-<div class="empty-state"><strong>No audit entries yet.</strong><span>Named actions on tickets, users and teams are recorded here.</span></div>
-{% endif %}
-
-{% include "_pagination.html" %}
+{% call results(results_id) %}{% include "_audit_log_results.html" %}{% endcall %}
 {% endblock %}

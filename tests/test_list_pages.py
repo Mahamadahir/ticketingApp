@@ -1,0 +1,181 @@
+"""The shared list macros (app/templates/_list_macros.html), the route helpers (app/list_views.py) and the pages moved onto
+them (#390): live filters that swap only the results, header sort where a page has one, and the same rows in the full page
+and the partial. The queue's own behaviour is in test_queue_live_filters.py."""
+
+import re
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi import HTTPException
+from starlette.requests import Request
+
+from app import list_views
+from app.audit import log_action
+from app.models import UserRole
+from app.templating import templates
+from tests.conftest import login_as, set_role
+
+NOW = datetime.now(timezone.utc)
+
+
+def render(source: str, **context) -> str:
+    return templates.env.from_string('{% from "_list_macros.html" import filter_bar, sort_header, status_chip, priority_chip, results %}' + source).render(**context)
+
+
+def link(key, direction):
+    return f"/x?status=open&sort={key}&dir={direction}"
+
+
+# ---- The macros ---------------------------------------------------------------------------------------------------
+
+
+def test_sort_header_marks_only_the_current_column_and_flips_it():
+    current = render('{{ sort_header("Time", "time", "time", "asc", link, "res", "desc") }}', link=link)
+    assert 'aria-sort="ascending"' in current and "&uarr;" in current
+    assert 'href="/x?status=open&amp;sort=time&amp;dir=desc"' in current  # one click on the current column flips it
+    assert 'hx-target="#res"' in current and 'hx-push-url="true"' in current and 'hx-get="/x?status=open&amp;sort=time&amp;dir=desc"' in current
+    other = render('{{ sort_header("Rating", "rating", "time", "asc", link, "res", "desc") }}', link=link)
+    assert "aria-sort" not in other and "&uarr;" not in other and "&darr;" not in other
+    assert "sort=rating&amp;dir=desc" in other and "status=open" in other  # another column starts at its default, filters kept
+    assert 'aria-sort="descending"' in render('{{ sort_header("Time", "time", "time", "desc", link, "res") }}', link=link)
+
+
+def test_filter_bar_is_a_live_get_form_with_the_pages_fields_inside():
+    html = render('{% call filter_bar("/admin/feedback", "feedback-results", "Filter feedback") %}<input name="q" />{% endcall %}')
+    assert 'class="filter-bar" method="get" action="/admin/feedback"' in html and 'role="search"' in html and 'aria-label="Filter feedback"' in html
+    assert 'hx-get="/admin/feedback"' in html and 'hx-trigger="change"' in html and 'hx-target="#feedback-results"' in html and 'hx-push-url="true"' in html
+    assert '<input name="q" />' in html and "<noscript>" in html
+    custom = render('{% call filter_bar("/a", "r", "L", cls="queue-filters", id="f") %}{% endcall %}')
+    assert 'class="queue-filters"' in custom and 'id="f"' in custom
+
+
+def test_chips_use_the_one_status_and_priority_markup():
+    class T:
+        status, priority, triaged_at, merged_into_id = "awaiting_user", "p1", NOW, None
+
+    assert 'class="chip t-amber">Awaiting user</span>' in render("{{ status_chip(t) }}", t=T)
+    assert 'class="chip t-red">P1</span>' in render("{{ priority_chip(t) }}", t=T)
+    T.priority = "p2"
+    assert "t-amber" in render("{{ priority_chip(t) }}", t=T)
+    T.priority, T.triaged_at = None, None
+    assert ">Untriaged</span>" in render("{{ priority_chip(t) }}", t=T)
+    T.triaged_at = NOW
+    assert ">None</span>" in render("{{ priority_chip(t) }}", t=T)
+    T.merged_into_id = 7
+    assert "Merged into INC-7" in render("{{ status_chip(t, refs) }}", t=T, refs={7: "INC-7"})
+    assert "Awaiting user" in render("{{ status_chip(t) }}", t=T)  # a page without the references shows the status
+
+
+def test_results_wraps_its_body_in_the_swapped_element():
+    assert render('{% call results("r") %}body{% endcall %}') == '<div id="r">body</div>'
+
+
+# ---- The route helpers --------------------------------------------------------------------------------------------
+
+
+def fake_request(headers: dict) -> Request:
+    return Request({"type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()], "query_string": b"", "method": "GET", "path": "/"})
+
+
+def test_wants_results_only_needs_htmx_aimed_at_the_wrapper_and_not_boosted_or_restored():
+    ok = {"HX-Request": "true", "HX-Target": "res"}
+    assert list_views.wants_results_only(fake_request(ok), "res")
+    assert not list_views.wants_results_only(fake_request({"HX-Request": "true", "HX-Target": "other"}), "res")
+    assert not list_views.wants_results_only(fake_request({"HX-Target": "res"}), "res")
+    assert not list_views.wants_results_only(fake_request({**ok, "HX-Boosted": "true"}), "res")
+    assert not list_views.wants_results_only(fake_request({**ok, "HX-History-Restore-Request": "true"}), "res")
+
+
+def test_checked_sort_fills_the_default_direction_and_refuses_unknown_values():
+    sorts = {"time": ("Time", "desc"), "rating": ("Rating", "asc")}
+    assert list_views.checked_sort("", "", sorts) == ("", "")
+    assert list_views.checked_sort(None, None, sorts) == ("", "")
+    assert list_views.checked_sort("time", "", sorts) == ("time", "desc")
+    assert list_views.checked_sort("rating", "desc", sorts) == ("rating", "desc")
+    for bad in (("nope", ""), ("time", "sideways")):
+        with pytest.raises(HTTPException) as refused:
+            list_views.checked_sort(*bad, sorts)
+        assert refused.value.status_code == 422
+
+
+def test_sort_link_keeps_the_filters_and_drops_the_page():
+    build = list_views.sort_link("/p", {"status": "open", "empty": "", "page": "3", "sort": "a", "dir": "asc", "sorted_by": "a"})
+    assert build("b", "desc") == "/p?status=open&sort=b&dir=desc"
+
+
+# ---- Helpers shared by the page tests -----------------------------------------------------------------------------
+
+
+def admin(client, db_session, email="boss@example.com"):
+    set_role(db_session, login_as(client, email), UserRole.SUPER_ADMIN)
+
+
+def order(html: str, markers: list[str]) -> list[str]:
+    """The markers that appear in the page, in the order they appear."""
+    return sorted((m for m in markers if m in html), key=html.index)
+
+
+def hx(target: str, **extra) -> dict:
+    return {"HX-Request": "true", "HX-Target": target, **extra}
+
+
+def assert_a_partial(partial: str):
+    assert "<html" not in partial.lower() and "<h1>" not in partial and "<nav class=\"tabs\"" not in partial
+
+
+# ---- Audit log ----------------------------------------------------------------------------------------------------
+
+
+def seed_audit(db_session):
+    for n, (entity, actor) in enumerate((("ticket", "a@example.com"), ("team", "b@example.com"), ("ticket", "b@example.com"))):
+        log_action(db_session, actor, entity, n + 1, "created", f"detail-{n}")
+    db_session.commit()
+    from app.models import AuditLog
+    from sqlmodel import select
+
+    for n, row in enumerate(db_session.exec(select(AuditLog).where(AuditLog.detail.like("detail-%")).order_by(AuditLog.id)).all()):
+        row.created_at = NOW - timedelta(days=3 - n)  # detail-0 is the oldest
+        db_session.add(row)
+    db_session.commit()
+
+
+DETAILS = ["detail-0", "detail-1", "detail-2"]
+
+
+def test_audit_log_partial_has_the_same_rows_as_the_full_page(client, db_session):
+    admin(client, db_session)
+    seed_audit(db_session)
+    for params in ({}, {"entity_type": "ticket"}, {"actor": "b@example.com"}, {"sort": "time", "dir": "asc", "entity_type": "ticket"}):
+        full = client.get("/admin/audit-log", params=params).text
+        partial = client.get("/admin/audit-log", params=params, headers=hx("audit-results")).text
+        assert_a_partial(partial)
+        assert order(full, DETAILS) == order(partial, DETAILS) and order(full, DETAILS), params
+        assert 'id="audit-results"' in full and 'hx-target="#audit-results"' in full
+
+
+def test_audit_log_time_header_sorts_both_ways_and_keeps_the_filters(client, db_session):
+    admin(client, db_session)
+    seed_audit(db_session)
+    assert order(client.get("/admin/audit-log").text, DETAILS) == ["detail-2", "detail-1", "detail-0"]  # newest first, as before
+    asc = client.get("/admin/audit-log", params={"sort": "time", "dir": "asc", "entity_type": "ticket"}).text
+    assert order(asc, DETAILS) == ["detail-0", "detail-2"] and asc.count("aria-sort=") == 1
+    assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*entity_type=ticket[^"]*dir=desc', asc)
+    desc = client.get("/admin/audit-log", params={"sort": "time", "dir": "desc"}).text
+    assert order(desc, DETAILS) == ["detail-2", "detail-1", "detail-0"] and 'aria-sort="descending"' in desc
+    assert "aria-sort" not in client.get("/admin/audit-log").text
+    assert 'name="sort" value="time"' in asc and 'name="dir" value="asc"' in asc  # a filter change keeps the sort
+
+
+def test_audit_log_unknown_sort_is_422_and_a_boosted_request_gets_the_full_frame(client, db_session):
+    admin(client, db_session)
+    assert client.get("/admin/audit-log", params={"sort": "actor"}).status_code == 422
+    assert client.get("/admin/audit-log", params={"sort": "time", "dir": "up"}, headers=hx("audit-results")).status_code == 422
+    assert "<h1>Audit log</h1>" in client.get("/admin/audit-log", headers=hx("audit-results", **{"HX-Boosted": "true"})).text
+    assert "<h1>Audit log</h1>" in client.get("/admin/audit-log", headers=hx("audit-results", **{"HX-History-Restore-Request": "true"})).text
+
+
+def test_audit_log_partial_is_refused_to_someone_who_cannot_open_the_page(client, db_session):
+    set_role(db_session, login_as(client, "agent@example.com"), UserRole.AGENT)
+    assert client.get("/admin/audit-log", headers=hx("audit-results")).status_code == 403
+    client.post("/auth/logout")
+    assert client.get("/admin/audit-log", headers=hx("audit-results"), follow_redirects=False).status_code in (303, 307, 401, 403)

@@ -37,3 +37,16 @@ def sort_link(path: str, params: Mapping[str, str]) -> Callable[[str, str], str]
     (blank ones dropped), sort and dir replaced and the page number dropped."""
     kept = {k: v for k, v in params.items() if k not in ("sort", "dir", "sorted_by", "page") and v}
     return lambda key, direction: path + "?" + urlencode({**kept, "sort": key, "dir": direction})
+
+
+def list_context(request: Request, path: str, results_id: str, sorts: Mapping[str, tuple], sort: str, direction: str) -> dict:
+    """What every list template needs for the macros: the results wrapper id, the page's address (for paging links), the
+    sort in force and the header link builder. The page adds its own rows and filters."""
+    return {
+        "results_id": results_id,
+        "list_path": path,
+        "sorts": sorts,
+        "sort": sort,
+        "direction": direction,
+        "header_link": sort_link(path, request.query_params),
+    }

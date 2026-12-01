@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from app.list_views import checked_sort, list_context, wants_results_only
 from app.templating import templates
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -803,6 +804,8 @@ def view_feedback(
     )
 
 
+AUDIT_RESULTS = "audit-results"  # the id of the wrapper the live filters swap
+AUDIT_SORTS = {"time": ("Time", "desc")}  # the sortable columns: key -> (label, the direction a first click gives)
 AUDIT_ENTITY_TYPES = ["ticket", "user", "team", "category", "setting", "email_template", "report", "subject_access"]
 
 
@@ -812,13 +815,17 @@ def view_audit_log(
     entity_type: Optional[str] = None,
     actor: Optional[str] = None,
     subject_user_id: Optional[str] = None,
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
     parsed_subject_user_id = optional_int(subject_user_id)
+    sort, direction = checked_sort(sort, dir, AUDIT_SORTS)
 
-    query = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    newest_first = direction != "asc"  # the default, and what a blank sort means
+    query = select(AuditLog).order_by(*((AuditLog.created_at.desc(), AuditLog.id.desc()) if newest_first else (AuditLog.created_at.asc(), AuditLog.id.asc())))
     if entity_type:
         query = query.where(AuditLog.entity_type == entity_type)
     if actor:
@@ -830,10 +837,12 @@ def view_audit_log(
     actors = session.exec(select(AuditLog.actor_email).distinct().order_by(AuditLog.actor_email)).all()
     users = session.exec(select(User).order_by(User.email)).all()
 
+    results_only = wants_results_only(request, AUDIT_RESULTS)
     return templates.TemplateResponse(
         request,
-        "admin_audit_log.html",
+        "_audit_log_results.html" if results_only else "admin_audit_log.html",
         {
+            **list_context(request, "/admin/audit-log", AUDIT_RESULTS, AUDIT_SORTS, sort, direction),
             "page": entries_page,
             "entity_types": AUDIT_ENTITY_TYPES,
             "actors": actors,
