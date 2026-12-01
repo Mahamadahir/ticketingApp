@@ -439,3 +439,11 @@ def test_a_text_a_rule_already_covers_is_not_queued(client, db_session):
     db_session.commit()
     ticket = reopened_by_reply_and_reclosed_with_attachment(client, db_session)
     assert candidates(db_session) == []
+
+
+def test_a_thank_you_with_a_linked_mobile_signature_is_still_a_thank_you(db_session):
+    # Graph writes a link as text<url> and Safe Links make the target very long (#387): it is not text, and not part of the length.
+    add_rule(db_session, "starts_with", "thanks", 60, "admin@example.com")
+    safelink = "https://gbr01.safelinks.protection.outlook.com/?url=https%3A%2F%2Faka.ms%2Fo0ukef&data=05%7C02%7C" + "a" * 400 + "&reserved=0"
+    assert is_thanks_reply(db_session, f"Thanks\n\nGet Outlook for iOS<{safelink}>")
+    assert not is_thanks_reply(db_session, f"Thanks, can you also look at the scanner? <{safelink}> " + "x" * 80)

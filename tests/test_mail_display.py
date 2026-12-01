@@ -123,3 +123,12 @@ def test_punctuation_around_a_label_is_not_a_mismatch_and_a_spaced_tel_is_droppe
 
 def test_a_message_of_only_a_bracketed_name_is_not_emptied():
     assert str(mail_html("[Vardags]")) == "[Vardags]"
+
+
+def test_strip_link_targets():
+    from app.mail_display import strip_link_targets
+
+    assert strip_link_targets("Sent from Outlook for iOS<https://x.example/a?b=1>") == "Sent from Outlook for iOS"
+    assert strip_link_targets("Call 0123 <tel:0123> or a@b.example<mailto:a@b.example>") == "Call 0123 or a@b.example"
+    assert strip_link_targets("keep <ftp://x> and <a@b.c>") == "keep <ftp://x> and <a@b.c>"
+    assert strip_link_targets("no links here") == "no links here"

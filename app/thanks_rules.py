@@ -28,6 +28,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.mail_display import strip_link_targets
 from app.models import Message, MessageDirection, MessageVisibility, ThanksCandidate, ThanksRule, Ticket, TicketEvent
 
 MATCH_TYPES: dict[str, str] = {
@@ -144,7 +145,10 @@ def enabled_rules(session: Session) -> list[ThanksRule]:
 def is_thanks_reply(session: Session, text: Optional[str], has_attachment: bool = False) -> bool:
     """Whether a reply is a thank-you that should be recorded without reopening: its new text matches an
     enabled rule and it has no attachment. `text` must be the new text only (never the quoted thread)."""
-    if has_attachment or not text or len(text) > MAX_TEXT_SCAN:
+    if has_attachment or not text:
+        return False
+    text = strip_link_targets(text)  # a linked mobile signature (Safe Links) is not text, and its target is very long
+    if len(text) > MAX_TEXT_SCAN:
         return False
     normalised = normalise_text(text)
     if not normalised:

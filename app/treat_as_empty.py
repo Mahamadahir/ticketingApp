@@ -12,6 +12,8 @@ Two kinds of line are dropped, after blank lines:
   bracketed picture name (the `[Vardags]` rule of app/mail_display.py), or that starts with a contact label (`Tel:`, `Web:`...).
   The labels are a constant here, not settings.
 
+Link targets (`text<url>`, as Graph writes a link) are dropped from a line before any of these checks (`strip_link_targets`).
+
 This is only for the forward decision. The stored message text is never changed, and the Thanks rules are not affected.
 Nothing here commits.
 """
@@ -22,7 +24,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.mail_display import is_picture_line
+from app.mail_display import is_picture_line, strip_link_targets
 from app.models import TreatAsEmptyRule
 from app.thanks_rules import MATCH_TYPES, clean_pattern, normalise_text, rule_matches
 
@@ -47,7 +49,7 @@ def enabled_rules(session: Session) -> list[TreatAsEmptyRule]:
 
 
 def matches_any(rules: list[TreatAsEmptyRule], line: str) -> bool:
-    normalised = normalise_text(line)
+    normalised = normalise_text(strip_link_targets(line))
     if not normalised or len(normalised) > MAX_LINE_SCAN:
         return False
     return any(rule_matches(r.match_type, r.pattern, MAX_LINE_SCAN, normalised) for r in rules)
@@ -63,12 +65,8 @@ def judge_above(session: Session, above: str, own_lines: tuple[str, ...] = ()) -
     for line in above.splitlines():
         if not line.strip():
             continue
-        if (
-            matches_any(rules, line)
-            or normalise_text(line) in own
-            or is_picture_line(line)
-            or _CONTACT_LINE.match(line)
-        ):
+        bare = strip_link_targets(line)  # link targets (Safe Links make them very long) are not text; the stored line is unchanged
+        if matches_any(rules, bare) or normalise_text(bare) in own or is_picture_line(bare) or _CONTACT_LINE.match(bare):
             ignored += 1
             continue
         kept.append(line.strip())
