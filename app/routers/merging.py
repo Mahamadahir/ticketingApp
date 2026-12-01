@@ -15,7 +15,7 @@ from sqlmodel import Session
 from app.auth import require_roles
 from app.database import get_session
 from app.merging import (
-    MAX_TICKETS, MIN_TICKETS, MergeError, Plan, build_plan, into_itself, merge_tickets, not_found, refusal, sane_numbers,
+    MAX_TICKETS, MIN_TICKETS, MergeError, Plan, build_plan, into_itself, merge_tickets, not_found, refusal, sane_numbers, typed_target,
 )
 from app.models import User
 from app.notifications import AGENT_ROLES
@@ -70,7 +70,11 @@ def check(
                 into_problem.reason = f'"{into.strip()}" is not a ticket number. Enter the number of the ticket you want to keep.'
         else:
             survivor = target.number
-            if target.number in numbers:
+            hidden = typed_target(session, user, access_context(session, user), target)
+            if hidden is not None:
+                into_problem = hidden
+                survivor = None
+            elif target.number in numbers:
                 into_problem = into_itself(target)
             else:
                 numbers.append(target.number)
@@ -131,6 +135,8 @@ def lookup(
     if target is None:
         problem = not_found(0)
         problem.reason = f'There is no ticket "{into.strip()}" that you can open. Check the number.'
+    elif typed_target(session, user, levels, target) is not None:
+        problem = typed_target(session, user, levels, target)
     elif target.id == ticket.id:
         problem = into_itself(target)
     else:

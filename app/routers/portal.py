@@ -685,7 +685,7 @@ def add_comment(
             try:
                 add_follower(session, ticket, user.email, user.email)
             except (InvalidEmail, NeverFollowListed, TooManyFollowers):
-                raise HTTPException(status_code=404, detail="Ticket not found")
+                pass  # the reply is still recorded on the survivor: the person just cannot read it there
 
     if ticket.status == TicketStatus.CLOSED:
         # Serialise two replies on the same closed ticket (a double click); if an earlier reply already

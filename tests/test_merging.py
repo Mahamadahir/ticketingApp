@@ -531,6 +531,57 @@ def test_the_merge_into_card_works_into_a_part_and_is_refused_from_a_part(client
     assert "cannot be merged away" in card and 'name="into"' not in card
 
 
+def test_typing_a_ticket_number_the_agent_cannot_open_never_confirms_it_exists(client, db_session):
+    (keep, other, _), team, user = world(client, db_session)
+    network = create_team(db_session, "Network")
+    hidden = fresh(db_session, other)
+    hidden.team_id = network.id
+    db_session.add(hidden)
+    db_session.commit()
+
+    same = client.get("/merge", params={"number": [other.number], "into": str(other.number)}).text
+    gone = client.get("/merge", params={"number": [keep.number], "into": "99999"}).text
+    card = client.get(f"/tickets/{keep.number}/merge-into", params={"into": str(other.number)}).text
+
+    assert "cannot be merged into itself" not in same and f"There is no ticket {other.number} that you can open" in same
+    assert f"There is no ticket {other.number} that you can open" in card and "Found" not in card
+    assert "There is no ticket" in gone
+
+
+def test_a_reply_in_the_portal_to_a_merged_ticket_is_kept_even_when_the_person_cannot_be_made_a_follower(client, db_session):
+    (keep, other, _), _, user = world(client, db_session)
+    from app.followers import MAX_EXTERNAL_FOLLOWERS
+
+    for n in range(MAX_EXTERNAL_FOLLOWERS):
+        db_session.add(TicketFollower(ticket_id=keep.id, email=f"keep{n}@example.com", added_by_email="x@example.com"))
+    db_session.commit()
+    do_merge(db_session, user, keep, other, add_requesters=False)
+    login_as(client, "tom@example.com", "Tom Brennan")
+
+    response = client.post(f"/portal/{other.number}/comment", data={"body": "any news?"})
+
+    assert response.status_code == 200
+    db_session.expire_all()
+    reply = db_session.exec(select(Message).where(Message.body == "any news?")).one()
+    assert (reply.ticket_id, reply.merged_from_ticket_id) == (keep.id, other.id)
+
+
+def test_anonymising_a_requester_also_deletes_the_files_a_merge_moved_off_their_ticket(client, db_session, tmp_path):
+    (keep, other, _), _, user = world(client, db_session)
+    sent = add_note(db_session, other, db_session.get(User, user.id), "attached the config")
+    stored = store_attachment(db_session, LocalStorage(str(tmp_path)), ticket=other, filename="vpn-config.pdf", data=PDF, message=sent)
+    db_session.commit()
+    do_merge(db_session, user, keep, other)
+    from app import anonymisation
+    from app.person_data import find_person
+
+    anonymisation.anonymise(db_session, find_person(db_session, "tom@example.com"), db_session.get(User, user.id), n=1, close_open=True)
+    db_session.commit()
+
+    db_session.expire_all()
+    assert db_session.get(Attachment, stored.id) is None
+
+
 # ---- What is refused ----------------------------------------------------------------------------------------
 
 

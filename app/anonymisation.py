@@ -265,12 +265,15 @@ def step_attachments(ctx: Context) -> None:
     file is queued for deletion when no remaining row uses it (identical files share one blob)."""
     session = ctx.session
     own_messages = [m.id for m in _their_messages(ctx)]
+    # A merge (#381) moved the files of their tickets' messages to the ticket kept: they are found by where the message came from.
+    moved_away = select(Message.id).where(_in(Message.merged_from_ticket_id, ctx.ticket_ids))
     rows = session.exec(
         select(Attachment).where(
             or_(
                 _in(Attachment.ticket_id, ctx.ticket_ids),
                 _in(Attachment.uploaded_by_id, ctx.person.user_ids),
                 _in(Attachment.message_id, own_messages),
+                Attachment.message_id.in_(moved_away),
             )
         )
     ).all()

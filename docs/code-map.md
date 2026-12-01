@@ -31,6 +31,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 - `access-in-visibility` app/routers/tickets.py in `_queue_figures`: select(Ticket) in a route
 - `messages-via-messages-module` app/anonymisation.py in `_agent_emails_to_them`: select() on Message
 - `messages-via-messages-module` app/anonymisation.py in `_their_messages`: select() on Message
+- `messages-via-messages-module` app/anonymisation.py in `step_attachments`: select() on Message
 - `messages-via-messages-module` app/anonymisation.py in `step_message_body`: select() on Message
 - `messages-via-messages-module` app/attachments.py in `ticket_files`: select() on Message
 - `messages-via-messages-module` app/forwards.py in `is_forward_message`: select() on Message
@@ -1024,7 +1025,7 @@ Merging duplicate tickets (#381). Nothing here commits: the route does, so the m
 File: `app/merging.py`
 
 - Classes: `MergeError`, `Plan`, `Refusal`, `Result`, `SourceView`
-- Functions: `build_plan`, `display_name`, `follow`, `into_itself`, `linked_count`, `merge_context`, `merge_tickets`, `not_found`, `refusal`, `same_person`, `sane_numbers`, `suggested_survivor`
+- Functions: `build_plan`, `display_name`, `follow`, `into_itself`, `linked_count`, `merge_context`, `merge_tickets`, `not_found`, `refusal`, `same_person`, `sane_numbers`, `suggested_survivor`, `typed_target`
 - Imports: `app.audit`, `app.followers`, `app.identity`, `app.messages`, `app.models`, `app.notifications`, `app.settings_store`, `app.splitting`, `app.status_display`, `app.ticket_service`, `app.visibility`
 - Imported by: `app.inbound`, `app.routers.merging`, `app.routers.portal`, `app.routers.tickets`
 - Tests: `test_merging.py`

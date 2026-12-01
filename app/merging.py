@@ -150,6 +150,12 @@ def not_found(number: int) -> Refusal:
     return Refusal(number, None, None, f"There is no ticket {number} that you can open. Check the number.")
 
 
+def typed_target(session: Session, user: User, levels: AccessContext, target: Ticket) -> Optional[Refusal]:
+    """For a ticket number typed into the Merge into... card: "no such ticket" when the agent cannot open it, so no answer (not even
+    "into itself") confirms that a ticket they cannot see exists."""
+    return None if ticket_access(user, target, levels) >= Access.READ else not_found(target.number)
+
+
 def into_itself(ticket: Ticket) -> Refusal:
     return Refusal(
         ticket.number, ticket.reference, ticket.subject,

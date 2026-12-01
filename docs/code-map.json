@@ -2676,7 +2676,8 @@
         "refusal",
         "same_person",
         "sane_numbers",
-        "suggested_survivor"
+        "suggested_survivor",
+        "typed_target"
       ],
       "imported_by": [
         "app.inbound",
@@ -8809,6 +8810,12 @@
         "detail": "select() on Message",
         "file": "app/anonymisation.py",
         "in": "_their_messages",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/anonymisation.py",
+        "in": "step_attachments",
         "rule": "messages-via-messages-module"
       },
       {
