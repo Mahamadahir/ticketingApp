@@ -150,5 +150,6 @@ def test_a_link_with_spaces_before_the_angle_bracket_is_one_link():
     assert html.count("<a ") == 1 and "safelinks.protection.outlook.com" in html and ">rushtonfamilylaw.com</a>" in html
     assert mail_text("Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>") == mail_text("Web: rushtonfamilylaw.com<https://rushtonfamilylaw.com>")
     assert mail_text("Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>") == "Web: rushtonfamilylaw.com (https://rushtonfamilylaw.com)"
-    assert mail_text("see the guide <https://example.com/guide> now") == "see the guide (https://example.com/guide) now"
+    assert mail_text("see the guide <https://example.com/guide> now") == "see the guide https://example.com/guide now"  # a spaced word that does not name the link: a bare link, as before
+    assert mail_text("see the guide<https://example.com/guide> now") == "see the guide (https://example.com/guide) now"
     assert str(mail_html("a <ftp://x.example> b")) == "a &lt;ftp://x.example&gt; b"
