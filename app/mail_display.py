@@ -24,7 +24,9 @@ from markupsafe import Markup, escape
 
 # `<scheme:rest>` with no spaces inside. Plain `<a@b.c>` has no scheme and is left alone.
 _ANGLE = re.compile(r"<(tel:[^<>]*|[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>", re.IGNORECASE)
-_PICTURE_LINE = re.compile(r"^\s*\[[^\[\]]*[A-Za-z][^\[\]]*\]\s*$")
+# A bracketed name, optionally followed by one angle-bracket link (a linked logo: `[Rushton Family Law]<https://...>`).
+_PICTURE_LINE = re.compile(r"^\s*\[[^\[\]]*[A-Za-z][^\[\]]*\]\s*(?:<[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>)?\s*$")
+_LABEL_BEFORE = re.compile(r"(\S+)\s*$")  # the label of a link: the last token, spaces before `<` allowed
 _DOMAIN_LABEL = re.compile(r"^(?:https?://)?((?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,})(?::\d+)?(?:[/?#]\S*)?$", re.IGNORECASE)
 _LINK_SCHEMES = ("http", "https", "mailto")
 
@@ -90,9 +92,9 @@ def _tidy_line(line: str) -> Markup:
         if scheme not in _LINK_SCHEMES or scheme != "mailto" and not _host(target):
             continue  # stays as plain text: left in `line[pos:]` for the next piece
         before = line[pos : m.start()]
-        token = re.search(r"\S+$", before)
-        label = token.group(0) if token else ""
-        out += escape(before[: len(before) - len(label)]) + _link(target, label)
+        token = _LABEL_BEFORE.search(before)
+        label = token.group(1) if token else ""
+        out += escape(before[: token.start()] if token else before) + _link(target, label)
         pos = m.end()
     return out + escape(line[pos:])
 
@@ -148,8 +150,10 @@ def _plain_line(line: str) -> str:
         if scheme not in _LINK_SCHEMES or scheme != "mailto" and not _host(target):
             continue
         before = line[pos : m.start()]
-        token = re.search(r"\S+$", before)
-        label = token.group(0) if token else ""
+        token = _LABEL_BEFORE.search(before)
+        label = token.group(1) if token else ""
+        if token:
+            before = before[: token.end(1)]  # the spaces before `<` go
         shown = target[7:].split("?", 1)[0] if scheme == "mailto" else target
         if not label:
             out += before + shown

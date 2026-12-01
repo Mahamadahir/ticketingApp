@@ -186,3 +186,34 @@ def test_bad_input_and_missing_rules_are_refused(client, db_session):
 def test_the_page_is_in_the_mail_and_teams_menu(client, db_session):
     login_as(client, "admin@example.com")
     assert 'href="/admin/treat-as-empty"' in client.get("/admin/thanks-rules").text
+
+
+def test_a_linked_logo_signature_is_ignored(db_session):
+    from app.treat_as_empty import judge_above
+
+    sig = (
+        "Sam Rushton\nSenior Associate\nTel: 020 7946 0000 <tel:02079460000>\n"
+        "Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>\n[Rushton Family Law]<https://rushtonfamilylaw.com>\n"
+    )
+    assert judge_above(db_session, sig, ("Sam Rushton", "Senior Associate")).text == ""
+    assert judge_above(db_session, sig + "[Logo] <https://x.example> call me", ("Sam Rushton",)).text != ""
+
+
+def test_an_empty_forward_with_the_rushton_signature_is_empty(db_session, monkeypatch):
+    import app.graph_client as graph_module
+
+    class Directory:
+        def search_users(self, text, limit=25):
+            return [{
+                "id": "1", "displayName": "Owen Owner", "mail": "owen@corp.example", "jobTitle": "Senior Associate",
+                "department": "Family", "accountEnabled": True, "userType": "Member",
+            }]
+
+    monkeypatch.setattr(people_directory, "_graph_on", lambda: True)
+    monkeypatch.setattr(graph_module, "graph_client", Directory())
+    signature = (
+        "Owen Owner\nSenior Associate\nTel: 020 7946 0000 <tel:02079460000>\n"
+        "Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>\n[Rushton Family Law]<https://rushtonfamilylaw.com>\n"
+    )
+    ticket = forward(db_session, above(signature))
+    assert ticket.requester_email == "sam@outside.example"
