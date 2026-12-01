@@ -121,6 +121,21 @@ def _tidy_line(line: str) -> Markup:
     return out + escape(line[pos:])
 
 
+def strip_link_targets(line: str) -> str:
+    """`line` without its link targets, for matching only (the stored text is never changed): every `<http..>`, `<https..>`,
+    `<mailto:..>` and `<tel:..>`, with the spaces before it, so `Sent from Outlook for iOS<https://...>` reads `Sent from
+    Outlook for iOS`. Any other `<scheme:...>` stays. The same `<scheme:rest>` pattern as `mail_html`, scanned once (linear)."""
+    out: list[str] = []
+    pos = 0
+    for m in _ANGLE.finditer(line):
+        if m.group(1).split(":", 1)[0].lower() not in ("http", "https", "mailto", "tel"):
+            continue
+        out.append(line[pos : m.start()].rstrip(" 	"))
+        pos = m.end()
+    out.append(line[pos:])
+    return "".join(out)
+
+
 def is_picture_line(line: str) -> bool:
     """A line that is only a bracketed picture name with a letter in it optionally followed by one http, https or mailto link in angle brackets, a linked logo (`[Rushton Family Law]<https://...>`) (`[Vardags]`, `[cid:image001.png@01D...]`)."""
     return bool(_PICTURE_LINE.match(line))

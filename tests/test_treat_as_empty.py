@@ -188,6 +188,54 @@ def test_the_page_is_in_the_mail_and_teams_menu(client, db_session):
     assert 'href="/admin/treat-as-empty"' in client.get("/admin/thanks-rules").text
 
 
+# ---- Link targets are not text (#387) -------------------------------------------------------------------------------------
+
+SAFELINK = (
+    "https://gbr01.safelinks.protection.outlook.com/?url=https%3A%2F%2Faka.ms%2Fo0ukef&data=05%7C02%7C"
+    "owen%40corp.example%7C" + "0123456789abcdef" * 14 + "&sdata=" + "A1b2C3d4" * 8 + "%3D&reserved=0"
+)
+
+
+def test_an_empty_forward_with_the_safe_links_signature_is_empty(db_session, seeded):
+    person(db_session, "owen@corp.example", "Owen Owner")
+    line = f"Sent from Outlook for iOS<{SAFELINK}>"
+    assert len(line) > 400
+    ticket = forward(db_session, above(line))
+    assert ticket.requester_email == "sam@outside.example"
+    [event] = events_of(db_session, ticket, forwards.EVENT_MAIL_FORWARDED)
+    assert event.detail == "Forwarded by owen@corp.example; sam@outside.example is the requester (1 line treated as empty)."
+    [message] = messages_of(db_session, ticket)
+    assert SAFELINK in message.body  # the stored body is unchanged
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Get Outlook for iOS<https://aka.ms/o0ukef>", "Get Outlook for iOS <https://aka.ms/o0ukef>", "Sent from Outlook for Android<https://aka.ms/AAb9ysg>"],
+)
+def test_a_linked_sign_off_matches_its_rule(db_session, seeded, line):
+    rules = treat_as_empty.enabled_rules(db_session)
+    assert treat_as_empty.matches_any(rules, line)
+    assert treat_as_empty.judge_above(db_session, line).ignored == 1
+
+
+def test_a_linked_signature_line_of_the_forwarder_is_recognised(db_session):
+    judged = treat_as_empty.judge_above(
+        db_session, "Owen Owner<mailto:owen@corp.example>\nIT Manager<https://corp.example/it>\nTel: 0123<tel:0123>", ("Owen Owner", "IT Manager")
+    )
+    assert (judged.text, judged.ignored) == ("", 3)
+
+
+def test_a_real_sentence_with_a_link_is_still_typed_text(db_session, seeded):
+    judged = treat_as_empty.judge_above(db_session, "Please look at https://x.example<https://x.example> today")
+    assert judged.ignored == 0
+    assert judged.text.startswith("Please look at")
+
+
+def test_lines_without_links_behave_as_before(db_session, seeded):
+    rules = treat_as_empty.enabled_rules(db_session)
+    assert treat_as_empty.matches_any(rules, "Sent from my iPhone")
+    assert not treat_as_empty.matches_any(rules, "Sent from Outlook for " + "x" * 400)  # long typed text is still not compared
+
 def test_a_linked_logo_signature_is_ignored(db_session):
     from app.treat_as_empty import judge_above
 
@@ -217,3 +265,9 @@ def test_an_empty_forward_with_the_rushton_signature_is_empty(db_session, monkey
     )
     ticket = forward(db_session, above(signature))
     assert ticket.requester_email == "sam@outside.example"
+
+
+def test_a_linked_logo_line_and_a_safe_links_sign_off_are_both_ignored(db_session, seeded):
+    above_text = f"[Rushton Family Law]<{SAFELINK}>\nSent from Outlook for iOS<{SAFELINK}>"
+    judged = treat_as_empty.judge_above(db_session, above_text)
+    assert (judged.text, judged.ignored) == ("", 2)
