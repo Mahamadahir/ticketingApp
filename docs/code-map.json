@@ -701,7 +701,9 @@
       "routes": [],
       "summary": "",
       "tables": [],
-      "tests": []
+      "tests": [
+        "tests/test_list_pages.py"
+      ]
     },
     {
       "classes": [
@@ -2244,6 +2246,30 @@
       ]
     },
     {
+      "classes": [],
+      "file": "app/list_views.py",
+      "functions": [
+        "checked_sort",
+        "list_context",
+        "sort_link",
+        "wants_results_only"
+      ],
+      "imported_by": [
+        "app.routers.admin",
+        "app.routers.tickets"
+      ],
+      "imports": [
+        "app.templating"
+      ],
+      "module": "app.list_views",
+      "routes": [],
+      "summary": "The route side of a list page's live filters and header sort (#390); the markup side is `_list_macros.html`.",
+      "tables": [],
+      "tests": [
+        "tests/test_list_pages.py"
+      ]
+    },
+    {
       "classes": [
         "ApprovalTokenFilter"
       ],
@@ -3344,6 +3370,7 @@
         "tests/test_job_runs.py",
         "tests/test_linked_identities.py",
         "tests/test_linking.py",
+        "tests/test_list_pages.py",
         "tests/test_login_lockout.py",
         "tests/test_mail_display.py",
         "tests/test_mail_subscriptions.py",
@@ -5065,6 +5092,7 @@
         "app.job_errors",
         "app.job_runs",
         "app.linked_identities",
+        "app.list_views",
         "app.models",
         "app.msp",
         "app.navigation",
@@ -6501,6 +6529,7 @@
         "app.forms",
         "app.identity",
         "app.linking",
+        "app.list_views",
         "app.mailbox_changes",
         "app.merging",
         "app.messages",
@@ -8047,6 +8076,7 @@
       ],
       "imported_by": [
         "app.admin_people",
+        "app.list_views",
         "app.main",
         "app.routers.action_links",
         "app.routers.admin",
@@ -8089,6 +8119,7 @@
       "tables": [],
       "tests": [
         "tests/test_admin_mail_pages.py",
+        "tests/test_list_pages.py",
         "tests/test_reply_files.py",
         "tests/test_ticket_page.py"
       ]
@@ -9350,6 +9381,7 @@
     "tests/test_job_runs.py",
     "tests/test_linked_identities.py",
     "tests/test_linking.py",
+    "tests/test_list_pages.py",
     "tests/test_login_lockout.py",
     "tests/test_mail_display.py",
     "tests/test_mail_subscriptions.py",
