@@ -24,7 +24,9 @@ from markupsafe import Markup, escape
 
 # `<scheme:rest>` with no spaces inside. Plain `<a@b.c>` has no scheme and is left alone.
 _ANGLE = re.compile(r"<(tel:[^<>]*|[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>", re.IGNORECASE)
-_PICTURE_LINE = re.compile(r"^\s*\[[^\[\]]*[A-Za-z][^\[\]]*\]\s*$")
+# A bracketed name, optionally followed by one angle-bracket link (a linked logo: `[Rushton Family Law]<https://...>`).
+_PICTURE_LINE = re.compile(r"^\s*\[[^\[\]]*[A-Za-z][^\[\]]*\]\s*(?:<(?:https?:|mailto:)[^\s<>]*>)?\s*$")
+_LABEL_BEFORE = re.compile(r"(\S+)\s*$")  # the label of a link: the last token, spaces before `<` allowed
 _DOMAIN_LABEL = re.compile(r"^(?:https?://)?((?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,})(?::\d+)?(?:[/?#]\S*)?$", re.IGNORECASE)
 _LINK_SCHEMES = ("http", "https", "mailto")
 
@@ -77,6 +79,29 @@ def _link(url: str, label: str) -> Markup:
     return _anchor(url, label) + Markup(' <span class="muted small">({})</span>').format(_host(real) or real)
 
 
+def _split_before(before: str, target: str) -> tuple[str, str, str]:
+    """The text before `<target>` as (text before the label, label, text up to the end of the label). `text<url>` takes the token
+    as the label. With spaces before the `<` the token is the label only when it names the link (the same address or host, as in
+    `Web: example.com <https://example.com>`); otherwise (`Go to <https://...>`) the link is bare and the text is kept as it is."""
+    token = _LABEL_BEFORE.search(before)
+    if not token:
+        return before, "", before
+    label = token.group(1)
+    if token.end(1) < len(before) and not _names_link(label, target):
+        return before, "", before
+    return before[: token.start()], label, before[: token.end(1)]
+
+
+def _names_link(label: str, target: str) -> bool:
+    real = _real_url(target)
+    if target.lower().startswith("mailto:"):
+        return label.lower().removeprefix("mailto:") == target[7:].split("?", 1)[0].lower()
+    if label in (target, real):
+        return True
+    m = _DOMAIN_LABEL.match(label.strip(".,;:()\"'"))
+    return bool(m) and _strip_www(m.group(1).lower()) == _strip_www(_host(real))
+
+
 def _tidy_line(line: str) -> Markup:
     out = Markup("")
     pos = 0
@@ -90,9 +115,8 @@ def _tidy_line(line: str) -> Markup:
         if scheme not in _LINK_SCHEMES or scheme != "mailto" and not _host(target):
             continue  # stays as plain text: left in `line[pos:]` for the next piece
         before = line[pos : m.start()]
-        token = re.search(r"\S+$", before)
-        label = token.group(0) if token else ""
-        out += escape(before[: len(before) - len(label)]) + _link(target, label)
+        prefix, label, _ = _split_before(before, target)
+        out += escape(prefix) + _link(target, label)
         pos = m.end()
     return out + escape(line[pos:])
 
@@ -113,7 +137,7 @@ def strip_link_targets(line: str) -> str:
 
 
 def is_picture_line(line: str) -> bool:
-    """A line that is only a bracketed picture name with a letter in it (`[Vardags]`, `[cid:image001.png@01D...]`)."""
+    """A line that is only a bracketed picture name with a letter in it optionally followed by one http, https or mailto link in angle brackets, a linked logo (`[Rushton Family Law]<https://...>`) (`[Vardags]`, `[cid:image001.png@01D...]`)."""
     return bool(_PICTURE_LINE.match(line))
 
 
@@ -163,8 +187,7 @@ def _plain_line(line: str) -> str:
         if scheme not in _LINK_SCHEMES or scheme != "mailto" and not _host(target):
             continue
         before = line[pos : m.start()]
-        token = re.search(r"\S+$", before)
-        label = token.group(0) if token else ""
+        _, label, before = _split_before(before, target)
         shown = target[7:].split("?", 1)[0] if scheme == "mailto" else target
         if not label:
             out += before + shown

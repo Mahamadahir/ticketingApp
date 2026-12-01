@@ -235,3 +235,39 @@ def test_lines_without_links_behave_as_before(db_session, seeded):
     rules = treat_as_empty.enabled_rules(db_session)
     assert treat_as_empty.matches_any(rules, "Sent from my iPhone")
     assert not treat_as_empty.matches_any(rules, "Sent from Outlook for " + "x" * 400)  # long typed text is still not compared
+
+def test_a_linked_logo_signature_is_ignored(db_session):
+    from app.treat_as_empty import judge_above
+
+    sig = (
+        "Sam Rushton\nSenior Associate\nTel: 020 7946 0000 <tel:02079460000>\n"
+        "Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>\n[Rushton Family Law]<https://rushtonfamilylaw.com>\n"
+    )
+    assert judge_above(db_session, sig, ("Sam Rushton", "Senior Associate")).text == ""
+    assert judge_above(db_session, sig + "[Logo] <https://x.example> call me", ("Sam Rushton",)).text != ""
+
+
+def test_an_empty_forward_with_the_rushton_signature_is_empty(db_session, monkeypatch):
+    import app.graph_client as graph_module
+
+    class Directory:
+        def search_users(self, text, limit=25):
+            return [{
+                "id": "1", "displayName": "Owen Owner", "mail": "owen@corp.example", "jobTitle": "Senior Associate",
+                "department": "Family", "accountEnabled": True, "userType": "Member",
+            }]
+
+    monkeypatch.setattr(people_directory, "_graph_on", lambda: True)
+    monkeypatch.setattr(graph_module, "graph_client", Directory())
+    signature = (
+        "Owen Owner\nSenior Associate\nTel: 020 7946 0000 <tel:02079460000>\n"
+        "Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>\n[Rushton Family Law]<https://rushtonfamilylaw.com>\n"
+    )
+    ticket = forward(db_session, above(signature))
+    assert ticket.requester_email == "sam@outside.example"
+
+
+def test_a_linked_logo_line_and_a_safe_links_sign_off_are_both_ignored(db_session, seeded):
+    above_text = f"[Rushton Family Law]<{SAFELINK}>\nSent from Outlook for iOS<{SAFELINK}>"
+    judged = treat_as_empty.judge_above(db_session, above_text)
+    assert (judged.text, judged.ignored) == ("", 2)
