@@ -29,9 +29,9 @@ router = APIRouter(tags=["merging"])
 
 def _page(
     request: Request, session: Session, user: User, numbers: list[int], survivor: Optional[int], add_followers: bool,
-    *, into_problem=None, errors: Optional[list[str]] = None, status_code: int = 200,
+    *, into_problem=None, errors: Optional[list[str]] = None, status_code: int = 200, strict: bool = False,
 ) -> HTMLResponse:
-    plan: Plan = build_plan(session, user, access_context(session, user), numbers, survivor)
+    plan: Plan = build_plan(session, user, access_context(session, user), numbers, survivor, strict=strict)
     context = {
         "plan": plan, "numbers": list(dict.fromkeys(numbers)), "add_followers": add_followers, "user": user,
         "into_problem": into_problem, "errors": errors or [], "max_tickets": MAX_TICKETS, "min_tickets": MIN_TICKETS,
@@ -75,7 +75,10 @@ def check(
             else:
                 numbers.append(target.number)
     # The tick is on until the form that holds it has been shown once (`followers_set`): unticked, the browser sends nothing.
-    return _page(request, session, user, numbers, survivor, bool(add_followers) if followers_set else True, into_problem=into_problem)
+    return _page(
+        request, session, user, numbers, survivor, bool(add_followers) if followers_set else True, into_problem=into_problem,
+        strict=into is not None and bool(into.strip()),
+    )
 
 
 @router.post("/merge", response_class=HTMLResponse)

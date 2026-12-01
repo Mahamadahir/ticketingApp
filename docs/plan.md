@@ -757,7 +757,8 @@ selected tickets, choose the survivor, check the preview, Confirm) or from a tic
 gains the others' messages (moved, tagged "From INC-8", in true time order), files and followers; the merged tickets close as "Merged into INC-8",
 read-only, their numbers and links still working and replies to them going to the survivor; their requesters become followers of the survivor
 (a tick on the merge page) and are emailed once (setting `merge_email_enabled`, template `merge_notice`). Refused: into itself, a finished
-ticket, a Major incident or Problem with linked tickets, a ticket in a split, a ticket at the MSP or waiting for approval, a ticket the agent
+ticket, a Major incident or Problem with linked tickets, a ticket in a split (except that a plain ticket may be merged into a part, which
+is then the one kept), a ticket at the MSP or waiting for approval, a ticket the agent
 cannot work. A merged ticket counts as neither met nor breached in the SLA reports. No unmerge. Rules: `app/merging.py`; decisions in
 `docs/build-plan.md`.
 

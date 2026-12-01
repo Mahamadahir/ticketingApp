@@ -400,6 +400,137 @@ def test_the_notice_after_a_merge_does_not_list_a_merged_ticket_the_viewer_canno
     assert other.reference not in page.split('id="merge-notice"')[1].split("</div>")[0]
 
 
+# ---- Merging into a part of a split ---------------------------------------------------------------------------------
+
+
+def split_world(client, db_session):
+    """An original split into two parts (Priya's), and two plain tickets (Tom's, Aisha's)."""
+    from tests.test_splitting import split, subs_of
+
+    (original, plain, other), team, user = world(client, db_session)
+    assert split(client, original, ("Replace keyboard", "The E key sticks"), ("Install Office", "")).status_code == 200
+    part, second = subs_of(db_session, original)
+    return original, part, second, plain, other, user
+
+
+def test_a_plain_ticket_can_be_merged_into_a_part_and_the_parts_thread_shows_what_moved(client, db_session):
+    original, part, second, plain, _, user = split_world(client, db_session)
+    said = record_inbound(db_session, plain, sender="tom@example.com", body="Mine does it too", channel="email")
+    db_session.commit()
+    status_before = (fresh(db_session, original).status, fresh(db_session, part).status)
+
+    result = do_merge(db_session, user, part, plain)
+
+    db_session.expire_all()
+    moved = db_session.get(Message, said.id)
+    assert (moved.ticket_id, moved.merged_from_ticket_id) == (part.id, plain.id)
+    assert (fresh(db_session, original).status, fresh(db_session, part).status) == status_before  # the original's derived status is untouched
+    assert fresh(db_session, plain).merged_into_id == part.id and result.survivor.id == part.id
+    page = client.get(f"/tickets/{part.number}").text
+    assert "Mine does it too" in page and f'From <a href="/tickets/{plain.number}">{plain.reference}</a>' in page
+    # the family's one conversation: the moved message also shows on the original, as a part's messages do
+    from app.messages import requester_visible_messages
+
+    assert said.id in {m.id for m in requester_visible_messages(db_session, fresh(db_session, original))}
+    assert fresh(db_session, second).merged_into_id is None
+
+
+def test_the_notice_and_a_reply_to_it_work_for_a_merge_into_a_part(client, db_session):
+    original, part, _, plain, _, user = split_world(client, db_session)
+    do_merge(db_session, user, part, plain)
+
+    [row] = queued(db_session)
+    assert row.ticket_id == plain.id and row.to_address == "tom@example.com"
+    body = db_session.get(Message, row.message_id).body
+    assert part.reference in body and part.subject in body
+    from app.mail import BUILDERS
+
+    built = BUILDERS[MERGE_NOTICE](db_session, db_session.get(OutboundEmail, row.id))
+    assert built.subject.startswith(f"[{plain.reference}]")  # the merged ticket's own thread, not the original's
+    result = ingest_mail(db_session, mail(message_id="r9", sender="tom@example.com", subject=f"RE: {built.subject}", body="Thanks"))
+    db_session.commit()
+    assert result.outcome == REPLY_ADDED and result.ticket.id == part.id
+
+
+def test_a_part_can_only_be_the_ticket_that_is_kept(client, db_session):
+    original, part, second, plain, _, user = split_world(client, db_session)
+    me = db_session.get(User, user.id)
+
+    with pytest.raises(MergeError) as away:
+        merge_tickets(db_session, me, levels(db_session, user), plain.number, [part.number])
+    assert "cannot be merged away" in str(away.value) and "can only be the ticket that is kept" in str(away.value)
+    assert "can only be the ticket that is kept" in reason(db_session, user, part)
+    assert reason(db_session, user, part, keep=True) is None
+    db_session.rollback()
+    assert fresh(db_session, part).merged_into_id is None
+
+
+def test_nothing_can_be_merged_into_an_original_that_has_parts_and_it_cannot_be_merged_away(client, db_session):
+    original, part, _, plain, _, user = split_world(client, db_session)
+    me = db_session.get(User, user.id)
+
+    assert "so nothing can be merged into it" in reason(db_session, user, original, keep=True)
+    assert "Merge into one of its parts instead" in reason(db_session, user, original, keep=True)
+    assert "cannot be merged away" in reason(db_session, user, original)
+    for survivor, source in ((original, plain), (plain, original)):
+        with pytest.raises(MergeError):
+            merge_tickets(db_session, me, levels(db_session, user), survivor.number, [source.number])
+        db_session.rollback()
+    assert fresh(db_session, plain).merged_into_id is None and fresh(db_session, original).merged_into_id is None
+
+
+def test_two_tickets_in_a_split_cannot_be_merged_together_even_as_survivor_and_source(client, db_session):
+    original, part, second, plain, _, user = split_world(client, db_session)
+    me = db_session.get(User, user.id)
+
+    with pytest.raises(MergeError):
+        merge_tickets(db_session, me, levels(db_session, user), part.number, [second.number])
+    db_session.rollback()
+    with pytest.raises(MergeError):
+        merge_tickets(db_session, me, levels(db_session, user), part.number, [original.number])
+    db_session.rollback()
+    assert fresh(db_session, second).merged_into_id is None
+
+
+def test_in_the_queue_a_part_ticked_with_plain_tickets_is_the_survivor_and_the_other_radios_are_disabled(client, db_session):
+    original, part, _, plain, other, user = split_world(client, db_session)
+
+    page = client.get("/merge", params={"number": [plain.number, part.number, other.number]}).text
+
+    assert f"Merge 3 tickets into {part.reference}" in page and "Part of a split: kept" in page
+    assert f'value="{part.number}" checked' in page and "Suggested" not in page
+    assert page.count(" disabled") >= 2 and "a ticket in a split cannot be merged away" in page
+    # asking for a plain ticket as the survivor makes no difference
+    again = client.get("/merge", params={"number": [plain.number, part.number], "survivor": plain.number}).text
+    assert f"Merge 2 tickets into {part.reference}" in again
+
+
+def test_in_the_queue_two_tickets_in_a_split_are_refused_with_a_reason_and_the_rest_carry_on(client, db_session):
+    original, part, second, plain, other, user = split_world(client, db_session)
+
+    page = client.get("/merge", params={"number": [part.number, second.number, plain.number, other.number]}).text
+
+    assert "more than one of the ticked tickets is" in page
+    assert f"Merge 2 tickets into" in page and part.reference in page.split("more than one")[0] + page.split("more than one")[1]
+    assert 'id="merge-left-out"' in page
+
+
+def test_the_merge_into_card_works_into_a_part_and_is_refused_from_a_part(client, db_session):
+    original, part, second, plain, other, user = split_world(client, db_session)
+
+    into_part = client.get("/merge", params={"number": [plain.number], "into": str(part.number)}).text
+    assert f"Merge 2 tickets into {part.reference}" in into_part
+    from_part = client.get("/merge", params={"number": [part.number], "into": str(plain.number)}).text
+    assert "can only be the ticket that is kept" in from_part and "Merge 2 tickets" not in from_part
+    assert 'id="merge-form"' not in from_part
+
+    assert part.reference in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(part.number)}).text
+    assert "Found" in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(part.number)}).text
+    assert "so nothing can be merged into it" in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(original.number)}).text
+    card = client.get(f"/tickets/{part.number}?action=merge").text
+    assert "cannot be merged away" in card and 'name="into"' not in card
+
+
 # ---- What is refused ----------------------------------------------------------------------------------------
 
 
@@ -443,7 +574,7 @@ def test_tickets_in_a_split_are_refused_whether_the_original_or_a_part(client, d
     assert split(client, original, ("One", ""), ("Two", "")).status_code == 200
     part, _ = subs_of(db_session, original)
 
-    assert "was split from another ticket" in reason(db_session, user, part)
+    assert "was split from another ticket" in reason(db_session, user, part)  # as a ticket to merge away; it can still be kept
     assert "was split into 2 tickets" in reason(db_session, user, original)
 
 

@@ -121,11 +121,16 @@ def refusal(session: Session, user: User, levels: AccessContext, ticket: Ticket,
                 f"{ref} is a {_type_words(ticket)} with {linked} linked ticket{'' if linked == 1 else 's'}. "
                 "Merging it would break those links. Unlink them first, or choose a different ticket."
             )
-    if ticket.split_from_id is not None:
-        return no(f"{ref} was split from another ticket. Tickets in a split cannot be merged, because the parts would end up in the wrong place.")
+    if ticket.split_from_id is not None and not keep:
+        # A part of a split can only be the ticket that is kept (owner, 1 Dec 2026): merging it away would take its messages out of the
+        # family's one conversation and leave the original without a part.
+        return no(f"{ref} was split from another ticket. A ticket in a split cannot be merged away; it can only be the ticket that is kept.")
     if has_sub_tickets(session, ticket):
         parts = sub_ticket_count(session, ticket)
-        return no(f"{ref} was split into {parts} ticket{'' if parts == 1 else 's'}. Tickets in a split cannot be merged, because the parts would end up in the wrong place.")
+        count = f"{parts} ticket{'' if parts == 1 else 's'}"
+        if keep:
+            return no(f"{ref} was split into {count}, so nothing can be merged into it. Merge into one of its parts instead.")
+        return no(f"{ref} was split into {count}. A ticket that has parts cannot be merged away.")
     if ticket.status == TicketStatus.WITH_MSP:
         number = f" (their ticket {ticket.msp_ticket_number})" if ticket.msp_ticket_number else ""
         return no(f"{ref} has been sent to the MSP{number}. Take it back from the MSP first, then merge it.")
@@ -190,6 +195,7 @@ class Plan:
     warnings: list[str] = field(default_factory=list)
     requesters: list[tuple[str, list[Ticket]]] = field(default_factory=list)  # who becomes a follower and is emailed: name, their merged tickets
     survivor_requester: str = ""
+    locked: Optional[Ticket] = None  # a ticket in a split is among them: it is the only choice for the ticket to keep
     emails: list[dict] = field(default_factory=list)  # the notice each requester will get, as it will be sent (empty when the setting is off)
 
     @property
@@ -213,9 +219,13 @@ def _priority_rank(ticket: Ticket) -> int:
 
 
 def build_plan(
-    session: Session, user: User, levels: AccessContext, numbers: list[int], survivor_number: Optional[int] = None,
+    session: Session, user: User, levels: AccessContext, numbers: list[int], survivor_number: Optional[int] = None, *, strict: bool = False,
 ) -> Plan:
-    """The plan for these ticket numbers (the survivor is `survivor_number` when that ticket may be merged, else the suggested one)."""
+    """The plan for these ticket numbers. The survivor is `survivor_number` when that ticket may be kept, else the suggested one;
+    when one of the tickets is a part of a split it is the only one that may be kept (it can never be merged away), so it is the
+    survivor and the others are merged into it. Two tickets in a split cannot be merged together, so all of them are left out.
+    `strict` is for a ticket's Merge into... card: the ticket typed is the one to keep and the rest are merged away, so a part
+    among them is refused rather than made the survivor."""
     numbers = list(dict.fromkeys(numbers))[:MAX_TICKETS]
     candidates: list[Ticket] = []
     refused: list[Refusal] = []
@@ -224,15 +234,34 @@ def build_plan(
         if ticket is None:
             refused.append(not_found(number))
             continue
-        problem = refusal(session, user, levels, ticket)
+        # A ticket is a candidate when it can be kept (it passes the stricter-or-equal test for a survivor); who is kept is decided below.
+        problem = refusal(session, user, levels, ticket, keep=(number == survivor_number) if strict else True)
         if problem is not None:
-            refused.append(problem)
+            # In a list of ticked tickets the reason is the one for a ticket that is merged away (its words are the general ones).
+            refused.append((refusal(session, user, levels, ticket) if not strict else None) or problem)
         else:
             candidates.append(ticket)
+    locked = None
+    if not strict:
+        in_split = [t for t in candidates if t.split_from_id is not None]
+        if len(in_split) > 1:
+            for t in in_split:
+                refused.append(Refusal(
+                    t.number, t.reference, t.subject,
+                    f"{_label(t)} is in a split, and more than one of the ticked tickets is. Only one ticket in a split can be kept, "
+                    "and a ticket in a split cannot be merged away. Tick one of them with the other tickets.",
+                ))
+            candidates = [t for t in candidates if t.split_from_id is None]
+        elif in_split:
+            locked = in_split[0]
     candidates.sort(key=lambda t: (t.created_at, t.id or 0))
-    survivor = next((t for t in candidates if t.number == survivor_number), None) or suggested_survivor(candidates)
+    survivor = locked or next((t for t in candidates if t.number == survivor_number), None)
+    if survivor is None and not strict:
+        survivor = suggested_survivor(candidates)
+    if strict and survivor is None:
+        candidates = []  # the ticket to keep was refused: nothing to merge into
     sources = [t for t in candidates if survivor is not None and t.id != survivor.id] if len(candidates) >= MIN_TICKETS else []
-    plan = Plan(survivor if len(candidates) >= MIN_TICKETS else None, sources, candidates, refused)
+    plan = Plan(survivor if len(candidates) >= MIN_TICKETS else None, sources, candidates, refused, locked=locked)
     if plan.survivor is not None:
         _describe(session, plan)
     return plan

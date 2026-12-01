@@ -1233,6 +1233,8 @@ html.act-open { overflow: hidden; }
 .cand-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cand-side { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .cand-card .btn { margin-top: 12px; }
+.cand-off { cursor: default; }
+.cand-off .subj { color: var(--muted); }
 .moves { display: grid; }
 .mv { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .mv:last-child { border-bottom: 0; }

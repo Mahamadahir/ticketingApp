@@ -72,14 +72,17 @@
     <div class="cand" role="radiogroup" aria-labelledby="keep-heading">
       {% set suggested = plan.candidates|selectattr("triaged_at")|list %}
       {% for t in plan.candidates %}
-      <label class="cand-row">
-        <input type="radio" name="survivor" value="{{ t.number }}"{{ " checked" if t.id == plan.survivor.id else "" }} />
+      {% set cannot_keep = plan.locked and t.id != plan.locked.id %}
+      <label class="cand-row{{ ' cand-off' if cannot_keep else '' }}">
+        <input type="radio" name="survivor" value="{{ t.number }}"{{ " checked" if t.id == plan.survivor.id else "" }}{{ " disabled" if cannot_keep else "" }} />
         <span class="cand-main">
           <span class="ticket-meta"><span class="ticket-ref">{{ t.reference }}</span>
-            {% if loop.first and not suggested or (suggested and t.id == suggested[0].id) %}<span class="chip t-green">Suggested: {{ "oldest triaged" if suggested else "oldest" }}</span>{% endif %}
+            {% if plan.locked and t.id == plan.locked.id %}<span class="chip t-blue">Part of a split: kept</span>
+            {% elif not plan.locked and (loop.first and not suggested or (suggested and t.id == suggested[0].id)) %}<span class="chip t-green">Suggested: {{ "oldest triaged" if suggested else "oldest" }}</span>{% endif %}
             {% if not t.triaged_at %}<span class="chip t-blue">Needs triage</span>{% endif %}</span>
           <span class="subj">{{ t.subject }}</span>
           <span class="muted small">{{ t.requester_email }} &middot; created {{ t.created_at|local_time }}</span>
+          {% if cannot_keep %}<span class="small">{{ plan.locked.reference }} is in a split, so it is the ticket that is kept: a ticket in a split cannot be merged away.</span>{% endif %}
         </span>
         <span class="cand-side"><span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span>
           <span class="chip {{ 't-red' if t.priority == 'p1' else ('t-amber' if t.priority == 'p2' else 't-gray') }}">{{ t.priority.upper() if t.priority else "No priority" }}</span></span>
