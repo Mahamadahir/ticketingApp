@@ -2,6 +2,7 @@
 {% block title %}{{ ticket.reference }}{% endblock %}
 {% block content %}
 {% from "_tp_macros.html" import chip_link, pencil, cancel_edit with context %}
+{% from "_list_macros.html" import status_chip %}
 {% set requester_name = (requester_person.display_name if requester_person and requester_person.display_name else ticket.requester_email) %}
 <div class="tp">
 {% if merge_notice %}
@@ -463,7 +464,7 @@
     {% endif %}
     {% if linked or hidden_linked_count %}
     <ul class="tp-list">
-      {% for t in linked %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} <span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span></li>{% endfor %}
+      {% for t in linked %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} {{ status_chip(t) }}</li>{% endfor %}
     </ul>
     {% if linked and can_work %}<p><a href="/bulk-resolve?parent={{ ticket.number }}">Resolve this ticket and its linked tickets together</a></p>{% endif %}
     {% if more_linked_count %}<p class="note">Showing the first {{ linked|length }}; {{ more_linked_count }} more you can open are not listed.</p>{% endif %}
@@ -473,7 +474,7 @@
     {% if related %}
     <h3 class="tp-sub">Related tickets</h3>
     <ul class="tp-list">
-      {% for t, which in related %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} <span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span> <span class="note">({{ "this ticket follows on from it" if which == "earlier" else "opened after this one was closed" }})</span></li>{% endfor %}
+      {% for t, which in related %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} {{ status_chip(t) }} <span class="note">({{ "this ticket follows on from it" if which == "earlier" else "opened after this one was closed" }})</span></li>{% endfor %}
     </ul>
     {% endif %}
 
@@ -486,7 +487,7 @@
     {% endif %}
     {% if sub_tickets or hidden_sub_count %}
     <ul class="tp-list">
-      {% for t in sub_tickets %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} <span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span></li>{% endfor %}
+      {% for t in sub_tickets %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} {{ status_chip(t) }}</li>{% endfor %}
     </ul>
     {% if more_sub_count %}<p class="note">Showing the first {{ sub_tickets|length }}; {{ more_sub_count }} more you can open are not listed.</p>{% endif %}
     {% if hidden_sub_count %}<p class="note">{{ hidden_sub_count }} more sub-ticket{{ "s" if hidden_sub_count != 1 else "" }} you cannot open.</p>{% endif %}
