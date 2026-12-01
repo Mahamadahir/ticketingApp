@@ -197,7 +197,7 @@ def test_the_sort_and_status_survive_pagination_and_the_tabs(client, db_session,
 
     page = client.get("/tickets", params={"sort": "breach", "status": "with_msp"}).text
     assert subjects(page) == ["P-0", "P-1"]
-    link = re.search(r'<a href="([^"]*)">Next', page).group(1).replace("&amp;", "&")
+    link = re.search(r'<a href="([^"]*)"[^>]*>Next', page).group(1).replace("&amp;", "&")
     assert "sort=breach" in link and "status=with_msp" in link and "page=2" in link
     assert subjects(client.get("/tickets" + link).text) == ["P-2", "P-3"]
     tab = re.search(r'href="([^"]*)"[^>]*>My queue', page).group(1)

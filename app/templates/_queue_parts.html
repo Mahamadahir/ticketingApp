@@ -1,0 +1,17 @@
+{# Pieces of the queue shared by the full page and the results-only response (#389). #}
+{% macro sort_field(sorts, sort, oob=false) %}
+<label class="field" id="queue-sort-field"{% if oob %} hx-swap-oob="true"{% endif %}>Sort
+  <select name="sort">
+    <option value="">Queue order</option>
+    {% for key, spec in sorts.items() %}<option value="{{ key }}"{{ ' selected' if sort == key else '' }}>{{ spec[0] }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+
+{# A sortable column header: a real link (works without scripts) that htmx swaps into the results. aria-sort on the current column only. #}
+{% macro sort_th(column, label) %}
+{% set h = header_sorts[column] %}
+<th scope="col"{% if h.aria_sort %} aria-sort="{{ h.aria_sort }}"{% endif %}>
+  <a class="th-sort" href="{{ h.href }}" hx-get="{{ h.href }}" hx-target="#queue-results" hx-swap="innerHTML" hx-push-url="true">{{ label }}{% if h.aria_sort %} <span aria-hidden="true">{{ '&uarr;'|safe if h.aria_sort == 'ascending' else '&darr;'|safe }}</span>{% endif %}</a>
+</th>
+{% endmacro %}

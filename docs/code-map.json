@@ -4034,6 +4034,7 @@
       "tests": [
         "tests/test_hardening.py",
         "tests/test_pagination_and_limits.py",
+        "tests/test_queue_live_filters.py",
         "tests/test_queue_status_sort.py",
         "tests/test_sla.py"
       ]
@@ -6857,6 +6858,7 @@
       "summary": "",
       "tables": [],
       "tests": [
+        "tests/test_queue_live_filters.py",
         "tests/test_queue_status_sort.py"
       ]
     },
@@ -9385,6 +9387,7 @@
     "tests/test_portal_request.py",
     "tests/test_presence.py",
     "tests/test_public_surface.py",
+    "tests/test_queue_live_filters.py",
     "tests/test_queue_page.py",
     "tests/test_queue_status_sort.py",
     "tests/test_raising.py",
