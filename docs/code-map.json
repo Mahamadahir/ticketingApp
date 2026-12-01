@@ -2385,11 +2385,13 @@
         "is_emailed",
         "is_picture_line",
         "mail_html",
-        "mail_text"
+        "mail_text",
+        "strip_link_targets"
       ],
       "imported_by": [
         "app.mail",
         "app.templating",
+        "app.thanks_rules",
         "app.treat_as_empty"
       ],
       "imports": [],
@@ -8122,6 +8124,7 @@
         "app.treat_as_empty"
       ],
       "imports": [
+        "app.mail_display",
         "app.models"
       ],
       "module": "app.thanks_rules",
