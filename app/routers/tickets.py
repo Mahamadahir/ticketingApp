@@ -207,6 +207,7 @@ SORTS = {
 }
 DIRECTIONS = ("asc", "desc")
 RESULTS_TARGET = "queue-results"  # the id of the wrapper the live filters swap
+FILTERS_ID = "queue-filters"  # the id of the filter form: htmx names it in HX-Trigger when a select changed
 
 
 def _sort_order(sort: str, direction: str, lead_days: int):
@@ -243,7 +244,7 @@ def _sort_intro(sort: str, direction: str) -> str:
 def _header_sorts(params, sort: str, direction: str) -> dict:
     """For each sortable header: the link (the current query with sort and dir replaced, page dropped) and its aria-sort.
     A click on the current column flips the direction; another column starts at its own default."""
-    kept = {k: v for k, v in params.items() if k not in ("sort", "dir", "page") and v}
+    kept = {k: v for k, v in params.items() if k not in ("sort", "dir", "sorted_by", "page") and v}
     headers = {}
     for column, (_label, default) in SORTS.items():
         current = column == sort
@@ -255,12 +256,14 @@ def _header_sorts(params, sort: str, direction: str) -> dict:
     return headers
 
 
-def _list_link(q: str, source: str = "", status: str = "", sort: str = ""):
+def _list_link(q: str, source: str = "", status: str = "", sort: str = "", direction: str = ""):
     """Builds a link to the ticket list that keeps the current search, status filter and sort; a filter passed in
     replaces the same filter (false, empty and None leave it out)."""
 
     def link(**params) -> str:
-        wanted = {"q": q, "source": source, "status": status, "sort": sort, **params}
+        wanted = {"q": q, "source": source, "status": status, "sort": sort, "dir": direction, **params}
+        if not wanted["sort"]:
+            wanted["dir"] = ""  # a direction belongs to a column
         return "/tickets" + ("?" + urlencode({k: ("true" if v is True else v) for k, v in wanted.items() if v}) if any(wanted.values()) else "")
 
     return link
@@ -312,6 +315,7 @@ def list_tickets(
     status: Optional[str] = None,
     sort: Optional[str] = None,
     dir: Optional[str] = None,
+    sorted_by: Optional[str] = None,
     assignee: Optional[str] = None,
     requester: Optional[str] = None,
     page: int = 1,
@@ -333,6 +337,8 @@ def list_tickets(
     lead_days = count_setting(session, REQUIRED_BY_LEAD_DAYS)
     # Default: untriaged first, then by time to breach, then priority (see sla.queue_order); a header sort (SORTS) puts
     # one column first with no pinning ("breach" is sla.breach_order). A blank or missing dir is the column's default.
+    if sorted_by is not None and sorted_by.strip() != sort:
+        direction = ""  # the Sort select moved to another column: a direction belongs to the column it was chosen for
     direction = direction or (SORTS[sort][1] if sort else "")
     query = select(Ticket).order_by(*(_sort_order(sort, direction, lead_days) if sort else queue_order(lead_days)))
 
@@ -401,7 +407,8 @@ def list_tickets(
         "_queue_results.html" if results_only else "tickets_list.html",
         {
             "results_only": results_only,
-            "from_filters": request.headers.get("HX-Trigger") == "queue-filters",
+            "from_filters": request.headers.get("HX-Trigger") == FILTERS_ID,
+            "filters_id": FILTERS_ID,
             "sorts": SORTS,
             "sort_intro": _sort_intro(sort, direction),
             "direction": direction,
@@ -427,7 +434,7 @@ def list_tickets(
             "status_options": status_options(),
             "sort": sort,
             "person_filters": person_filters,
-            "list_link": _list_link(q, source.value if source else "", status, sort),
+            "list_link": _list_link(q, source.value if source else "", status, sort, direction),
         },
     )
 

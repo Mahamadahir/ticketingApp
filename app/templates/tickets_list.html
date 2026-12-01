@@ -17,12 +17,12 @@
   </div>
 
   <nav class="tabs" aria-label="Queue views">
-    <a class="tab{{ ' on' if not mine and not untriaged else '' }}" href="{{ list_link(mine=False, untriaged=False, q='', source='', status='') }}"{% if not mine and not untriaged %} aria-current="true"{% endif %}>All I can see <span class="chip t-gray">{{ figures.tab_all }}</span></a>
-    <a class="tab{{ ' on' if mine else '' }}" href="{{ list_link(mine=True, team_id=None, q='', source='', status='') }}"{% if mine %} aria-current="true"{% endif %}>My queue <span class="chip t-gray">{{ figures.tab_mine }}</span></a>
-    <a class="tab{{ ' on' if untriaged else '' }}" href="{{ list_link(untriaged=True, q='', source='', status='') }}"{% if untriaged %} aria-current="true"{% endif %}>Untriaged <span class="chip t-gray">{{ figures.tab_untriaged }}</span></a>
+    <a class="tab{{ ' on' if not mine and not untriaged else '' }}" href="{{ list_link(mine=False, untriaged=False, q='', source='', status='', sort='') }}"{% if not mine and not untriaged %} aria-current="true"{% endif %}>All I can see <span class="chip t-gray">{{ figures.tab_all }}</span></a>
+    <a class="tab{{ ' on' if mine else '' }}" href="{{ list_link(mine=True, team_id=None, q='', source='', status='', sort='') }}"{% if mine %} aria-current="true"{% endif %}>My queue <span class="chip t-gray">{{ figures.tab_mine }}</span></a>
+    <a class="tab{{ ' on' if untriaged else '' }}" href="{{ list_link(untriaged=True, q='', source='', status='', sort='') }}"{% if untriaged %} aria-current="true"{% endif %}>Untriaged <span class="chip t-gray">{{ figures.tab_untriaged }}</span></a>
   </nav>
 
-  <form method="get" action="/tickets" id="queue-filters" class="queue-filters"
+  <form method="get" action="/tickets" id="{{ filters_id }}" class="queue-filters"
         hx-get="/tickets" hx-trigger="change" hx-target="#queue-results" hx-swap="innerHTML" hx-push-url="true">
     {% if q %}<input type="hidden" name="q" value="{{ q }}" />{% endif %}
     {% if mine %}<input type="hidden" name="mine" value="true" />{% endif %}
@@ -46,8 +46,9 @@
         {% for value, label in status_options %}<option value="{{ value }}"{{ ' selected' if status == value else '' }}>{{ label }}</option>{% endfor %}
       </select>
     </label>
-    {% from "_queue_parts.html" import sort_field %}
+    {% from "_queue_parts.html" import sort_field, sort_state %}
     {{ sort_field(sorts, sort) }}
+    {{ sort_state(sort, direction) }}
     {# Without scripts a change cannot apply itself, so the button is there for that case only. #}
     <noscript><button type="submit" class="btn">Apply filters</button></noscript>
   </form>

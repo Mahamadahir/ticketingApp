@@ -8,6 +8,12 @@
 </label>
 {% endmacro %}
 
+{# The current column and direction, sent with every filter change so a direction survives it; the server ignores the direction
+   when the Sort select moved to another column (sorted_by no longer matches). Redrawn on every results swap. #}
+{% macro sort_state(sort, direction, oob=false) %}
+<span id="queue-sort-state"{% if oob %} hx-swap-oob="true"{% endif %}>{% if sort %}<input type="hidden" name="sorted_by" value="{{ sort }}" /><input type="hidden" name="dir" value="{{ direction }}" />{% endif %}</span>
+{% endmacro %}
+
 {# A sortable column header: a real link (works without scripts) that htmx swaps into the results. aria-sort on the current column only. #}
 {% macro sort_th(column, label) %}
 {% set h = header_sorts[column] %}

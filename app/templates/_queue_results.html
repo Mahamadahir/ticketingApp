@@ -1,10 +1,11 @@
 {# The queue's results (#389): swapped alone into #queue-results by the live filters, header sorts and paging, and
    included by tickets_list.html, so the full page and the partial are one markup. #}
-{% from "_queue_parts.html" import sort_field, sort_th with context %}
+{% from "_queue_parts.html" import sort_field, sort_state, sort_th with context %}
 {% set hx_results = true %}
 {% if results_only %}
   {# A results-only swap also redraws the intro line, and the Sort select when a header (not the select) changed it. #}
   <p class="muted" id="queue-intro" hx-swap-oob="true">{{ sort_intro }}</p>
+  {{ sort_state(sort, direction, oob=true) }}
   {% if not from_filters %}{{ sort_field(sorts, sort, oob=true) }}{% endif %}
 {% endif %}
 <p class="queue-showing" role="status">Showing {{ page.items|length }} of {{ page.total_items }}{% if q or team_id or source or status or sort %} <a href="{{ list_link(q='', source='', status='', sort='', team_id=None, mine=mine, untriaged=untriaged) }}" class="btn">Clear search and filters</a>{% endif %}</p>

@@ -137,6 +137,19 @@ def test_the_sort_select_is_redrawn_for_a_header_click_but_not_for_the_select(cl
     assert "queue-sort-field" not in select and 'id="queue-intro" hx-swap-oob="true"' in select
 
 
+def test_a_direction_survives_a_filter_change_but_not_a_new_column(client, db_session):
+    desk, category, _ = desk_agent(client, db_session)
+    seed(db_session, desk, category)
+    page = client.get("/tickets", params={"sort": "reported", "dir": "asc"}).text
+    assert '<input type="hidden" name="sorted_by" value="reported" /><input type="hidden" name="dir" value="asc" />' in page
+    # The form sends sorted_by and dir with the filters: the same column keeps its direction ...
+    kept = client.get("/tickets", params={"sort": "reported", "dir": "asc", "sorted_by": "reported", "status": ""}, headers=HX_RESULTS).text
+    assert subjects(kept) == ["B", "C", "U", "A"]
+    # ... and a Sort select change to another column starts at that column's default.
+    moved = client.get("/tickets", params={"sort": "number", "dir": "asc", "sorted_by": "reported"}, headers=HX_RESULTS).text
+    assert subjects(moved) == ["U", "C", "B", "A"]
+
+
 def test_a_boosted_or_other_target_request_gets_the_full_page(client, db_session):
     desk_agent(client, db_session)
     boosted = client.get("/tickets", headers={**HX_RESULTS, "HX-Boosted": "true"}).text
