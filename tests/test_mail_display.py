@@ -123,3 +123,33 @@ def test_punctuation_around_a_label_is_not_a_mismatch_and_a_spaced_tel_is_droppe
 
 def test_a_message_of_only_a_bracketed_name_is_not_emptied():
     assert str(mail_html("[Vardags]")) == "[Vardags]"
+
+
+# ---- Linked logo and `text <url>` (#385) ---------------------------------------------------------------------------
+
+
+def test_a_linked_logo_line_is_a_picture_line():
+    from app.mail_display import is_picture_line, mail_text
+
+    for line in ("[Rushton Family Law]<https://rushtonfamilylaw.com>", "[Logo] <https://x.example>", "  [Logo]   <https://x.example>  "):
+        assert is_picture_line(line)
+        assert str(mail_html(f"a\n{line}\nb")) == "a\nb"
+        assert mail_text(f"a\n{line}\nb") == "a\nb"
+    for line in ("[URGENT] printer down", "see [1]", "[Logo] <https://x.example> call me", "[Logo] <https://a.example><https://b.example>", "[Logo]<ftp://x.example>"):
+        assert not is_picture_line(line)
+    assert "[URGENT] printer down" in str(mail_html("[URGENT] printer down"))
+
+
+def test_a_link_with_spaces_before_the_angle_bracket_is_one_link():
+    from app.mail_display import mail_text
+
+    html = str(mail_html("Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>"))
+    assert html.count("<a ") == 1 and ">rushtonfamilylaw.com</a>" in html and "&lt;" not in html and "(" not in html
+    safe = "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Frushtonfamilylaw.com%2F&data=x"
+    html = str(mail_html(f"Web: rushtonfamilylaw.com <{safe}>"))
+    assert html.count("<a ") == 1 and "safelinks.protection.outlook.com" in html and ">rushtonfamilylaw.com</a>" in html
+    assert mail_text("Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>") == mail_text("Web: rushtonfamilylaw.com<https://rushtonfamilylaw.com>")
+    assert mail_text("Web: rushtonfamilylaw.com <https://rushtonfamilylaw.com>") == "Web: rushtonfamilylaw.com (https://rushtonfamilylaw.com)"
+    assert mail_text("see the guide <https://example.com/guide> now") == "see the guide https://example.com/guide now"  # a spaced word that does not name the link: a bare link, as before
+    assert mail_text("see the guide<https://example.com/guide> now") == "see the guide (https://example.com/guide) now"
+    assert str(mail_html("a <ftp://x.example> b")) == "a &lt;ftp://x.example&gt; b"
