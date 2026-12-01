@@ -31,6 +31,7 @@ from app.followers import (
     remove_follower,
 )
 from app.backdating import FORMAT as MOMENT_FORMAT, backdate_ticket, may_backdate
+from app.merging import merge_context
 from app.categories import CategoryError, create_category, is_selectable, path_of, selectable, team_id_for
 from app.msp import (
     MspError,
@@ -326,10 +327,15 @@ def list_tickets(
         if category_ids else {}
     )
 
+    merged_ids = {t.merged_into_id for t in tickets_page.items if t.merged_into_id}
+    merged_refs = (
+        {t.id: t.reference for t in session.exec(select(Ticket).where(Ticket.id.in_(merged_ids))).all()} if merged_ids else {}
+    )
     return templates.TemplateResponse(
         request,
         "tickets_list.html",
         {
+            "merged_refs": merged_refs,
             "page": tickets_page,
             "negative_ids": open_negative_ids(session, [t.id for t in tickets_page.items]),
             "acknowledged": acknowledged_views(session, tickets_page.items, now),
@@ -1273,6 +1279,9 @@ def view_ticket(
     request: Request,
     action: Optional[str] = None,
     edit: Optional[str] = None,
+    merged: Optional[str] = Query(None, max_length=200),
+    mailed: int = Query(0, ge=0, le=100),
+    followed: int = Query(0, ge=0, le=1000),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
@@ -1281,6 +1290,7 @@ def view_ticket(
     the card or the box). A name that is not an action this ticket offers this person opens nothing."""
     return _render_ticket_detail(
         request, _get_ticket(session, number, user, Access.READ), user, session, action=action, edit=edit,
+        merge_result={"merged": merged, "mailed": mailed, "followed": followed} if merged else None,
     )
 
 
@@ -2590,7 +2600,7 @@ def _render_ticket_detail(
     request: Request, ticket: Ticket, user: User, session: Session, compose: Optional[dict] = None, hold: Optional[dict] = None,
     action: Optional[str] = None, edit: Optional[str] = None, card_error: Optional[str] = None,
     card_values: Optional[dict] = None, card_must_open: Optional[HTTPException] = None, notice: Optional[str] = None,
-    card_confirm: bool = False,
+    card_confirm: bool = False, merge_result: Optional[dict] = None,
 ) -> HTMLResponse:
     """`compose` is set when a send was held back (`_send_warning`): the composer's card then opens with the text kept.
     `action` names the card to open at the top of the main column (app/ticket_actions.py) and `edit` the box row to show as
@@ -2674,6 +2684,7 @@ def _render_ticket_detail(
     can_split = can_work and ticket.split_from_id is None and unfinished  # before triage too (#259): the parts are untriaged
     can_take_back = can_work and ticket.status == TicketStatus.WITH_MSP and not has_sub_tickets(session, ticket)
     can_backdate = may_backdate(ticket)
+    can_merge = can_work and unfinished and ticket.merged_into_id is None
     mailbox_change = mailbox_changes.failed_change_for_ticket(session, ticket)
     mailbox_phase = mailbox_changes.failed_phase(mailbox_change) if mailbox_change is not None else None
     chips = action_chips(
@@ -2681,7 +2692,7 @@ def _render_ticket_detail(
         can_triage=can_triage, is_super_admin=user.role == UserRole.SUPER_ADMIN, can_self_assign=can_self_assign,
         assigned=assigned_agent is not None, can_reassign=can_reassign, with_msp=ticket.status == TicketStatus.WITH_MSP,
         can_take_back=can_take_back, can_link=can_link, can_split=can_split, can_resolve=can_resolve, can_reopen=can_reopen,
-        can_reclose=can_reclose, can_close=can_close, can_backdate=can_backdate, mailbox_phase=mailbox_phase,
+        can_reclose=can_reclose, can_close=can_close, can_backdate=can_backdate, can_merge=can_merge, mailbox_phase=mailbox_phase,
         can_mailbox=can_work and agent_mailbox.card_offered(session, ticket),
     )
     if compose:
@@ -2830,6 +2841,7 @@ def _render_ticket_detail(
             "acknowledged": acknowledged_views(session, [ticket], now).get(ticket.id),
             "moment_format": MOMENT_FORMAT,
             "can_backdate": can_backdate,
+            **merge_context(session, ticket, user, levels, card, card_values, merge_result),
             "can_set_required_by": can_set_required_by,
             "can_set_due": can_set_due,
             "due_on": ticket.due_on,

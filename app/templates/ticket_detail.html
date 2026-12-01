@@ -4,6 +4,13 @@
 {% from "_tp_macros.html" import chip_link, pencil, cancel_edit with context %}
 {% set requester_name = (requester_person.display_name if requester_person and requester_person.display_name else ticket.requester_email) %}
 <div class="tp">
+{% if merge_notice %}
+{# After a merge (#381): what happened, in fixed words; the numbers in the address are checked against the tickets before they are shown. #}
+<div class="notice-bar notice-ok" role="status" id="merge-notice">
+  <span><b>Merged {% for t in merge_notice.tickets %}<a href="/tickets/{{ t.number }}">{{ t.reference }}</a>{{ ", " if not loop.last else "" }}{% endfor %} into this ticket.</b>
+    {% if merge_notice.followers %}{{ merge_notice.followers }} follower{{ "" if merge_notice.followers == 1 else "s" }} added. {% endif %}{% if merge_notice.emailed %}{{ merge_notice.emailed }} requester{{ "" if merge_notice.emailed == 1 else "s" }} emailed.{% else %}Nobody was emailed.{% endif %}</span>
+</div>
+{% endif %}
 <p class="tp-crumbs"><a href="/tickets">&larr; back to tickets</a></p>
 
 {% if hold %}
@@ -28,11 +35,17 @@
     <span class="chip t-gray tp-ref">{{ ticket.reference }}</span>
     <span class="chip t-gray">{{ ticket.type.label }}</span>
     <span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "No priority") }}</span>
+    {% if merged_target %}
+    <span class="chip t-gray">Merged into {{ merged_target.reference }}</span>
+    <span class="chip t-gray">SLA stopped {{ ticket.merged_at|local_time }}</span>
+    {% else %}
     <span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
     <span class="chip t-{{ sla_chip.tone }}">
       <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
       {{ sla_chip.text }}
     </span>
+    {% endif %}
+    {% if merged_in %}<span class="chip t-green">{{ merged_in|length }} merged in</span>{% endif %}
     {% if ticket.is_escalated %}<span class="chip t-red">Escalated</span>{% endif %}
     {% if ticket.msp_hold %}<span class="chip t-amber">On hold for the MSP</span>{% endif %}
     {% if ticket.is_backdated %}<span class="chip t-gray">Backdated</span>{% endif %}
@@ -93,7 +106,13 @@
   {% endif %}
 </header>
 
-{% if not can_work %}
+{% if merged_target %}
+<div class="tp-banner" role="status" id="merged-banner">
+  <p><b>This ticket was merged into {{ merged_target.reference }} on {{ ticket.merged_at|local_time }}{% if merged_by %} by {{ merged_by.display_name or merged_by.email }}{% endif %}.</b>
+    Its messages, files and followers are now on {{ merged_target.reference }}, and replies to this ticket go there.</p>
+  {% if merged_target_visible %}<a class="btn btn-primary" href="/tickets/{{ merged_target.number }}">Open {{ merged_target.reference }}</a>{% endif %}
+</div>
+{% elif not can_work %}
 <p class="note tp-banner">You have read-only access to this ticket.{% if can_claim %} It is untriaged: assign it to yourself to work on it.{% endif %}</p>
 {% if can_claim %}
 <form hx-post="/tickets/{{ ticket.number }}/assign" hx-target="main" hx-swap="innerHTML">
@@ -128,6 +147,20 @@
 
 {# The open action, full width, one at a time (empty when none is open; it is always here so the chips can swap it). #}
 <div id="tp-card" class="tp-card-slot">{% include "_tp_card.html" %}</div>
+
+{% if merged_moved %}
+<section class="card" aria-labelledby="moved-heading" id="merged-moved">
+  <h2 id="moved-heading">Moved to {{ merged_target.reference if merged_target else "the ticket it was merged into" }}</h2>
+  <p class="note">{{ merged_moved.messages }} message{{ "" if merged_moved.messages == 1 else "s" }}, {{ merged_moved.files }} file{{ "" if merged_moved.files == 1 else "s" }} and {{ merged_moved.followers }} follower{{ "" if merged_moved.followers == 1 else "s" }} moved there. This page keeps the ticket's own history below.</p>
+  {% if merged_moved.excerpts %}
+  <ul class="moved-list">
+    {% for m in merged_moved.excerpts %}
+    <li><span class="excerpt"><span class="muted">{{ m.at|local_time }}</span> {{ m.who }}{% if m.note %} (internal note){% endif %}: {{ m.text }}</span><a href="/tickets/{{ merged_target.number }}#m{{ m.id }}">View on {{ merged_target.reference }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if ticket.resolution_notes and ticket.status.value in ("resolved", "closed") %}
 <section class="card" aria-labelledby="resolution-heading">
@@ -385,7 +418,7 @@
     <ul class="tp-rows">
       {% for follower in followers %}
       <li>
-        <span>{{ follower.email }}{% if follower.is_internal %} <i>(internal)</i>{% endif %}</span>
+        <span>{{ follower.email }}{% if follower.is_internal %} <i>(internal)</i>{% endif %}{% if follower.merged_from_ticket_id %}<br><span class="muted small">Added by merge{% if merge_follower_refs.get(follower.merged_from_ticket_id) %}, from {{ merge_follower_refs[follower.merged_from_ticket_id] }}{% endif %}</span>{% endif %}</span>
         {% if can_edit_followers %}
         <form hx-post="/tickets/{{ ticket.number }}/followers/{{ follower.id }}/remove" hx-target="main" hx-swap="innerHTML" class="inline-form">
           <button type="submit" class="btn">Remove</button>
@@ -403,6 +436,15 @@
     </form>
     {% endif %}
   </section>
+
+  {% if merged_in %}
+  <section class="card tp-card tp-box" id="box-merged-in" aria-labelledby="merged-in-heading">
+    <h2 id="merged-in-heading">Merged into this ticket ({{ merged_in|length }})</h2>
+    <ul class="tp-rows">
+      {% for t in merged_in %}<li><span><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }}</span><span class="chip t-gray">Merged</span></li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 
   {% if parent or has_hidden_parent or linked or hidden_linked_count or related or original or has_hidden_original or sub_tickets or hidden_sub_count %}
   <section class="card tp-card tp-box" id="box-linked" aria-labelledby="linked-heading">

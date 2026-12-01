@@ -57,9 +57,9 @@ from app.models import (
     User,
     UserRole,
 )
-from app.outbox import ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, FORWARD_ALREADY_LOGGED, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY, REQUESTER_CHANGED
+from app.outbox import MERGE_NOTICE, ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, FORWARD_ALREADY_LOGGED, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY, REQUESTER_CHANGED
 from app.raising import should_tell_requester
-from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, FORWARD_JOIN_EMAIL_ENABLED, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
+from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, FORWARD_JOIN_EMAIL_ENABLED, MERGE_EMAIL_ENABLED, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
 from app.storage import get_storage
 from app.person_data import is_placeholder_address
 from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES, Unsendable
@@ -200,6 +200,29 @@ def build_split_notice_mail(session: Session, row: OutboundEmail) -> Mail:
     return Mail(
         to=row.to_address, cc=[a.strip() for a in (message.cc or "").split(",") if a.strip()], subject=subject,
         body=text, record=text, automatic=True, reference=ticket.reference,
+    )
+
+
+def build_merge_notice_mail(session: Session, row: OutboundEmail) -> Mail:
+    """"Your request was merged" (#381): the recorded message (the admin template, filled in when the tickets were merged) to the
+    requester of the merged ticket, under the subject of the same template (the merged ticket's own reference, so it threads into
+    their conversation). Unlike the split notice the ticket is Closed by then, so that is not a reason to hold it back. It does not
+    wait for triage, and is asked again now whether the switch is still on."""
+    ticket = _ticket_of(session, row)
+    message = session.get(Message, row.message_id) if row.message_id else None
+    if message is None:
+        raise Unsendable("Message not found")
+    if not can_email_now(ticket, row.kind):
+        raise NotReady("The ticket has not been triaged yet, so it cannot be emailed")
+    if not get_flag(session, MERGE_EMAIL_ENABLED):
+        raise Unsendable("The email about a merge is switched off")
+    if message.id not in {m.id for m in requester_visible_messages(session, ticket)}:
+        raise Unsendable("The requester may not see this message")
+    _guard_recipient(row)
+    subject = render_template(session, "merge_notice", ticket_values(ticket)).subject or mail_subject(session, ticket)
+    text = email_header(session, ticket, HEADER_AUTOMATIC) + message.body
+    return Mail(
+        to=row.to_address, cc=[], subject=subject, body=text, record=text, automatic=True, reference=ticket.reference,
     )
 
 
@@ -585,6 +608,7 @@ BUILDERS: dict[str, Callable[[Session, OutboundEmail], Mail]] = {
     REPLY: build_message_mail,
     NOTICE: build_message_mail,
     SPLIT_NOTICE: build_split_notice_mail,
+    MERGE_NOTICE: build_merge_notice_mail,
     RAISED_FOR: build_raised_for_mail,
     REQUESTER_CHANGED: build_requester_changed_mail,
     APPROVAL: build_approval_mail,

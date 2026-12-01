@@ -85,6 +85,7 @@ NOTIFICATION_DELETE_AFTER_DAYS = "notification_delete_after_days"
 MIN_NOTIFICATION_DELETE_DAYS = 7  # the age limit is never set shorter than a week
 AUTOMATIC_EMAIL_CAP = "automatic_email_cap_per_ticket"
 SPLIT_EMAIL_ENABLED = "split_email_enabled"
+MERGE_EMAIL_ENABLED = "merge_email_enabled"
 FORWARD_JOIN_EMAIL_ENABLED = "forward_join_email_enabled"
 INBOUND_MAX_PER_SENDER_HOUR = "inbound_max_per_sender_hour"
 INBOUND_MAX_ATTACHMENTS = "inbound_max_attachments"
@@ -370,6 +371,19 @@ REGISTRY: dict[str, SettingDef] = {
             "On: splitting a ticket emails its requester (copying the followers) to say the request has become separate tickets, "
             "listing each new reference and subject. It goes out even before the ticket is triaged, and counts towards the "
             "automatic email limit above. The wording is under Admin > Email templates (Split notice). Off: nothing is sent."
+        ),
+        default="on",
+    ),
+    MERGE_EMAIL_ENABLED: SettingDef(
+        key=MERGE_EMAIL_ENABLED,
+        group=GROUP_MAIL,
+        label="Merge: email the requester when their ticket is merged",
+        kind="flag",
+        description=(
+            "On: merging tickets emails the requester of each merged ticket to say their request was merged into the ticket that was "
+            "kept, and that replies there will reach IT Support. It goes out even before the ticket is triaged, and counts towards the "
+            "automatic email limit above. The wording is under Admin > Email templates (Merge notice). Off: the merge still happens and "
+            "nobody is emailed. The requesters still become followers of the kept ticket unless the agent unticks that."
         ),
         default="on",
     ),

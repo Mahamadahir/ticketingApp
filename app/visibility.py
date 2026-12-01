@@ -142,6 +142,16 @@ def is_untriaged(ticket: Ticket) -> bool:
 
 
 def ticket_access(user: User, ticket: Ticket, levels: AccessContext) -> Access:
+    """What this person may do with the ticket: nothing, read it, or work it. A ticket that was merged into another (#381) is
+    read-only for everyone, a super admin too: nothing more happens on it, its conversation continues on the ticket it was merged
+    into (so a reply, a note, a status change or a re-assign on it is refused by every route that needs work access)."""
+    access = _team_access(user, ticket, levels)
+    if ticket.merged_into_id is not None and access > Access.READ:
+        return Access.READ
+    return access
+
+
+def _team_access(user: User, ticket: Ticket, levels: AccessContext) -> Access:
     if user.role == UserRole.SUPER_ADMIN:
         return Access.WORK
     if user.role != UserRole.AGENT:
@@ -182,7 +192,7 @@ def may_self_assign(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     one handed to whoever will triage it) is never taken this way: that is Re-assign.
     A super admin counts as an agent for this (#288), but only through team membership, as an agent does: they see
     every ticket, yet are offered as an assignee only for a team they are a member of (or while there is no team)."""
-    if user.role not in ASSIGNEE_ROLES:
+    if user.role not in ASSIGNEE_ROLES or ticket.merged_into_id is not None:
         return False
     if ticket.assigned_agent_id not in (None, user.id):
         # Taking a ticket from its assignee is a deliberate re-assign, never a claim.
@@ -200,8 +210,8 @@ def may_self_assign(user: User, ticket: Ticket, levels: AccessContext) -> bool:
 def may_triage(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Any agent (and any super admin) can triage an untriaged ticket they can
     see, without being in the team or assigned to it."""
-    if user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
-        return False
+    if user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN) or ticket.merged_into_id is not None:
+        return False  # a ticket merged into another is never triaged: its conversation is on the one it was merged into (#381)
     return is_untriaged(ticket) and ticket_access(user, ticket, levels) >= Access.READ
 
 
@@ -251,7 +261,9 @@ def may_change_requester(user: User, ticket: Ticket, levels: AccessContext) -> b
 def may_add_note(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Notes are open to anyone who works the ticket, and to every agent while
     it is untriaged, so an agent can record what they learned without claiming
-    or triaging it."""
+    or triaging it. Never on a ticket that was merged into another (#381): the note would be lost where nobody looks."""
+    if ticket.merged_into_id is not None:
+        return False
     if user.role == UserRole.SUPER_ADMIN:
         return True
     if user.role != UserRole.AGENT:

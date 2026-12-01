@@ -79,7 +79,7 @@ def test_an_assigned_open_ticket_offers_the_working_actions(client, db_session):
 
     assert bar_buttons(html) == ["Email user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]  # nobody holds it yet
     assert 'id="triage-form"' not in html
-    assert menu_items(html) == ["Close"]  # Backdate only for a ticket an agent raised for someone
+    assert menu_items(html) == ["Merge into...", "Close"]  # Backdate only for a ticket an agent raised for someone
     assert "Take back from MSP" not in menu_items(html) and "Reopen" not in bar_buttons(html)
 
 
@@ -167,7 +167,7 @@ def test_the_more_button_is_a_disclosure_the_keyboard_can_open_and_the_old_menu_
     # A <details> with a <summary> is focusable and opens with Enter or Space, with no script; its items are links to a card.
     assert re.search(r'<details class="tp-more">\s*<summary class="btn icon-btn" aria-label="More actions">', html)
     assert "More actions</summary>" not in html and "tp-panel" not in html and "tp-action" not in html
-    assert len(menu_items(html)) == 1
+    assert len(menu_items(html)) == 2  # Merge into... and Close
 
 
 # ---- The composer cards -----------------------------------------------------------------------------------------

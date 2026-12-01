@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Merge tickets{% endblock %}
+{% block content %}
+{# Check before merging (#381). From the queue's ticks, or from a ticket's Merge into... card. It changes nothing: Confirm posts to /merge, which checks every rule again. #}
+{% macro refusals(items) %}
+<ul class="merge-refusals">
+  {% for item in items %}
+  <li>{% if item.reference %}<b>{{ item.reference }}</b> {% endif %}{{ item.reason }}{% if item.use_instead %} <a href="/merge?number={{ numbers[0] }}&amp;into={{ item.use_instead.number }}">Use {{ item.use_instead.reference }}</a>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+<div class="merge">
+<p class="tp-crumbs"><a href="/tickets">&larr; back to tickets</a></p>
+
+{% if errors %}
+<div class="refusal" role="alert" id="merge-errors">
+  <p><b>Nothing was merged.</b> A rule changed since the page was drawn.</p>
+  <ul class="merge-refusals">{% for line in errors %}<li>{{ line }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if single or into_problem %}
+{# One ticket, or one ticket and a number that cannot be the one to keep: the same lookup as the ticket page's card. #}
+{% set only = plan.refused[0] if plan.refused else none %}
+<h1>Merge {% if plan.candidates %}{{ plan.candidates[0].reference }}{% elif plan.refused and plan.refused[0].reference %}{{ plan.refused[0].reference }}{% else %}a ticket{% endif %} into another ticket</h1>
+<p class="note">{% if single %}You ticked one ticket. To choose which of several tickets to keep, tick two or more on the queue. Otherwise say which ticket this one should be merged into.{% else %}Say which ticket this one should be merged into.{% endif %}</p>
+{% if into_problem %}<div class="refusal" role="alert"><p>{{ into_problem.reason }}</p></div>{% endif %}
+{% if only and (single or not plan.candidates) %}<div class="refusal" role="alert">{{ refusals(plan.refused) }}</div>{% endif %}
+{% if numbers and (plan.candidates or into_problem) %}
+<form class="card tp-form" method="get" action="/merge">
+  <input type="hidden" name="number" value="{{ numbers[0] }}" />
+  <label>Ticket to keep (number)
+    <input type="text" name="into" value="" inputmode="numeric" autocomplete="off" maxlength="20" required />
+  </label>
+  <div class="row"><button type="submit" class="btn btn-primary">Review the merge</button><a class="btn" href="/tickets">Back to the queue</a></div>
+</form>
+{% else %}
+<div class="row"><a class="btn btn-primary" href="/tickets">Back to the queue</a></div>
+{% endif %}
+
+{% elif not plan.survivor %}
+{# Fewer than two tickets can be merged: no Confirm, only a way back. #}
+<h1>{% if plan.refused %}These tickets cannot be merged{% else %}Nothing to merge{% endif %}</h1>
+{% if plan.refused %}
+<div class="refusal" role="alert">
+  <p><b>{% if numbers|length == 1 %}This ticket{% elif plan.candidates %}Only one ticket{% else %}None of the {{ numbers|length }} ticked tickets{% endif %} can be merged.</b>{% if plan.candidates %} A merge needs at least {{ min_tickets }}.{% endif %}</p>
+  {{ refusals(plan.refused) }}
+</div>
+{% else %}
+<p class="note">Tick two or more tickets on the queue, then choose Merge selected tickets.</p>
+{% endif %}
+<div class="row"><a class="btn btn-primary" href="/tickets">Back to the queue</a></div>
+
+{% else %}
+<h1>Merge {{ plan.candidates|length }} tickets</h1>
+<p class="note">Choose the ticket to keep. The other{{ "" if plan.sources|length == 1 else "s" }} close{{ "s" if plan.sources|length == 1 else "" }} as merged into it. Nothing changes until you confirm.</p>
+
+{% if plan.refused %}
+<div class="refusal" role="alert" id="merge-left-out">
+  <p><b>{{ plan.refused|length }} of the {{ numbers|length }} ticked ticket{{ "" if numbers|length == 1 else "s" }} cannot be merged and {{ "is" if plan.refused|length == 1 else "are" }} left out.</b></p>
+  {{ refusals(plan.refused) }}
+</div>
+{% endif %}
+
+<form id="merge-form" method="post" action="/merge" class="stack"
+      hx-get="/merge" hx-trigger="change" hx-target="#merge-preview" hx-swap="innerHTML" hx-push-url="false">
+  <input type="hidden" name="followers_set" value="1" />
+  {% for t in plan.candidates %}<input type="hidden" name="number" value="{{ t.number }}" />{% endfor %}
+  <section class="card cand-card" aria-labelledby="keep-heading">
+    <h2 id="keep-heading">1. Ticket to keep</h2>
+    <p class="note">The kept ticket's subject, requester, team, assignee, priority and SLA do not change.</p>
+    <div class="cand" role="radiogroup" aria-labelledby="keep-heading">
+      {% set suggested = plan.candidates|selectattr("triaged_at")|list %}
+      {% for t in plan.candidates %}
+      {% set cannot_keep = plan.locked and t.id != plan.locked.id %}
+      <label class="cand-row{{ ' cand-off' if cannot_keep else '' }}">
+        <input type="radio" name="survivor" value="{{ t.number }}"{{ " checked" if t.id == plan.survivor.id else "" }}{{ " disabled" if cannot_keep else "" }} />
+        <span class="cand-main">
+          <span class="ticket-meta"><span class="ticket-ref">{{ t.reference }}</span>
+            {% if plan.locked and t.id == plan.locked.id %}<span class="chip t-blue">Part of a split: kept</span>
+            {% elif not plan.locked and (loop.first and not suggested or (suggested and t.id == suggested[0].id)) %}<span class="chip t-green">Suggested: {{ "oldest triaged" if suggested else "oldest" }}</span>{% endif %}
+            {% if not t.triaged_at %}<span class="chip t-blue">Needs triage</span>{% endif %}</span>
+          <span class="subj">{{ t.subject }}</span>
+          <span class="muted small">{{ t.requester_email }} &middot; created {{ t.created_at|local_time }}</span>
+          {% if cannot_keep %}<span class="small">{{ plan.locked.reference }} is in a split, so it is the ticket that is kept: a ticket in a split cannot be merged away.</span>{% endif %}
+        </span>
+        <span class="cand-side"><span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span>
+          <span class="chip {{ 't-red' if t.priority == 'p1' else ('t-amber' if t.priority == 'p2' else 't-gray') }}">{{ t.priority.upper() if t.priority else "No priority" }}</span></span>
+      </label>
+      {% endfor %}
+    </div>
+    <noscript><p class="note">Choose the ticket to keep, then Confirm below. The list of what moves is on the next screen if scripts are off: choose Show what moves.</p></noscript>
+    <button type="submit" class="btn" formmethod="get" formaction="/merge">Show what moves</button>
+  </section>
+  <div id="merge-preview" aria-live="polite">{% include "_merge_preview.html" %}</div>
+</form>
+{% endif %}
+</div>
+{% endblock %}

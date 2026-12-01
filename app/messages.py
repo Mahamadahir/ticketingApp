@@ -38,8 +38,8 @@ from app.models import (
 )
 from app.request_questions import answer_rows
 from app.notifications import notify_agent_emailed, notify_reply, withdraw_mentions
-from app.outbox import FOLLOWER_UPDATE, SPLIT_NOTICE
-from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, SPLIT_EMAIL_ENABLED, count_setting, get_flag
+from app.outbox import FOLLOWER_UPDATE, MERGE_NOTICE, SPLIT_NOTICE
+from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, MERGE_EMAIL_ENABLED, SPLIT_EMAIL_ENABLED, count_setting, get_flag
 from app.sla import note_first_response
 from app.ticket_types import scheduled_date
 from app.time_zones import format_long_date, relative_time
@@ -99,9 +99,10 @@ def _record(
 # email until triaged", decided here and nowhere else: the split notice carries only the new references and subjects the
 # requester themselves caused, and is sent when an agent splits an untriaged ticket (#259). The follower update is the
 # second (#378): it only passes on what the requester or another follower wrote (never IT's own content), so holding it
-# would leave followers out of the conversation. The acknowledgement is the other automatic receipt that does not
-# wait; it has its own builder and carries no ticket content.
-EMAIL_BEFORE_TRIAGE = (SPLIT_NOTICE, FOLLOWER_UPDATE)
+# would leave followers out of the conversation. The merge notice is the third (#381): it only says which ticket the request
+# was merged into, and the merged ticket may never have been triaged. The acknowledgement is the other automatic receipt that
+# does not wait; it has its own builder and carries no ticket content.
+EMAIL_BEFORE_TRIAGE = (SPLIT_NOTICE, FOLLOWER_UPDATE, MERGE_NOTICE)
 
 
 def can_email_now(ticket: Ticket, kind: Optional[str] = None) -> bool:
@@ -339,6 +340,34 @@ def record_split_notice(session: Session, original: Ticket, parts: list[Ticket])
     listing = "\n".join(f"{part.reference} {part.subject}" for part in parts)
     body = render_template(session, "split_notice", {**ticket_values(original), "new_tickets": listing}).body
     return record_notice(session, original, body, copy_followers=True, kind=SPLIT_NOTICE)
+
+
+def merge_notice_text(session: Session, merged: list[Ticket], survivor: Ticket) -> tuple[str, str]:
+    """(subject, body) of the merge notice for one requester whose tickets `merged` were merged into `survivor`: the admin template
+    `merge_notice` filled in, and a line naming each further ticket of the same person. The one place the text is made, so the preview
+    on the merge page and the email cannot differ."""
+    from app.email_templates import render_template, ticket_values  # here, as email_header does
+
+    first = merged[0]
+    values = {**ticket_values(first), "survivor_reference": survivor.reference, "survivor_subject": survivor.subject}
+    rendered = render_template(session, "merge_notice", values)
+    body = rendered.body
+    if len(merged) > 1:
+        body += "\n\nThe same applies to your other requests: " + "; ".join(f"{t.reference} ({t.subject})" for t in merged[1:]) + "."
+    return rendered.subject, body
+
+
+def record_merge_notice(session: Session, merged: list[Ticket], survivor: Ticket) -> Optional[Message]:
+    """The automatic "your request was merged" notice (#381) to the requester of `merged[0]`, about it and, when the same requester had
+    more than one ticket merged, about each (one email per person). It says which ticket their request is handled on now and that a
+    reply there reaches IT Support; it is recorded on the first merged ticket (so its timeline and the requester's portal show it)
+    and queued like any notice: counted towards the automatic email cap, allowed before triage (EMAIL_BEFORE_TRIAGE), under the
+    merged ticket's own reference so it threads into the conversation the requester already has. Nothing when `merge_email_enabled`
+    is off. The words are the admin template `merge_notice`, filled in now. Does not commit."""
+    if not merged or not get_flag(session, MERGE_EMAIL_ENABLED):
+        return None
+    _, body = merge_notice_text(session, merged, survivor)
+    return record_notice(session, merged[0], body, copy_followers=False, kind=MERGE_NOTICE)
 
 
 def add_note(
@@ -651,6 +680,11 @@ def requester_status(
     for the dates; `can_reopen` is whether this viewer may reopen it (the requester, not a follower), which decides
     whether a Resolved ticket says so. A follower (`is_requester` False) is not the one being waited for, so Awaiting
     user reads "Waiting for a reply" to them on every portal page (the request page and My requests)."""
+    if ticket.merged_into_id is not None:
+        # A merged ticket (#381) is Closed underneath, but to the requester it is the same request, handled on another ticket.
+        target = session.get(Ticket, ticket.merged_into_id)
+        label = f"Merged into {target.reference}" if target is not None else "Merged"
+        return RequesterStatus(label, "gray", label, "")
     label, tone = REQUESTER_STATUS_WORDING[ticket.status]
     if ticket.status == TicketStatus.AWAITING_USER and not is_requester:
         label = FOLLOWER_WAITING_LABEL

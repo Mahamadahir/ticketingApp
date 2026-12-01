@@ -30,7 +30,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlmodel import Session, select
+from sqlmodel import Session, or_, select
 
 from app import outbox
 from app.identity import addresses_of
@@ -40,7 +40,7 @@ from app.subscriptions import parse_graph_time
 # The kinds of email that go to a requester or follower about their ticket. Approval emails are their own conversation per approver,
 # the MSP's thread is its own, and an email about no ticket (or to the other person of a mailbox change) has nothing to reply to.
 THREADED_KINDS = (
-    outbox.REPLY, outbox.NOTICE, outbox.RAISED_FOR, outbox.ACKNOWLEDGEMENT, outbox.CHASE, outbox.SPLIT_NOTICE, outbox.FOLLOWER_UPDATE,
+    outbox.REPLY, outbox.NOTICE, outbox.RAISED_FOR, outbox.ACKNOWLEDGEMENT, outbox.CHASE, outbox.SPLIT_NOTICE, outbox.MERGE_NOTICE, outbox.FOLLOWER_UPDATE,
     outbox.FORWARD_ALREADY_LOGGED,
 )
 AMBIGUOUS_GAP = timedelta(seconds=30)
@@ -109,7 +109,8 @@ def reply_target(session: Session, row: OutboundEmail, recipients: list[str]) ->
         select(InboundMail, Message)
         .join(Message, Message.id == InboundMail.message_id)
         .where(
-            Message.ticket_id == row.ticket_id,
+            # Messages a merge moved away from this ticket still belong to its thread (#381): the merge notice goes to its requester in it
+            or_(Message.ticket_id == row.ticket_id, Message.merged_from_ticket_id == row.ticket_id),
             Message.direction == MessageDirection.INBOUND,
             Message.visibility == MessageVisibility.PUBLIC,
             Message.msp_forward.is_(None),

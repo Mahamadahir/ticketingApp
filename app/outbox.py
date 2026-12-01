@@ -27,6 +27,7 @@ APPROVAL_REMINDER = "approval_reminder"  # chases an approver who has not answer
 APPROVAL_OVERDUE = "approval_overdue"  # tells a super admin a request has waited too long for its approvers
 APPROVAL_WITHDRAWN = "approval_withdrawn"  # tells an approver the requester withdrew the request
 ACKNOWLEDGEMENT = "acknowledgement"  # "your issue has been logged", once, for a ticket that arrived by email
+MERGE_NOTICE = "merge_notice"  # "your request was merged into INC-8", an automatic notice that goes before triage (messages.EMAIL_BEFORE_TRIAGE, #381)
 SPLIT_NOTICE = "split_notice"  # "your request was split into separate tickets", an automatic notice that goes before triage (messages.EMAIL_BEFORE_TRIAGE, `can_email_now`)
 CHASE = "chase"  # "is this still an issue?" to the requester of a ticket Awaiting user (app/auto_close_chase.py)
 MSP_HANDOFF = "msp_handoff"  # a ticket sent to the MSP (app/msp.py); the text is fixed when it is queued
@@ -40,7 +41,7 @@ FOLLOWER_UPDATE = "follower_update"  # an inbound update passed to someone who w
 
 # Kinds that go to the requester without an agent having just written them. These are what the
 # per-ticket cap counts; an agent's own reply never is.
-AUTOMATIC_TO_REQUESTER = (NOTICE, RAISED_FOR, ACKNOWLEDGEMENT, CHASE, SPLIT_NOTICE, REQUESTER_CHANGED)
+AUTOMATIC_TO_REQUESTER = (NOTICE, RAISED_FOR, ACKNOWLEDGEMENT, CHASE, SPLIT_NOTICE, MERGE_NOTICE, REQUESTER_CHANGED)
 
 
 def is_on() -> bool:

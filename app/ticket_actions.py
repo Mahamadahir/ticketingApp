@@ -11,7 +11,7 @@ answers in as plain booleans so the rules for the row can be read, and tested, i
 - Link and Split only when the agent may do them.
 - Set up mailbox change (#364) after them, on a triaged Service Request with no live mailbox change (`agent_mailbox.card_offered`).
 - Resolve is the one primary button; once the ticket is resolved it is Reopen (or Reclose).
-- Backdate and Close sit under the small more button.
+- Backdate, Merge into... (#381) and Close sit under the small more button.
 - A ticket whose scheduled mailbox change failed for good (#307) offers Try again, Done by hand and (only after a failed start)
   Cancel change, right after the composers, to whoever can work it.
 
@@ -58,6 +58,7 @@ CARDS: dict[str, tuple[str, str]] = {
     "link": ("Link under a major incident or problem", "linking it"),
     "split": ("Split ticket", "splitting it"),
     "backdate": ("Backdate (log after the fact)", "backdating it"),
+    "merge": ("Merge into another ticket", "merging it"),
     "close": ("Close", "closing it"),
     "resolve": ("Resolve", "resolving"),
     "reopen": ("Reopen", "reopening"),
@@ -91,6 +92,7 @@ def action_chips(
     can_reclose: bool,
     can_close: bool,
     can_backdate: bool,
+    can_merge: bool = False,  # an open ticket the agent works that has not been merged (#381); the card says if it cannot be merged
     mailbox_phase: Optional[str] = None,  # "start" or "removal" when a scheduled mailbox change on this ticket failed for good
     can_mailbox: bool = False,  # a triaged Service Request with no live mailbox change (app/agent_mailbox.py card_offered)
 ) -> Chips:
@@ -148,6 +150,8 @@ def action_chips(
 
     if can_backdate:
         chips.more.append(Chip("backdate", "Backdate"))
+    if can_merge:
+        chips.more.append(Chip("merge", "Merge into..."))
     if triaged_actions and can_close:
         chips.more.append(Chip("close", "Close"))
     return chips

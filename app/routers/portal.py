@@ -72,7 +72,7 @@ from app.request_questions import answer_rows, form_rows
 from app.request_types import (
     PROBLEM_TITLE, active_request_types, approval_notice, is_offered, offers_someone_elses, portal_cards, portal_tiles, request_type_of,
 )
-from app import mailbox_changes, people_directory, portal_mailbox
+from app import mailbox_changes, merging, people_directory, portal_mailbox
 from app.mailbox_changes import MailboxChangeError, cancel_by_requester, changes_for_ticket, stop_now
 from app.portal_mailbox import AccessForm, ConfirmAccess, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, TargetRefused
 from app.rate_limit import PEOPLE_SEARCH, rate_limited
@@ -274,10 +274,16 @@ def _render_ticket(request: Request, ticket: Ticket, user: User, session: Sessio
         message_id: [f for f in files if not f.is_inline]
         for message_id, files in files_by_message(session, user, access_context(session, user), visible).items()
     }
+    merged_target = session.get(Ticket, ticket.merged_into_id) if ticket.merged_into_id else None
+    merged_readable = merged_target is not None and (
+        _is_requester(merged_target, user) or is_follower_of(session, merged_target, user)
+    )
     return templates.TemplateResponse(
         request,
         "portal_ticket_detail.html",
         {
+            "merged_target": merged_target,
+            "merged_readable": merged_readable,
             "ticket": ticket,
             "thread": _conversation(session, ticket, user, emails, visible, message_files, mine),
             "about": about_labels(session, visible),
@@ -670,6 +676,16 @@ def add_comment(
         new_files = _read_files(session, user, files)  # before anything is written, so a refusal leaves nothing
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
+    came_from = None
+    if ticket.merged_into_id is not None:
+        # A reply on a merged ticket (#381) goes to the ticket it was merged into, tagged with the number it was written on, and
+        # never opens a new request. The person follows it (the merge made them a follower unless the agent unticked that).
+        came_from, ticket = ticket, merging.follow(session, ticket)
+        if not (_is_requester(ticket, user) or is_follower_of(session, ticket, user, include_internal=False)):
+            try:
+                add_follower(session, ticket, user.email, user.email)
+            except (InvalidEmail, NeverFollowListed, TooManyFollowers):
+                pass  # the reply is still recorded on the survivor: the person just cannot read it there
 
     if ticket.status == TicketStatus.CLOSED:
         # Serialise two replies on the same closed ticket (a double click); if an earlier reply already
@@ -696,6 +712,9 @@ def add_comment(
     message = record_inbound(
         session, ticket, sender=user.display_name, body=body, author_user_id=user.id, reply_by=user.email, channel=PORTAL,
     )
+    if came_from is not None:
+        message.merged_from_ticket_id = came_from.id
+        session.add(message)
     attach_files(session, ticket, message, user, new_files, storage)
     note_requester_wrote(session, ticket, user.email, PORTAL)
     log_action(session, user.email, "ticket", ticket.id, "commented", body[:200])

@@ -95,7 +95,8 @@
             </td>
             <td><span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "None") }}</span></td>
             <td>
-              <span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
+              {% if ticket.merged_into_id %}<span class="chip t-gray">Merged into {{ merged_refs.get(ticket.merged_into_id, "another ticket") }}</span>
+              {% else %}<span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>{% endif %}
               <div class="muted small">Updated {{ ticket.updated_at|local_time }}</div>
             </td>
             <td>
@@ -111,7 +112,8 @@
         </tbody>
       </table>
     </div>
-    <p class="queue-bulk"><button type="submit" class="btn">Resolve selected tickets</button></p>
+    <p class="queue-bulk"><button type="submit" class="btn">Resolve selected tickets</button>
+      <button type="submit" class="btn" formaction="/merge">Merge selected tickets</button></p>
   </form>
   {% else %}
   <div class="empty-state">

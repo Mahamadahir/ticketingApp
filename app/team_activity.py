@@ -39,7 +39,7 @@ EXCERPT = 160
 AGENT_ONLY_EVENTS = (
     "triaged", "assigned", "escalated", "team_changed", "type_changed", "priority_changed", "category_changed",
     "category_reviewed", "attachment_renamed", "note_visibility_changed", "email_sent_anyway", "backdated", "due_changed", "scheduled_for_changed", "required_by_changed",
-    "linked", "unlinked", "child_linked", "child_unlinked", "split", "split_from", "reclosed",
+    "linked", "unlinked", "child_linked", "child_unlinked", "split", "split_from", "merged_in", "merged_into", "reclosed",
     "sent_to_msp", "msp_hold", "msp_hold_released", "msp_forwarded", "msp_forward_dismissed", "msp_acknowledged",
     "msp_told_no_longer_needed", "msp_not_told", "with_msp_through", "taken_back_from_msp", "linked_taken_back_from_msp",
 )
@@ -399,6 +399,10 @@ def phrase_of(row, names: Mapping[str, str]) -> str:
         return f"Escalated to {row.to_value}" if row.to_value else "Escalated"
     if row.what == "reopened":
         return "Reopened"
+    if row.what == "merged_in":  # #381
+        return f"Merged {row.to_value} into this ticket" if row.to_value else "Merged a ticket into this one"
+    if row.what == "merged_into":
+        return f"Merged into {row.to_value}" if row.to_value else "Merged into another ticket"
     if row.what == "note_visibility_changed":  # #255
         return "Made a note visible to the requester" if row.to_value == "visible" else "Hid a note from the requester"
     return row.what.replace("_", " ").capitalize()

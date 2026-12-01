@@ -113,7 +113,8 @@ def volume(session: Session, user: User, levels: AccessContext, filters: ReportF
 
 def sla_compliance(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
     base = [*ticket_conditions(user, levels, filters), *_created_in_range(filters)]
-    tracked = [Ticket.is_backdated.is_(False)]
+    # Merged tickets (#381) are neither met nor breached: their clock stopped when they were merged into another ticket.
+    tracked = [Ticket.is_backdated.is_(False), Ticket.merged_into_id.is_(None)]
     paused = Ticket.sla_paused_at.is_not(None)
     # A Due date does not move for a pause (app/sla.py), so a paused ticket with one is not undecided.
     # A reopen restarts the resolution target (app/sla.py), so then the Due date is not what it is measured against.
@@ -176,6 +177,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     backdated = session.execute(
         sa_select(func.count()).select_from(Ticket).where(*base, Ticket.is_backdated.is_(True))
     ).scalar_one()
+    merged = session.execute(sa_select(func.count()).select_from(Ticket).where(*base, Ticket.merged_into_id.is_not(None))).scalar_one()
     no_sla = session.execute(
         sa_select(func.count()).select_from(Ticket).where(
             *base, *tracked, Ticket.first_response_due_at.is_(None), Ticket.resolution_due_at.is_(None)
@@ -188,6 +190,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         rows=rows,
         notes=[
             ("Left out: backdated tickets", str(backdated)),
+            ("Left out: merged tickets", str(merged)),
             ("Left out: tickets without an SLA", str(no_sla)),
             ("First response not yet decided (clock running or paused)", str(undecided_fr)),
             ("Resolution not yet decided (clock running or paused)", str(undecided_res)),
@@ -211,7 +214,7 @@ def _minutes(seconds) -> Optional[float]:
 
 
 def times(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
-    base = [*ticket_conditions(user, levels, filters), *_created_in_range(filters), Ticket.is_backdated.is_(False)]
+    base = [*ticket_conditions(user, levels, filters), *_created_in_range(filters), Ticket.is_backdated.is_(False), Ticket.merged_into_id.is_(None)]
     # Measured from when the SLA clock starts (app/sla.py), which is created_at unless a later start was set; an answer
     # given before that start counts as 0.
     first_seconds = func.greatest(func.extract("epoch", Ticket.first_responded_at - SLA_START_SQL), 0)
@@ -251,12 +254,17 @@ def times(session: Session, user: User, levels: AccessContext, filters: ReportFi
             *ticket_conditions(user, levels, filters), *_created_in_range(filters), Ticket.is_backdated.is_(True)
         )
     ).scalar_one()
+    merged = session.execute(
+        sa_select(func.count()).select_from(Ticket).where(
+            *ticket_conditions(user, levels, filters), *_created_in_range(filters), Ticket.merged_into_id.is_not(None)
+        )
+    ).scalar_one()
     return Report(
         title="Response and resolution times",
         columns=["Team", "Priority", "First response: tickets", "First response: mean (minutes)", "First response: median (minutes)",
                  "Resolution: tickets", "Resolution: mean (minutes)", "Resolution: median (minutes)"],
         rows=rows,
-        notes=[("Left out: backdated tickets", str(backdated))],
+        notes=[("Left out: backdated tickets", str(backdated)), ("Left out: merged tickets", str(merged))],
         description=(
             "Elapsed time, not working time: the SLA clock runs 24 hours a day, every day (it stops only in Awaiting user, and in Scheduled for an incident, major incident or problem). "
             "Tickets created in the range. Resolution time leaves out time spent in Awaiting user, and in Scheduled for an incident, major incident or problem; first response is the plain "
@@ -542,7 +550,7 @@ def major_incidents(session: Session, user: User, levels: AccessContext, filters
     for ticket, team, linked, _ in found:
         done = ticket.status in FINISHED_STATUSES and ticket.resolved_at is not None
         # A backdated ticket's dates are entered, not measured (created_at is when it was logged): no duration.
-        duration = _minutes((ticket.resolved_at - ticket.created_at).total_seconds()) if done and not ticket.is_backdated else None
+        duration = _minutes((ticket.resolved_at - ticket.created_at).total_seconds()) if done and not ticket.is_backdated and ticket.merged_into_id is None else None
         backdated += ticket.is_backdated
         if duration is not None:
             minutes.append(duration)

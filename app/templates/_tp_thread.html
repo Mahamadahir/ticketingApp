@@ -26,6 +26,7 @@
         {{ box.chip }}</span>
       {% if box.alert %}<span class="chip t-red">{{ box.alert }}</span>{% endif %}
       {% if box.source %}<span class="muted small">[{{ box.source.reference }} {{ box.source.subject }}]</span>{% endif %}
+      {% if box.merged_from %}<span class="from-tag">From <a href="/tickets/{{ box.merged_from.number }}">{{ box.merged_from.reference }}</a></span>{% endif %}
       <time class="tp-when">{{ box.at|local_time }}</time>
       {% if box.can_manage %}
       <details class="tp-more tp-note-menu">
