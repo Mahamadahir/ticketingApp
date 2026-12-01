@@ -226,6 +226,54 @@ def test_activity_log_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial
     assert client.get("/admin/activity-log", headers=hx("activity-results")).status_code == 403
 
 
+# ---- Users --------------------------------------------------------------------------------------------------------
+
+PEOPLE = ["ann@lp.example", "bob@lp.example", "cat@lp.example"]
+
+
+def seed_people(db_session):
+    from app.models import User
+
+    for email, role in zip(PEOPLE, (UserRole.AGENT, UserRole.END_USER, UserRole.AGENT)):
+        db_session.add(User(email=email, display_name=email.split("@")[0], role=role))
+    db_session.commit()
+
+
+def test_users_partial_has_the_same_rows_as_the_full_page(client, db_session):
+    admin(client, db_session)
+    seed_people(db_session)
+    for params in ({}, {"role": "agent"}, {"q": "lp.example"}, {"sort": "person", "dir": "desc", "q": "lp.example"}):
+        full = client.get("/admin/users", params=params).text
+        partial = client.get("/admin/users", params=params, headers=hx("users-results")).text
+        assert_a_partial(partial)
+        assert order(full, PEOPLE) == order(partial, PEOPLE) and order(full, PEOPLE), params
+    assert order(client.get("/admin/users", params={"role": "agent", "q": "lp.example"}).text, PEOPLE) == ["ann@lp.example", "cat@lp.example"]
+
+
+def test_users_person_header_sorts_both_ways_and_keeps_the_filters(client, db_session):
+    admin(client, db_session)
+    seed_people(db_session)
+    assert order(client.get("/admin/users", params={"q": "lp.example"}).text, PEOPLE) == PEOPLE  # by email, as before
+    first = client.get("/admin/users", params={"q": "lp.example", "sort": "person"}).text
+    assert order(first, PEOPLE) == PEOPLE and 'aria-sort="ascending"' in first and first.count("aria-sort=") == 1
+    assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*q=lp.example[^"]*dir=desc', first)
+    flipped = client.get("/admin/users", params={"q": "lp.example", "sort": "person", "dir": "desc"}).text
+    assert order(flipped, PEOPLE) == PEOPLE[::-1] and 'aria-sort="descending"' in flipped
+    assert "aria-sort" not in client.get("/admin/users").text
+    stranded = client.get("/admin/users", params={"inactive": "open_tickets", "sort": "person"}).text
+    assert 'name="inactive" value="open_tickets"' in stranded and 'name="sort" value="person"' in stranded
+
+
+def test_users_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial_needs_the_permission(client, db_session):
+    admin(client, db_session)
+    assert client.get("/admin/users", params={"sort": "role"}).status_code == 422
+    assert client.get("/admin/users", params={"sort": "person", "dir": "up"}, headers=hx("users-results")).status_code == 422
+    assert "<h1>" in client.get("/admin/users", headers=hx("users-results", **{"HX-Boosted": "true"})).text
+    client.post("/auth/logout")
+    set_role(db_session, login_as(client, "agent@example.com"), UserRole.AGENT)
+    assert client.get("/admin/users", headers=hx("users-results")).status_code == 403
+
+
 # ---- Feedback -----------------------------------------------------------------------------------------------------
 
 COMMENTS = ["Ann was brilliant", "Bob was slow", "Nobody answered the robot"]  # ratings 5, 2, 1, given in that order

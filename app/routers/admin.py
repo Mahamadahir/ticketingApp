@@ -231,6 +231,10 @@ def _pending_link_count(session: Session) -> int:
     return session.exec(select(func.count()).select_from(LinkedIdentity).where(LinkedIdentity.status == links.PENDING)).one()
 
 
+USERS_RESULTS = "users-results"  # the id of the wrapper the live filters swap
+USERS_SORTS = {"person": ("Person", "asc")}  # the sortable columns: key -> (label, the direction a first click gives); by email
+
+
 @router.get("/users", response_class=HTMLResponse)
 def list_users(
     request: Request,
@@ -245,6 +249,8 @@ def list_users(
     selected_id: str = Query("", alias="user"),
     new: str = "",
     tab: str = "",
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
@@ -273,7 +279,8 @@ def list_users(
             },
         )
 
-    query = select(User).order_by(User.email)
+    sort, direction = checked_sort(sort, dir, USERS_SORTS)
+    query = select(User).order_by(*((User.email.desc(), User.id.desc()) if direction == "desc" else (User.email.asc(), User.id.asc())))
     # Inactive agents who still hold open tickets: the tickets need a new assignee (#158).
     only_stranded = inactive == "open_tickets"
     if only_stranded:
@@ -287,8 +294,9 @@ def list_users(
     users_page = paginate(session, query, page, request.query_params)
     return templates.TemplateResponse(
         request,
-        "admin_users.html",
+        "_users_results.html" if wants_results_only(request, USERS_RESULTS) else "admin_users.html",
         {
+            **list_context(request, "/admin/users", USERS_RESULTS, USERS_SORTS, sort, direction),
             "only_stranded": only_stranded,
             "page": users_page,
             "rows": list_rows(session, users_page.items),
