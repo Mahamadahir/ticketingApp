@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Queue{% endblock %}
 {% block content %}
+{% from "_list_macros.html" import filter_bar, results %}
 
 {# The queue (9B). Search is the one box in the top bar (it sends q here); this page holds the views, the filters and the list. #}
 <div class="queue">
@@ -22,8 +23,7 @@
     <a class="tab{{ ' on' if untriaged else '' }}" href="{{ list_link(untriaged=True, q='', source='', status='', sort='') }}"{% if untriaged %} aria-current="true"{% endif %}>Untriaged <span class="chip t-gray">{{ figures.tab_untriaged }}</span></a>
   </nav>
 
-  <form method="get" action="/tickets" id="{{ filters_id }}" class="queue-filters"
-        hx-get="/tickets" hx-trigger="change" hx-target="#queue-results" hx-swap="innerHTML" hx-push-url="true">
+  {% call filter_bar("/tickets", results_id, "Filter the queue", cls="queue-filters", id=filters_id) %}
     {% if q %}<input type="hidden" name="q" value="{{ q }}" />{% endif %}
     {% if mine %}<input type="hidden" name="mine" value="true" />{% endif %}
     {% for label, name, value in person_filters %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
@@ -49,13 +49,9 @@
     {% from "_queue_parts.html" import sort_field, sort_state %}
     {{ sort_field(sorts, sort) }}
     {{ sort_state(sort, direction) }}
-    {# Without scripts a change cannot apply itself, so the button is there for that case only. #}
-    <noscript><button type="submit" class="btn">Apply filters</button></noscript>
-  </form>
+  {% endcall %}
 
   {# Everything the live filters, the header sorts and the paging replace; the same markup is the results-only response. #}
-  <div id="queue-results">
-    {% include "_queue_results.html" %}
-  </div>
+  {% call results(results_id) %}{% include "_queue_results.html" %}{% endcall %}
 </div>
 {% endblock %}

@@ -1,7 +1,9 @@
+{# A page that sets `list_path` (its address) and `results_id` (the wrapper its live filters swap) before including this gets
+   paging links that swap just the results (#390); without them they are plain links. #}
 {% if page.total_pages > 1 %}
 <nav class="pagination" aria-label="Pagination">
-  {% if page.has_previous %}<a href="{{ page.link(page.number - 1) }}"{% if hx_results %} hx-get="/tickets{{ page.link(page.number - 1) }}" hx-target="#queue-results" hx-swap="innerHTML show:top" hx-push-url="true"{% endif %}>&larr; Previous</a>{% endif %}
+  {% if page.has_previous %}<a href="{{ page.link(page.number - 1) }}"{% if list_path %} hx-get="{{ list_path }}{{ page.link(page.number - 1) }}" hx-target="#{{ results_id }}" hx-swap="innerHTML show:top" hx-push-url="true"{% endif %}>&larr; Previous</a>{% endif %}
   <span>Page {{ page.number }} of {{ page.total_pages }} &middot; {{ page.total_items }} total</span>
-  {% if page.has_next %}<a href="{{ page.link(page.number + 1) }}"{% if hx_results %} hx-get="/tickets{{ page.link(page.number + 1) }}" hx-target="#queue-results" hx-swap="innerHTML show:top" hx-push-url="true"{% endif %}>Next &rarr;</a>{% endif %}
+  {% if page.has_next %}<a href="{{ page.link(page.number + 1) }}"{% if list_path %} hx-get="{{ list_path }}{{ page.link(page.number + 1) }}" hx-target="#{{ results_id }}" hx-swap="innerHTML show:top" hx-push-url="true"{% endif %}>Next &rarr;</a>{% endif %}
 </nav>
 {% endif %}
