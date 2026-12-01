@@ -2420,6 +2420,10 @@ def _parse_day(value: Optional[str]) -> Optional[datetime]:
         raise HTTPException(status_code=400, detail="Dates look like 2026-10-31")
 
 
+ACTIVITY_RESULTS = "activity-results"  # the id of the wrapper the live filters swap
+ACTIVITY_SORTS = {"when": ("When", "desc")}  # the sortable columns: key -> (label, the direction a first click gives)
+
+
 @router.get("/activity-log", response_class=HTMLResponse)
 def view_activity_log(
     request: Request,
@@ -2428,14 +2432,18 @@ def view_activity_log(
     problems: bool = False,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
     """Sign-ins, failed sign-ins, lockouts, refused access and every state-changing
-    request, newest first. 'Problems only' shows failures, lockouts, refusals and
+    request, newest first (the When header flips it). 'Problems only' shows failures, lockouts, refusals and
     any request that came back as an error."""
-    query = select(ActivityLog).order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
+    sort, direction = checked_sort(sort, dir, ACTIVITY_SORTS)
+    newest_first = direction != "asc"
+    query = select(ActivityLog).order_by(*((ActivityLog.created_at.desc(), ActivityLog.id.desc()) if newest_first else (ActivityLog.created_at.asc(), ActivityLog.id.asc())))
     if event_type:
         query = query.where(ActivityLog.event_type == event_type)
     if actor and actor.strip():
@@ -2453,10 +2461,12 @@ def view_activity_log(
         query = query.where(ActivityLog.created_at < end + timedelta(days=1))
 
     rows_page = paginate(session, query, page, request.query_params)
+    results_only = wants_results_only(request, ACTIVITY_RESULTS)
     return templates.TemplateResponse(
         request,
-        "admin_activity_log.html",
+        "_activity_log_results.html" if results_only else "admin_activity_log.html",
         {
+            **list_context(request, "/admin/activity-log", ACTIVITY_RESULTS, ACTIVITY_SORTS, sort, direction),
             "page": rows_page,
             "event_types": ACTIVITY_EVENT_TYPES,
             "event_type": event_type,

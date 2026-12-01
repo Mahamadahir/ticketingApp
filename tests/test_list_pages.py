@@ -179,3 +179,47 @@ def test_audit_log_partial_is_refused_to_someone_who_cannot_open_the_page(client
     assert client.get("/admin/audit-log", headers=hx("audit-results")).status_code == 403
     client.post("/auth/logout")
     assert client.get("/admin/audit-log", headers=hx("audit-results"), follow_redirects=False).status_code in (303, 307, 401, 403)
+
+
+# ---- Activity log -------------------------------------------------------------------------------------------------
+
+ACTS = ["act-0", "act-1", "act-2"]
+
+
+def seed_activity(db_session):
+    from app.models import ActivityLog
+
+    for n, (event, who, status) in enumerate((("login_failed", "a@example.com", 401), ("request", "b@example.com", 200), ("request", "b@example.com", 500))):
+        db_session.add(ActivityLog(created_at=NOW - timedelta(days=3 - n), event_type=event, actor_email=who, status_code=status, detail=f"act-{n}"))
+    db_session.commit()
+
+
+def test_activity_log_partial_has_the_same_rows_as_the_full_page(client, db_session):
+    admin(client, db_session)
+    seed_activity(db_session)
+    for params in ({}, {"event_type": "request"}, {"actor": "b@"}, {"problems": "true"}, {"sort": "when", "dir": "asc", "event_type": "request"}):
+        full = client.get("/admin/activity-log", params=params).text
+        partial = client.get("/admin/activity-log", params=params, headers=hx("activity-results")).text
+        assert_a_partial(partial)
+        assert order(full, ACTS) == order(partial, ACTS) and order(full, ACTS), params
+    assert order(client.get("/admin/activity-log", params={"problems": "true"}).text, ACTS) == ["act-2", "act-0"]
+
+
+def test_activity_log_when_header_sorts_and_keeps_the_filters(client, db_session):
+    admin(client, db_session)
+    seed_activity(db_session)
+    assert order(client.get("/admin/activity-log", params={"event_type": "request"}).text, ACTS) == ["act-2", "act-1"]
+    asc = client.get("/admin/activity-log", params={"event_type": "request", "sort": "when", "dir": "asc"}).text
+    assert order(asc, ACTS) == ["act-1", "act-2"] and asc.count("aria-sort=") == 1
+    assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*event_type=request[^"]*dir=desc', asc)
+    assert "aria-sort" not in client.get("/admin/activity-log").text
+
+
+def test_activity_log_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial_needs_the_permission(client, db_session):
+    admin(client, db_session)
+    assert client.get("/admin/activity-log", params={"sort": "path"}).status_code == 422
+    assert client.get("/admin/activity-log", params={"dir": "up"}).status_code == 422
+    assert "<h1>Activity log</h1>" in client.get("/admin/activity-log", headers=hx("activity-results", **{"HX-Boosted": "true"})).text
+    client.post("/auth/logout")
+    set_role(db_session, login_as(client, "agent@example.com"), UserRole.AGENT)
+    assert client.get("/admin/activity-log", headers=hx("activity-results")).status_code == 403
