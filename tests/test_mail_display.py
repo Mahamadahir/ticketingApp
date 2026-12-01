@@ -135,7 +135,7 @@ def test_a_linked_logo_line_is_a_picture_line():
         assert is_picture_line(line)
         assert str(mail_html(f"a\n{line}\nb")) == "a\nb"
         assert mail_text(f"a\n{line}\nb") == "a\nb"
-    for line in ("[URGENT] printer down", "see [1]", "[Logo] <https://x.example> call me", "[Logo] <https://a.example><https://b.example>"):
+    for line in ("[URGENT] printer down", "see [1]", "[Logo] <https://x.example> call me", "[Logo] <https://a.example><https://b.example>", "[Logo]<ftp://x.example>"):
         assert not is_picture_line(line)
     assert "[URGENT] printer down" in str(mail_html("[URGENT] printer down"))
 

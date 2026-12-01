@@ -25,7 +25,7 @@ from markupsafe import Markup, escape
 # `<scheme:rest>` with no spaces inside. Plain `<a@b.c>` has no scheme and is left alone.
 _ANGLE = re.compile(r"<(tel:[^<>]*|[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>", re.IGNORECASE)
 # A bracketed name, optionally followed by one angle-bracket link (a linked logo: `[Rushton Family Law]<https://...>`).
-_PICTURE_LINE = re.compile(r"^\s*\[[^\[\]]*[A-Za-z][^\[\]]*\]\s*(?:<[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>)?\s*$")
+_PICTURE_LINE = re.compile(r"^\s*\[[^\[\]]*[A-Za-z][^\[\]]*\]\s*(?:<(?:https?:|mailto:)[^\s<>]*>)?\s*$")
 _LABEL_BEFORE = re.compile(r"(\S+)\s*$")  # the label of a link: the last token, spaces before `<` allowed
 _DOMAIN_LABEL = re.compile(r"^(?:https?://)?((?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,})(?::\d+)?(?:[/?#]\S*)?$", re.IGNORECASE)
 _LINK_SCHEMES = ("http", "https", "mailto")
@@ -122,7 +122,7 @@ def _tidy_line(line: str) -> Markup:
 
 
 def is_picture_line(line: str) -> bool:
-    """A line that is only a bracketed picture name with a letter in it (`[Vardags]`, `[cid:image001.png@01D...]`)."""
+    """A line that is only a bracketed picture name with a letter in it optionally followed by one http, https or mailto link in angle brackets, a linked logo (`[Rushton Family Law]<https://...>`) (`[Vardags]`, `[cid:image001.png@01D...]`)."""
     return bool(_PICTURE_LINE.match(line))
 
 
