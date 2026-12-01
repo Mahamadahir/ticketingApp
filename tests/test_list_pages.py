@@ -14,6 +14,7 @@ from app.audit import log_action
 from app.models import UserRole
 from app.templating import templates
 from tests.conftest import login_as, set_role
+from tests.test_feedback_views import desk_with_feedback  # noqa: F401  (a fixture)
 
 NOW = datetime.now(timezone.utc)
 
@@ -223,3 +224,38 @@ def test_activity_log_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial
     client.post("/auth/logout")
     set_role(db_session, login_as(client, "agent@example.com"), UserRole.AGENT)
     assert client.get("/admin/activity-log", headers=hx("activity-results")).status_code == 403
+
+
+# ---- Feedback -----------------------------------------------------------------------------------------------------
+
+COMMENTS = ["Ann was brilliant", "Bob was slow", "Nobody answered the robot"]  # ratings 5, 2, 1, given in that order
+
+
+def test_feedback_partial_has_the_same_rows_as_the_full_page(client, db_session, desk_with_feedback):
+    for params in ({}, {"rating": "2"}, {"sort": "rating"}, {"sort": "time", "dir": "asc"}):
+        full = client.get("/admin/feedback", params=params).text
+        partial = client.get("/admin/feedback", params=params, headers=hx("feedback-results")).text
+        assert_a_partial(partial)
+        assert order(full, COMMENTS) == order(partial, COMMENTS) and order(full, COMMENTS), params
+    assert order(client.get("/admin/feedback", params={"rating": "2"}).text, COMMENTS) == ["Bob was slow"]
+
+
+def test_feedback_headers_sort_by_time_and_rating(client, db_session, desk_with_feedback):
+    assert order(client.get("/admin/feedback").text, COMMENTS) == COMMENTS[::-1]  # newest first, as before
+    by_time_asc = client.get("/admin/feedback", params={"sort": "time", "dir": "asc"}).text
+    assert order(by_time_asc, COMMENTS) == COMMENTS and by_time_asc.count("aria-sort=") == 1
+    lowest = client.get("/admin/feedback", params={"sort": "rating"}).text  # a first click on Rating: lowest first
+    assert order(lowest, COMMENTS) == ["Nobody answered the robot", "Bob was slow", "Ann was brilliant"] and 'aria-sort="ascending"' in lowest
+    highest = client.get("/admin/feedback", params={"sort": "rating", "dir": "desc"}).text
+    assert order(highest, COMMENTS) == COMMENTS and 'aria-sort="descending"' in highest
+    assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*dir=desc', lowest)
+    assert "aria-sort" not in client.get("/admin/feedback").text
+
+
+def test_feedback_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial_needs_the_permission(client, db_session, desk_with_feedback):
+    assert client.get("/admin/feedback", params={"sort": "comment"}).status_code == 422
+    assert client.get("/admin/feedback", params={"sort": "rating", "dir": "x"}, headers=hx("feedback-results")).status_code == 422
+    assert "<h1>Feedback</h1>" in client.get("/admin/feedback", headers=hx("feedback-results", **{"HX-Boosted": "true"})).text
+    client.post("/auth/logout")
+    login_as(client, "bob@example.com")  # an agent: Admin > Feedback is not his page, only My feedback is
+    assert client.get("/admin/feedback", headers=hx("feedback-results")).status_code == 403

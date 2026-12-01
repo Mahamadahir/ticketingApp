@@ -110,7 +110,7 @@ from app.email_templates import (
     save_template,
 )
 from app.database import get_session
-from app.feedback import feedback_page, resolvers_with_feedback
+from app.feedback import SORTS as feedback_sorts, feedback_page, resolvers_with_feedback
 from app.forms import MAX_MESSAGE_LENGTH, optional_int
 from app.followers import InvalidEmail, normalise_email
 from app import treat_as_empty
@@ -783,24 +783,34 @@ def create_team(
     return RedirectResponse(f"/admin/teams?team={team.id}", status_code=303)
 
 
+FEEDBACK_RESULTS = "feedback-results"  # the id of the wrapper the live filters swap
+FEEDBACK_SORTS = feedback_sorts  # Time and Rating (app/feedback.py)
+
+
 @router.get("/feedback", response_class=HTMLResponse)
 def view_feedback(
     request: Request,
     agent: Optional[str] = None,
     rating: Optional[str] = None,
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
     agent_id, chosen_rating = optional_int(agent), optional_int(rating)
-    entries = feedback_page(session, user, page, request.query_params, agent_id=agent_id, rating=chosen_rating)
+    sort, direction = checked_sort(sort, dir, FEEDBACK_SORTS)
+    entries = feedback_page(session, user, page, request.query_params, agent_id=agent_id, rating=chosen_rating, sort=sort, direction=direction)
     # Current agents plus anyone who has feedback (a resolver since demoted still has to be filterable).
     agents = resolvers_with_feedback(session)
     names = {u.id: u for u in agents}
     return templates.TemplateResponse(
         request,
-        "admin_feedback.html",
-        {"page": entries, "agents": agents, "names": names, "agent": agent_id, "rating": chosen_rating, "user": user},
+        "_feedback_results.html" if wants_results_only(request, FEEDBACK_RESULTS) else "admin_feedback.html",
+        {
+            **list_context(request, "/admin/feedback", FEEDBACK_RESULTS, FEEDBACK_SORTS, sort, direction),
+            "page": entries, "agents": agents, "names": names, "agent": agent_id, "rating": chosen_rating, "user": user,
+        },
     )
 
 

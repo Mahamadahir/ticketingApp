@@ -1,0 +1,27 @@
+{# Admin > Feedback's results: swapped alone into the results wrapper by the live filters, the Time and Rating headers and the
+   paging, and included by admin_feedback.html, so the full page and the partial are one markup. #}
+{% from "_list_macros.html" import sort_header %}
+{% if page.items %}
+<div class="table-box">
+  <table class="table log-table">
+    <thead>
+      <tr>{{ sort_header("Time", "time", sort, direction, header_link, results_id, sorts["time"][1]) }}<th>Ticket</th><th>Resolved by</th>{{ sort_header("Rating", "rating", sort, direction, header_link, results_id, sorts["rating"][1]) }}<th>Comment</th></tr>
+    </thead>
+    <tbody>
+      {% for f, t in page.items %}
+      <tr>
+        <td>{{ f.created_at|local_time }}</td>
+        <td><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }}</td>
+        <td>{% if f.resolved_by_id %}{% set a = names.get(f.resolved_by_id) %}{{ (a.display_name or a.email) if a else "Unknown" }}{% else %}Resolved automatically{% endif %}</td>
+        <td><span class="chip {{ 't-green' if f.rating >= 4 else ('t-amber' if f.rating == 3 else 't-red') }}">{{ f.rating }} / 5</span>{% if f.from_reaction %} <span class="chip t-gray">from a reaction</span>{% endif %}</td>
+        <td>{{ f.comment }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><strong>No feedback yet.</strong><span>Ratings appear here when requesters rate a resolved ticket.</span></div>
+{% endif %}
+
+{% include "_pagination.html" %}
