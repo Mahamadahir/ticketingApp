@@ -447,3 +447,15 @@ def test_a_thank_you_with_a_linked_mobile_signature_is_still_a_thank_you(db_sess
     safelink = "https://gbr01.safelinks.protection.outlook.com/?url=https%3A%2F%2Faka.ms%2Fo0ukef&data=05%7C02%7C" + "a" * 400 + "&reserved=0"
     assert is_thanks_reply(db_session, f"Thanks\n\nGet Outlook for iOS<{safelink}>")
     assert not is_thanks_reply(db_session, f"Thanks, can you also look at the scanner? <{safelink}> " + "x" * 80)
+
+
+def test_link_stripping_is_linear_and_a_huge_reply_is_never_scanned(db_session):
+    from app.thanks_rules import MAX_RAW_SCAN, scannable_text
+
+    add_rule(db_session, "contains", "thanks", 200, "admin@example.com")
+    started = time.monotonic()
+    assert not is_thanks_reply(db_session, "thanks" + " " * (MAX_RAW_SCAN - 10) + "<x")  # long run of spaces, no link
+    assert scannable_text(" " * 15000 + "<x") is None  # under the raw cap, over the text cap
+    assert scannable_text("thanks <https://x.example/" + "a" * MAX_RAW_SCAN + ">") is None
+    assert time.monotonic() - started < 2
+    assert scannable_text("Thanks <https://x.example/a> <ftp://y>") == "Thanks <ftp://y>"

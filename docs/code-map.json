@@ -8113,6 +8113,7 @@
         "pending_candidates",
         "record_candidate",
         "rule_matches",
+        "scannable_text",
         "set_rule_enabled",
         "update_rule"
       ],

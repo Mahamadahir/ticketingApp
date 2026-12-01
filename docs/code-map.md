@@ -1847,7 +1847,7 @@ Thank-you rules and their review queue (phase 4E-2). Nothing here commits.
 File: `app/thanks_rules.py`
 
 - Classes: `ThanksRuleError`
-- Functions: `add_rule`, `all_rules`, `candidate_to_rule`, `clean_pattern`, `clean_rule`, `describe`, `dismiss_candidate`, `enabled_rules`, `is_thanks_reply`, `normalise_pattern`, `normalise_text`, `pending_candidates`, `record_candidate`, `rule_matches`, `set_rule_enabled`, `update_rule`
+- Functions: `add_rule`, `all_rules`, `candidate_to_rule`, `clean_pattern`, `clean_rule`, `describe`, `dismiss_candidate`, `enabled_rules`, `is_thanks_reply`, `normalise_pattern`, `normalise_text`, `pending_candidates`, `record_candidate`, `rule_matches`, `scannable_text`, `set_rule_enabled`, `update_rule`
 - Imports: `app.mail_display`, `app.models`
 - Imported by: `app.reopening`, `app.routers.admin`, `app.splitting`, `app.teams_intake`, `app.treat_as_empty`
 - Tests: `test_mailbox_reply_notice.py`, `test_teams_followups.py`, `test_teams_intake.py`, `test_thanks_rules.py`, `test_treat_as_empty.py`
