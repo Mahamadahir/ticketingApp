@@ -92,6 +92,8 @@ def test_checked_sort_fills_the_default_direction_and_refuses_unknown_values():
     assert list_views.checked_sort("", "", sorts) == ("", "")
     assert list_views.checked_sort(None, None, sorts) == ("", "")
     assert list_views.checked_sort("time", "", sorts) == ("time", "desc")
+    assert list_views.checked_sort("", "", sorts, "time") == ("time", "desc")  # the page's own order is a column
+    assert list_views.checked_sort("rating", "", sorts, "time") == ("rating", "asc")
     assert list_views.checked_sort("rating", "desc", sorts) == ("rating", "desc")
     for bad in (("nope", ""), ("time", "sideways")):
         with pytest.raises(HTTPException) as refused:
@@ -118,6 +120,20 @@ def order(html: str, markers: list[str]) -> list[str]:
 
 def hx(target: str, **extra) -> dict:
     return {"HX-Request": "true", "HX-Target": target, **extra}
+
+
+def assert_default_marked(page: str, aria: str, first_click: str):
+    """With no sort chosen the page's own order is a column: its header shows the arrow, and the first click flips it."""
+    assert page.count("aria-sort=") == 1 and f'aria-sort="{aria}"' in page and first_click in page
+
+
+def test_the_sort_inputs_travel_with_the_results_so_a_header_click_cannot_leave_them_stale(client, db_session):
+    admin(client, db_session)
+    seed_audit(db_session)
+    partial = client.get("/admin/audit-log", params={"sort": "time", "dir": "asc"}, headers=hx("audit-results")).text
+    assert 'form="audit-filters" name="sort" value="time"' in partial and 'form="audit-filters" name="dir" value="asc"' in partial
+    full = client.get("/admin/audit-log", params={"sort": "time", "dir": "asc"}).text
+    assert 'id="audit-filters"' in full and full.index('id="audit-results"') < full.index('form="audit-filters" name="sort"')
 
 
 def assert_a_partial(partial: str):
@@ -163,7 +179,7 @@ def test_audit_log_time_header_sorts_both_ways_and_keeps_the_filters(client, db_
     assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*entity_type=ticket[^"]*dir=desc', asc)
     desc = client.get("/admin/audit-log", params={"sort": "time", "dir": "desc"}).text
     assert order(desc, DETAILS) == ["detail-2", "detail-1", "detail-0"] and 'aria-sort="descending"' in desc
-    assert "aria-sort" not in client.get("/admin/audit-log").text
+    assert_default_marked(client.get("/admin/audit-log").text, "descending", "sort=time&amp;dir=asc")
     assert 'name="sort" value="time"' in asc and 'name="dir" value="asc"' in asc  # a filter change keeps the sort
 
 
@@ -213,7 +229,7 @@ def test_activity_log_when_header_sorts_and_keeps_the_filters(client, db_session
     asc = client.get("/admin/activity-log", params={"event_type": "request", "sort": "when", "dir": "asc"}).text
     assert order(asc, ACTS) == ["act-1", "act-2"] and asc.count("aria-sort=") == 1
     assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*event_type=request[^"]*dir=desc', asc)
-    assert "aria-sort" not in client.get("/admin/activity-log").text
+    assert_default_marked(client.get("/admin/activity-log").text, "descending", "sort=when&amp;dir=asc")
 
 
 def test_activity_log_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial_needs_the_permission(client, db_session):
@@ -259,7 +275,7 @@ def test_users_person_header_sorts_both_ways_and_keeps_the_filters(client, db_se
     assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*q=lp.example[^"]*dir=desc', first)
     flipped = client.get("/admin/users", params={"q": "lp.example", "sort": "person", "dir": "desc"}).text
     assert order(flipped, PEOPLE) == PEOPLE[::-1] and 'aria-sort="descending"' in flipped
-    assert "aria-sort" not in client.get("/admin/users").text
+    assert_default_marked(client.get("/admin/users").text, "ascending", "sort=person&amp;dir=desc")
     stranded = client.get("/admin/users", params={"inactive": "open_tickets", "sort": "person"}).text
     assert 'name="inactive" value="open_tickets"' in stranded and 'name="sort" value="person"' in stranded
 
@@ -297,7 +313,7 @@ def test_feedback_headers_sort_by_time_and_rating(client, db_session, desk_with_
     highest = client.get("/admin/feedback", params={"sort": "rating", "dir": "desc"}).text
     assert order(highest, COMMENTS) == COMMENTS and 'aria-sort="descending"' in highest
     assert re.search(r'aria-sort="ascending">\s*<a class="th-sort" href="[^"]*dir=desc', lowest)
-    assert "aria-sort" not in client.get("/admin/feedback").text
+    assert_default_marked(client.get("/admin/feedback").text, "descending", "sort=time&amp;dir=asc")
 
 
 def test_feedback_unknown_sort_is_422_boosted_gets_the_frame_and_the_partial_needs_the_permission(client, db_session, desk_with_feedback):

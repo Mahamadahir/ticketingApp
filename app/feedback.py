@@ -19,7 +19,8 @@ SORTS = {"time": ("Time", "desc"), "rating": ("Rating", "asc")}
 
 
 def _order(sort: str, direction: str):
-    """ORDER BY terms for a header sort; every one ends on the id in the same direction, so paging is stable."""
+    """ORDER BY terms for a header sort; every one ends on the id, so paging is stable (a rating sort breaks ties by
+    newest first)."""
     pick = (lambda column: column.desc()) if direction == "desc" else (lambda column: column.asc())
     if sort == "rating":
         return [pick(TicketFeedback.rating), TicketFeedback.created_at.desc(), pick(TicketFeedback.id)]

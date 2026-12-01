@@ -1,6 +1,7 @@
 {# The activity log's results: swapped alone into the results wrapper by the live filters, the When header and the paging,
    and included by admin_activity_log.html, so the full page and the partial are one markup. #}
-{% from "_list_macros.html" import sort_header %}
+{% from "_list_macros.html" import sort_header, sort_inputs %}
+{{ sort_inputs("activity-filters", sort, direction) }}
 {% if page.items %}
 <div class="table-box">
   <table class="table log-table">

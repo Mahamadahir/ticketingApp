@@ -7,9 +7,8 @@
 {% set tab = "people" %}
 {% include "_users_head.html" %}
 
-{% call filter_bar("/admin/users", results_id, "Filter users", cls="pp-filters") %}
+{% call filter_bar("/admin/users", results_id, "Filter users", cls="pp-filters", id="users-filters") %}
   {% if only_stranded %}<input type="hidden" name="inactive" value="open_tickets" />{% endif %}
-  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}" /><input type="hidden" name="dir" value="{{ direction }}" />{% endif %}
   <label class="field pp-q">Search <input type="search" name="q" value="{{ filters.q }}" placeholder="Name or email" /></label>
   <label class="field">Role
     <select name="role">

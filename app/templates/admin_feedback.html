@@ -9,8 +9,7 @@
   <p>Ratings and comments from requesters, kept with the agent who resolved the ticket. Comments are personal data.</p>
 </header>
 
-{% call filter_bar("/admin/feedback", results_id, "Filter feedback") %}
-  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}" /><input type="hidden" name="dir" value="{{ direction }}" />{% endif %}
+{% call filter_bar("/admin/feedback", results_id, "Filter feedback", id="feedback-filters") %}
   <label class="field">Agent
     <select name="agent">
       <option value="">Any agent</option>

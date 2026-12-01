@@ -24,6 +24,12 @@
 </th>
 {% endmacro %}
 
+{# The sort in force, as hidden inputs tied to the filter form (`form=` ties them from outside it), so a filter change keeps
+   it. Put it inside the results partial: a header click swaps the results, so the inputs follow the swap and never go stale. #}
+{% macro sort_inputs(form_id, sort, direction) %}
+{% if sort %}<input type="hidden" form="{{ form_id }}" name="sort" value="{{ sort }}" /><input type="hidden" form="{{ form_id }}" name="dir" value="{{ direction }}" />{% endif %}
+{% endmacro %}
+
 {# An agent's status chip: the one label and tone per status (app/status_display.py). `merged_refs` (id -> reference), when the
    page has it, turns a merged ticket's chip into "Merged into INC-8". #}
 {% macro status_chip(ticket, merged_refs=none) %}

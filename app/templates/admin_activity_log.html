@@ -14,8 +14,7 @@
   users and teams are in the Audit log.
 </p>
 
-{% call filter_bar("/admin/activity-log", results_id, "Filter the activity log") %}
-  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}" /><input type="hidden" name="dir" value="{{ direction }}" />{% endif %}
+{% call filter_bar("/admin/activity-log", results_id, "Filter the activity log", id="activity-filters") %}
   <label class="field">Event
     <select name="event_type">
       <option value="">Any</option>

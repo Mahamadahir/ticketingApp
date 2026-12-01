@@ -279,7 +279,7 @@ def list_users(
             },
         )
 
-    sort, direction = checked_sort(sort, dir, USERS_SORTS)
+    sort, direction = checked_sort(sort, dir, USERS_SORTS, "person")
     query = select(User).order_by(*((User.email.desc(), User.id.desc()) if direction == "desc" else (User.email.asc(), User.id.asc())))
     # Inactive agents who still hold open tickets: the tickets need a new assignee (#158).
     only_stranded = inactive == "open_tickets"
@@ -807,7 +807,7 @@ def view_feedback(
     session: Session = Depends(get_session),
 ):
     agent_id, chosen_rating = optional_int(agent), optional_int(rating)
-    sort, direction = checked_sort(sort, dir, FEEDBACK_SORTS)
+    sort, direction = checked_sort(sort, dir, FEEDBACK_SORTS, "time")
     entries = feedback_page(session, user, page, request.query_params, agent_id=agent_id, rating=chosen_rating, sort=sort, direction=direction)
     # Current agents plus anyone who has feedback (a resolver since demoted still has to be filterable).
     agents = resolvers_with_feedback(session)
@@ -840,7 +840,7 @@ def view_audit_log(
     session: Session = Depends(get_session),
 ):
     parsed_subject_user_id = optional_int(subject_user_id)
-    sort, direction = checked_sort(sort, dir, AUDIT_SORTS)
+    sort, direction = checked_sort(sort, dir, AUDIT_SORTS, "time")
 
     newest_first = direction != "asc"  # the default, and what a blank sort means
     query = select(AuditLog).order_by(*((AuditLog.created_at.desc(), AuditLog.id.desc()) if newest_first else (AuditLog.created_at.asc(), AuditLog.id.asc())))
@@ -2459,7 +2459,7 @@ def view_activity_log(
     """Sign-ins, failed sign-ins, lockouts, refused access and every state-changing
     request, newest first (the When header flips it). 'Problems only' shows failures, lockouts, refusals and
     any request that came back as an error."""
-    sort, direction = checked_sort(sort, dir, ACTIVITY_SORTS)
+    sort, direction = checked_sort(sort, dir, ACTIVITY_SORTS, "when")
     newest_first = direction != "asc"
     query = select(ActivityLog).order_by(*((ActivityLog.created_at.desc(), ActivityLog.id.desc()) if newest_first else (ActivityLog.created_at.asc(), ActivityLog.id.asc())))
     if event_type:

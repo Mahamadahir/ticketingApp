@@ -23,12 +23,16 @@ def wants_results_only(request: Request, results_id: str) -> bool:
     )
 
 
-def checked_sort(sort: str | None, direction: str | None, sorts: Mapping[str, tuple]) -> tuple[str, str]:
+def checked_sort(sort: str | None, direction: str | None, sorts: Mapping[str, tuple], default: str = "") -> tuple[str, str]:
     """Validate ?sort and ?dir against a page's whitelist and return both, the direction filled in with the column's
-    default. A blank sort is the page's own order (both come back blank). An unknown value is a 422."""
+    default. A blank sort is the page's own order: both come back blank, or, when the page's own order is one of its
+    columns (`default`, e.g. newest first by Time), that column at its default direction, so its header shows the arrow
+    and the first click flips it. An unknown value is a 422."""
     sort, direction = (sort or "").strip(), (direction or "").strip()
     if (sort and sort not in sorts) or direction not in ("", *DIRECTIONS):
         raise HTTPException(status_code=422, detail="Unknown sort or direction")
+    if not sort and default:
+        return default, direction or sorts[default][1]
     return sort, ((direction or sorts[sort][1]) if sort else "")
 
 

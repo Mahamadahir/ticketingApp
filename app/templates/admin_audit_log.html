@@ -9,8 +9,7 @@
   <p>The named actions on tickets, users, teams and settings: who did what, and to what.</p>
 </header>
 
-{% call filter_bar("/admin/audit-log", results_id, "Filter the audit log") %}
-  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}" /><input type="hidden" name="dir" value="{{ direction }}" />{% endif %}
+{% call filter_bar("/admin/audit-log", results_id, "Filter the audit log", id="audit-filters") %}
   <label class="field">Type
     <select name="entity_type">
       <option value="">All</option>

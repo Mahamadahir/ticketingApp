@@ -1,6 +1,7 @@
 {# Admin > Users' results: swapped alone into the results wrapper by the live filters, the Person header and the paging, and
    included by admin_users.html, so the full page and the partial are one markup. #}
-{% from "_list_macros.html" import sort_header %}
+{% from "_list_macros.html" import sort_header, sort_inputs %}
+{{ sort_inputs("users-filters", sort, direction) }}
 <div class="table-box">
   <table class="table pp-table">
     <caption class="sr-only">Users</caption>
