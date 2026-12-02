@@ -46,7 +46,8 @@ def _htmx_partial(request: Request) -> dict:
     back as its content block only. base.html reads this and leaves out the header and scripts.
     Every full page an htmx request gets today targets <main>; htmx sends no HX-Target for it
     because <main> has no id, so the header alone is the rule."""
-    return {"htmx_partial": is_htmx(request) and not is_boosted(request)}
+    # A history restore (Back after a pushed address) asks for the whole page and swaps it into <body>.
+    return {"htmx_partial": is_htmx(request) and not is_boosted(request) and "HX-History-Restore-Request" not in request.headers}
 
 
 templates = Jinja2Templates(directory="app/templates", context_processors=[_htmx_partial])

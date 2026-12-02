@@ -458,15 +458,16 @@ def at_risk_percent(session: Session) -> int:
     return value if value is not None and 0 < value < 100 else 25
 
 
-def breach_order(default_lead_days: int):
+def breach_order(default_lead_days: int, descending: bool = False):
     """The "Time to breach" sort: every ticket with a running clock first, soonest breach first (a breached ticket's
     deadline is in the past, so the most overdue comes first), untriaged ones included and not pinned; then the tickets
-    with no running clock (paused, no target, backdated, finished). Same clock as `queue_order` and the SLA chip."""
+    with no running clock (paused, no target, backdated, finished). Same clock as `queue_order` and the SLA chip.
+    `descending` (the header sort's second click) puts the furthest deadline first among the running ones."""
     _paused, next_due, finished = _clock_terms(default_lead_days)
     running = and_(next_due.is_not(None), ~finished, Ticket.is_backdated.is_(False))
     return [
         case((running, 0), else_=1),
-        case((running, next_due)).asc().nulls_last(),
+        (case((running, next_due)).desc() if descending else case((running, next_due)).asc()).nulls_last(),
         Ticket.priority.asc().nulls_last(),
         Ticket.updated_at.desc(),
         Ticket.id.desc(),
