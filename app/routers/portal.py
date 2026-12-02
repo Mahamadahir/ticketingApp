@@ -174,7 +174,8 @@ def _render_new_form(
             "mailbox_can_other": chosen is not None and offers_someone_elses(chosen),
             "mailbox_form": mailbox_rows[0],  # the one window; the people are the rows' targets
             "mailbox_targets": [(r.target_object_id, r.target_name) for r in mailbox_rows if r.target_object_id],
-            "mailbox_max_people": portal_mailbox.MAX_PEOPLE,
+            # A mailbox has one forwarding setting, so forwarding is to one person; access can be given to several (#397).
+            "mailbox_max_people": 1 if mailbox_mode == "forwarding" else portal_mailbox.MAX_PEOPLE,
             "mailbox_error": form_error,
             "mailbox_confirm_text": confirm_text,
             "mailbox_zone": zone_for_user(session, user),

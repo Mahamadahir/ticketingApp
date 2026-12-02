@@ -22,7 +22,7 @@
         <input type="search" id="{{ pp }}-q" name="q" autocomplete="off" maxlength="100" aria-describedby="{{ pp }}-q-hint"
                hx-get="/portal/people" hx-trigger="input changed delay:300ms, search" hx-target="#{{ pp }}-results" hx-swap="innerHTML" hx-sync="this:replace" />
       </label>
-      <p class="nr-hint" id="{{ pp }}-q-hint">Only people in the organisation who have a mailbox are listed. Choose each person in turn: up to {{ mailbox_max_people }}.</p>
+      <p class="nr-hint" id="{{ pp }}-q-hint">Only people in the organisation who have a mailbox are listed. {% if mailbox_max_people > 1 %}Choose each person in turn: up to {{ mailbox_max_people }}.{% else %}Mail can be forwarded to one person at a time.{% endif %}</p>
       <div id="{{ pp }}-results" aria-live="polite"></div>
       <noscript><p class="error">Choosing a person needs scripts switched on in your browser.</p></noscript>
     </div>

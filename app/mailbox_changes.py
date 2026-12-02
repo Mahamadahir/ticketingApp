@@ -1125,8 +1125,9 @@ def cancel_request_by_requester(session: Session, ticket: Ticket, actor_email: s
     session.flush()
     remaining = [c for c in changes if c.state != MAILBOX_CANCELLED]
     note = "You cancelled this request before it started, so nothing was changed."
-    if any(c.applied_at is not None for c in remaining):
-        note = "The part of this request that had not started was cancelled. " + _applied_note(session, remaining[0], remaining[1:]) + "."
+    made = [c for c in remaining if c.applied_at is not None]
+    if made:
+        note = "The part of this request that had not started was cancelled. " + _applied_note(session, made[0], made[1:]) + "."
     _resolve(session, ticket, note, None, remaining)
     return len(waiting)
 

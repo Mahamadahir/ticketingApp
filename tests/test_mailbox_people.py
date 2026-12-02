@@ -76,6 +76,12 @@ def test_the_people_are_chips_each_with_its_own_hidden_fields_and_the_page_says_
     assert page.count('id="mb-table"') == 0 and "Add another" not in page  # the form is the single-window form again
 
 
+def test_the_forwarding_form_offers_one_person_because_a_mailbox_has_one_forwarding_setting(client, db_session, world, people):
+    signed_in(client, db_session)
+    page = client.get(f"/portal/new?request_type_id={world.no_group.id}").text
+    assert 'id="mb-chips"' in page and 'data-max="1"' in page and "forwarded to one person at a time" in page
+
+
 def test_two_people_make_one_request_with_a_change_for_each(client, db_session, world, own_access, people):
     signed_in(client, db_session)
     response = post(client, own_access, [ANDY_OID, HODHAN_OID])

@@ -499,8 +499,8 @@ def submit_rows(
     session: Session, user: User, request_type: RequestType, rows: list[ForwardingForm], now: Optional[datetime] = None,
 ) -> list[Ticket]:
     """Checks every row (`prepare`), insists on the confirmations (ConfirmNoCopy or ConfirmAccess, with every row's warning), and raises
-    one request for each group of rows (self-triaged; someone else's mailbox goes through approval, once for each request), linked to
-    each other as related tickets. Raises MailboxFormError with nothing written. Does not commit; on any refusal the caller rolls back."""
+    one request for each group of rows (self-triaged; someone else's mailbox goes through approval, once for each request; the portal's
+    rows all share one window, so it is one group). Raises MailboxFormError with nothing written. Does not commit; on any refusal the caller rolls back."""
     prepared = prepare(session, user, request_type, rows, now)
     if prepared.warnings:
         raise warning_error(prepared.warnings, len(rows), "Person")
