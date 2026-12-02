@@ -476,6 +476,8 @@ def prepare(
     for number, form in enumerate(rows, 1):
         try:
             people.append(_people_of_row(session, user, request_type, form, forwarding))
+        except OwnerRefused:
+            raise  # about the mailbox owner, the same for every person: no "Person N" label
         except MailboxFormError as error:
             raise in_row(error, number, len(rows), "Person")
     # Every mailbox the form touches is locked in one fixed order before any time or overlap is looked at: two forms for the same
@@ -873,7 +875,7 @@ def approval_summary(session: Session, ticket: Ticket) -> str:
     what = " and ".join(sorted({ACCESS_LABELS.get(c.kind, "mail forwarding") if c.kind != "forwarding" else "mail forwarding" for c in changes}))
     first = changes[0]
     zone = zone_for_user(session, owner) if owner is not None else "UTC"
-    if first.target_address.strip().lower() not in identity.addresses_of(session, ticket.requester_email):
+    if len({c.target_address.strip().lower() for c in changes}) == 1 and first.target_address.strip().lower() not in identity.addresses_of(session, ticket.requester_email):
         grantee = identity.person_for_address(session, first.target_address)  # asked for a third person (#325): say who gets it
         what += f" for {grantee.display_name if grantee is not None and grantee.display_name else first.target_address}"
     people = list(dict.fromkeys(c.target_address.strip().lower() for c in changes))

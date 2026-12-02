@@ -35,7 +35,7 @@ from app.models import (
 )
 from app.people_directory import DirectoryError, Person, resolve
 from app.portal_mailbox import (
-    ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, TOO_MANY_ROWS, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
+    ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
 )
 from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
@@ -361,8 +361,11 @@ def _write(session: Session, agent: User, ticket: Ticket, prepared: Prepared) ->
             for part, group in targets:
                 kinds = {kind for spec in group.rows for kind in spec.kinds}
                 if request_type.mailbox_action not in kinds and len(kinds) == 1:
-                    part.request_type_id = None
-                    _set_request_type(session, part, next(iter(kinds)), agent)
+                    match = _matching_type(session, next(iter(kinds)))  # only when there is one: never leave a part with no type
+                    if match is not None:
+                        part.request_type_id = match.id
+                        session.add(part)
+                        record_event(session, part, EVENT_REQUEST_TYPE, agent.email, to_value=match.name, detail="set up as a mailbox change")
     made: list[MailboxChange] = []
     for target, group in targets:
         kinds = list(dict.fromkeys(kind for spec in group.rows for kind in spec.kinds))
