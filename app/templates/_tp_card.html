@@ -288,24 +288,35 @@
   </form>
   {% endif %}
 
+  {% elif card == "mailbox" and mailbox_card and not mailbox_card.family %}
+  {# Set up mailbox change (#364, #397): a ticket whose kind of request is not a mailbox one first asks which kind, then shows only that kind. #}
+  <div class="tp-form mb-agent">
+    <p class="note">What kind of change is this? The card then shows only that kind.</p>
+    <div class="rq-actions">
+      {% for key, label in (("forwarding", "Forward mail"), ("access", "Mailbox access")) %}
+      <a class="btn" href="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-get="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-target="#tp-card" hx-select="#tp-card" hx-select-oob="#tp-chips" hx-push-url="false">{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
   {% elif card == "mailbox" and mailbox_card %}
-  {# Set up mailbox change (#364, #397, app/agent_mailbox.py): for a request that arrived by email or Teams. A table of rows (the portal's
-     _mailbox_rows.html; the form's id and the table's ids are what static/mailbox-form.js looks up). A plain POST that also works with
-     htmx, like the other cards. The first send only CHECKS: the block below lists the requests the rows make (several split this ticket
-     into parts) and the warnings, and the changes are made only when its Confirm is sent with the token. #}
-  {% set mb_mode = "agent" %}{% set mb_rows = mailbox_card.rows %}{% set mb_blank = mailbox_card.blank %}{% set mb_kinds = mailbox_card.kinds %}{% set mb_can_other = false %}
+  {# Set up mailbox change (#364, #397, app/agent_mailbox.py): for a request that arrived by email or Teams. One kind of change on the card
+     (`mailbox_card.family`: forwarding or access), a bordered block for each change (_mailbox_agent_rows.html; static/mailbox-rows.js). A plain
+     POST that also works with htmx, like the other cards. The first send only CHECKS: the block below lists the requests the changes make
+     (several split this ticket into parts) and the warnings, and the changes are made only when its Confirm is sent with the token. #}
+  {% set mb_family = mailbox_card.family %}{% set mb_rows = mailbox_card.rows %}{% set mb_blank = mailbox_card.blank %}{% set mb_kinds = mailbox_card.kinds %}
   {% set mailbox_zone = mailbox_card.zone %}{% set quarter_times = mailbox_card.quarter_times %}{% set mailbox_max_days = mailbox_card.max_days %}{% set mailbox_max_rows = mailbox_card.max_rows %}
   <form class="tp-form mb-agent mb-form" id="mb-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/set-up" hx-post="/tickets/{{ ticket.number }}/mailbox/set-up" hx-target="main" hx-swap="innerHTML" data-zone="{{ mailbox_zone }}">
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Check</button>
-    <p class="note">For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a row for each person or time. Rows with the same mailbox and the same From and To are one request; with more than one request this ticket is split into one part for each. The mailbox owner gets one email when it is set up, saying that IT set it up.</p>
+    <p class="note">For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same mailbox and the same From and To are one request, and more than one request splits this ticket into a part for each. The mailbox owner gets one email when it is set up.</p>
     {% if card_error and not mailbox_card.check %}<p class="error" role="alert">{{ card_error }}</p>{% endif %}
 
-    {% include "_mailbox_rows.html" %}
+    {% include "_mailbox_agent_rows.html" %}
 
     <label>How you confirmed this request (required; it applies to every request below)
       <textarea name="note" rows="2" maxlength="{{ mailbox_card.max_note }}" placeholder="For example: Confirmed by phone with the owner, 10:05" required>{{ mailbox_card.form.note }}</textarea>
     </label>
-    <p class="note">The note goes on the ticket (on each part, when it is split) for the team and in the audit log. The requester and the mailbox owner do not see it.</p>
+    <p class="note">The note goes on the ticket (on each part, when it is split) and in the audit log. The requester and the mailbox owner do not see it.</p>
 
     <button type="submit" class="btn btn-primary">Check</button>
     {% if mailbox_card.check %}
@@ -317,16 +328,16 @@
           {% for g in check.groups %}
           <li>
             <strong>{{ g.owner.name }}'s mailbox ({{ g.owner.mail }})</strong>, from {{ g.start }} until {{ g.end }}
-            <ul>{% for r in g.rows %}<li>{{ r.person.name }}: {{ r.what }} <span class="note">(row {{ r.number }})</span></li>{% endfor %}</ul>
+            <ul>{% for r in g.rows %}<li>{{ r.person.name }}: {{ r.what }} <span class="note">(change {{ r.number }})</span></li>{% endfor %}</ul>
           </li>
           {% endfor %}
         </ol>
         {% if check.warnings %}
         <div class="mb-warnings">
-          {% for number, kind, words in check.warnings %}<p><strong>{% if mailbox_card.rows|length > 1 %}Row {{ number }}: {% endif %}</strong>{{ words }}</p>{% endfor %}
+          {% for number, kind, words in check.warnings %}<p><strong>{% if mailbox_card.rows|length > 1 %}Change {{ number }}: {% endif %}</strong>{{ words }}</p>{% endfor %}
         </div>
         {% endif %}
-        <p class="note">Nothing has been set up yet. To change anything, change the rows above and press Check again.</p>
+        <p class="note">Nothing has been set up yet. To change anything, change the blocks above and press Check again.</p>
         <div class="rq-actions">
           <input type="hidden" name="confirm_token" value="{{ check.token }}" />
           <button type="submit" name="confirmed" value="1" class="btn btn-primary" id="mb-confirm">{{ "Confirm and set up" if not check.warnings else "I understand, confirm and set up" }}</button>
@@ -336,7 +347,7 @@
     </section>
     {% endif %}
   </form>
-  <script src="{{ static_url('mailbox-form.js') }}" defer></script>
+  <script src="{{ static_url('mailbox-rows.js') }}" defer></script>
 
   {% elif card == "link" %}
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/link" hx-post="/tickets/{{ ticket.number }}/link" hx-target="main" hx-swap="innerHTML">

@@ -35,7 +35,7 @@ from app.models import (
 )
 from app.people_directory import DirectoryError, Person, resolve
 from app.portal_mailbox import (
-    ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, TOO_MANY_ROWS, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
+    ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, TOO_MANY_ROWS, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
 )
 from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
@@ -53,6 +53,8 @@ KIND_CHOICES = [
     (SEND_AS, "Send As"),
     (BOTH, "Full access and Send As"),
 ]
+FORWARD_CHOICES = [(FORWARDING, "Forward mail")]
+ACCESS_CHOICES = [(FULL_ACCESS, "Full access"), (SEND_AS, "Send As"), (BOTH, "Full access and Send As")]
 KINDS = {FORWARDING: ["forwarding"], FULL_ACCESS: ["full_access"], SEND_AS: ["send_as"], BOTH: ["full_access", "send_as"]}
 
 NOT_AVAILABLE = "A mailbox change cannot be set up on this ticket."
@@ -96,6 +98,16 @@ def fingerprint(form: AgentMailboxForm) -> str:
             row.start_mode, row.start_date, row.start_time, row.end_date, row.end_time, "|",
         ))
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
+
+
+def ticket_family(session: Session, ticket: Ticket) -> Optional[str]:
+    """The one kind of change this card sets up on this ticket, when its kind of request says: "forwarding" for a forwarding type,
+    "access" for a Full access / Send As type, else None (the agent chooses first)."""
+    request_type = session.get(RequestType, ticket.request_type_id) if ticket.request_type_id else None
+    action = request_type.mailbox_action if request_type is not None else None
+    if action == "forwarding":
+        return "forwarding"
+    return "access" if action in ACCESS_ACTIONS else None
 
 
 def live_change(change: MailboxChange) -> bool:
@@ -226,6 +238,13 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
     session.refresh(ticket, with_for_update=True)  # two clicks, or two agents, take turns: the second sees the first's change
     if not card_offered(session, ticket):
         raise MailboxFormError(NOT_AVAILABLE)
+    # One kind of change on a card: forwarding or access, as the ticket's kind of request says (else as the agent chose, for every row).
+    families = {"forwarding" if row.kind == FORWARDING else "access" for row in rows}
+    if len(families) > 1:
+        raise MailboxFormError("A card sets up one kind of change, forwarding or access, not both. Set the other up in its own request")
+    fixed = ticket_family(session, ticket)
+    if fixed is not None and families != {fixed}:
+        raise MailboxFormError(f"This request is for {'forwarding' if fixed == 'forwarding' else 'mailbox access'}: set up that kind on it")
     people = []
     for number, row in enumerate(rows, 1):
         try:

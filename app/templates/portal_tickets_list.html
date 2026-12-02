@@ -43,7 +43,7 @@
     <li class="req">
       <a class="req-main" href="/portal/{{ ticket.number }}">
         <span class="req-ref">{{ ticket.reference }} &middot; {{ row.kind }}{% if row.following %} <span class="note">(following)</span>{% endif %}</span>
-        <span class="req-subject">{{ ticket.subject }}{% if row.together > 1 %} <span class="note">(set up as {{ row.together }} requests)</span>{% endif %}</span>
+        <span class="req-subject">{{ ticket.subject }}</span>
         <span class="req-last">{{ row.last_update }}</span>
       </a>
       <div class="req-side">

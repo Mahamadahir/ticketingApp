@@ -18,7 +18,6 @@ from app.models import (
 )
 from app.request_types import RequestTypeError, TypeDefaults, create_request_type, update_request_type
 from app.settings_store import DEFAULT_TIME_ZONE, MAILBOX_CHANGE_MAX_DAYS, MAILBOX_TARGET_BLOCKLIST, set_setting
-from tests.mailbox_forms import portal_post
 from tests.conftest import create_category, create_team, login_as, set_role
 from app.approval_groups import create_group
 from tests.test_request_types import admin, group_of
@@ -110,7 +109,7 @@ def good_form(world, **extra):
 
 
 def post(client, world, **extra):
-    return portal_post(client, good_form(world, **extra))
+    return client.post("/portal/mailbox-change", data=good_form(world, **extra), follow_redirects=False)
 
 
 def only_change(db_session):
@@ -260,7 +259,7 @@ def test_the_form_shows_the_mailbox_zone_and_never_a_mailbox_field(client, db_se
     page = client.get(f"/portal/new?request_type_id={world.type.id}").text
     assert OWNER in page and "Europe/London" in page and "15-minute steps" in page
     assert 'name="mailbox' not in page and 'name="owner' not in page and 'type="email"' not in page
-    assert '<option value="1" selected>' in page and 'name="keep_copy"' in page  # the copy is on unless the row says otherwise
+    assert 'name="keep_copy" id="mb-keep-copy" checked' in page
     assert 'value="09:15"' in page and 'value="09:10"' not in page
 
 
@@ -405,8 +404,9 @@ def test_after_a_refusal_the_form_comes_back_filled_in_but_forgets_a_refused_per
     signed_in(client, db_session)
     directory["oid-off"] = raw_user("oid-off", "Dee Off", "dee@example.com", enabled=False)
     page = post(client, world, target_object_id="oid-off", target_name="Dee Off", keep_copy=None).text
-    assert "switched off" in page and 'name="target_object_id" class="mb-oid" value=""' in page
-    assert '<option value="0" selected>' in page  # the copy was off in what was sent, and the form says so again
+    assert "switched off" in page and 'value="oid-off"' not in page  # the refused person's chip is gone: the form asks again
+    keep_copy_input = page[page.index('name="keep_copy"'):].split("/>")[0]
+    assert "checked" not in keep_copy_input  # the copy was off in what was sent, and the form says so again
 
 
 # ---- Submitting: times ----------------------------------------------------------------------------------------------
@@ -518,13 +518,14 @@ def test_a_local_time_the_clocks_skip_is_refused(client, db_session, world, frie
 # ---- The keep-a-copy warning ----------------------------------------------------------------------------------------
 
 
-def test_copy_off_without_confirmation_shows_the_check_page_with_the_warning_and_writes_nothing(client, db_session, world, friend):
+def test_copy_off_without_confirmation_is_refused_and_the_confirm_block_is_shown(client, db_session, world, friend):
     signed_in(client, db_session)
     response = post(client, world, keep_copy=None)
     assert response.status_code == 200
     assert no_change(db_session)
     assert "Your mail will not be kept. Mail sent to you will go only to Jane Friend. Nothing will arrive in your own mailbox until " in response.text
-    assert 'id="mb-check"' in response.text and 'class="mb-warnings"' in response.text and 'name="confirm" value="1"' in response.text
+    assert 'id="mb-confirm-block"' in response.text and 'name="confirm_no_copy" value="1"' in response.text
+    assert 'id="mb-confirm-field"' not in response.text  # the script's own field would shadow the button's value
 
 
 def test_copy_off_with_confirmation_is_accepted(client, db_session, world, friend):
@@ -543,7 +544,7 @@ def test_a_confirmation_does_not_excuse_another_refusal(client, db_session, worl
 def test_another_refusal_comes_before_the_warning(client, db_session, world, friend):
     signed_in(client, db_session)
     response = post(client, world, keep_copy=None, end_date="")
-    assert response.status_code == 400 and "mb-warnings" not in response.text
+    assert response.status_code == 400 and "mb-confirm-block" not in response.text
 
 
 def test_the_copy_is_kept_when_the_box_is_ticked_without_any_confirmation(client, db_session, world, friend):
@@ -552,17 +553,20 @@ def test_the_copy_is_kept_when_the_box_is_ticked_without_any_confirmation(client
     assert only_change(db_session).keep_copy is True
 
 
-def test_the_page_is_a_table_of_rows_with_add_another_and_no_modal(client, db_session, world, friend):
+def test_the_page_carries_the_modal_with_cancel_focused_and_a_disabled_countdown_button(client, db_session, world, friend):
     signed_in(client, db_session)
     page = client.get(f"/portal/new?request_type_id={world.type.id}").text
-    assert 'id="mb-table"' in page and 'id="mb-add"' in page and 'id="mb-row-template"' in page and "mailbox-form.js" in page
-    assert "mb-dialog" not in page and 'data-max="10"' in page
-    assert 'class="sr-only" tabindex="-1" aria-hidden="true">Check request' in page  # Enter presses the check, never Confirm
+    assert '<dialog class="mb-dialog" id="mb-dialog"' in page and 'aria-labelledby="mb-dialog-title"' in page
+    assert 'id="mb-dialog-cancel" autofocus' in page
+    assert 'class="btn btn-danger" id="mb-dialog-confirm" disabled' in page
+    assert 'id="mb-countdown" role="status" aria-live="polite"' in page
+    assert "mailbox-form.js" in page
 
 
-def test_the_script_adds_and_removes_rows_and_asks_nothing_of_the_server():
+def test_the_script_waits_five_seconds_and_sends_the_confirmation():
     script = open("app/static/mailbox-form.js", encoding="utf-8").read()
-    assert "mb-add" in script and "mb-remove" in script and "showModal" not in script and "WAIT_SECONDS" not in script
+    assert "WAIT_SECONDS = 5" in script and "showModal" in script and 'confirmField.value = "1"' in script
+    assert "cancel.focus()" in script
 
 
 # ---- What a request does --------------------------------------------------------------------------------------------

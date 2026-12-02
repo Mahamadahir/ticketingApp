@@ -149,7 +149,7 @@ def _upload_hint(session: Session, user: User) -> dict:
 
 def _render_new_form(
     request: Request, user: User, session: Session, chosen_type_id: Optional[int] = None,
-    mailbox_rows: Optional[list[ForwardingForm]] = None, form_error: str = "", check: Optional[dict] = None, status_code: int = 200,
+    mailbox_rows: Optional[list[ForwardingForm]] = None, form_error: str = "", confirm_text: str = "", status_code: int = 200,
 ) -> HTMLResponse:
     types = active_request_types(session)
     chosen = next((t for t in types if t.id == chosen_type_id), None)  # a card's kind; one no longer offered is ignored
@@ -160,24 +160,23 @@ def _render_new_form(
             mailbox_mode = "unavailable"
         else:
             mailbox_mode = "access" if chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS else "forwarding"
-    # The kind the request type is named for starts chosen on a new row (the person can change it); a blank row for the script to copy.
-    blank = (
-        AccessForm(full_access=chosen.mailbox_action != "send_as", send_as=chosen.mailbox_action == "send_as")
-        if mailbox_mode == "access" and chosen is not None else ForwardingForm()
-    )
     if not mailbox_rows:
-        mailbox_rows = [blank]
+        # The box the kind is named for starts ticked; the person can tick the other as well.
+        mailbox_rows = [
+            AccessForm(full_access=chosen.mailbox_action == "full_access", send_as=chosen.mailbox_action == "send_as")
+            if mailbox_mode == "access" and chosen is not None else ForwardingForm()
+        ]
     return templates.TemplateResponse(
         request,
         "portal_new_ticket.html",
         {
             "mailbox_mode": mailbox_mode,
             "mailbox_can_other": chosen is not None and offers_someone_elses(chosen),
-            "mailbox_rows": mailbox_rows,
-            "mb_blank": blank,
-            "mailbox_max_rows": portal_mailbox.MAX_ROWS,
-            "mailbox_check": check,
+            "mailbox_form": mailbox_rows[0],  # the one window; the people are the rows' targets
+            "mailbox_targets": [(r.target_object_id, r.target_name) for r in mailbox_rows if r.target_object_id],
+            "mailbox_max_people": portal_mailbox.MAX_PEOPLE,
             "mailbox_error": form_error,
+            "mailbox_confirm_text": confirm_text,
             "mailbox_zone": zone_for_user(session, user),
             "quarter_times": portal_mailbox.QUARTER_TIMES,
             "mailbox_max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
@@ -331,8 +330,7 @@ def _render_ticket(request: Request, ticket: Ticket, user: User, session: Sessio
             "notice": notice,
             # The earlier or later request this one is linked to by a reply after closure, if the person can read it.
             "related": [
-                (other, "together" if mailbox_changes.is_mailbox_request(session, ticket) and mailbox_changes.is_mailbox_request(session, other) else which)
-                for other, which in related_tickets(session, ticket)
+                (other, which) for other, which in related_tickets(session, ticket)
                 if _is_requester(other, user) or is_follower_of(session, other, user)
             ],
             # The requester and ordinary followers can reply; an internal follower is an
@@ -371,7 +369,6 @@ def list_my_tickets(
     emails = identity.requester_emails(user)
     zone = zone_for_user(session, user)
     kinds = {t.id: t.name for t in session.exec(select(RequestType).where(RequestType.id.in_({t.request_type_id for t in tickets_page.items if t.request_type_id}))).all()}
-    mailbox_kinds = set(session.exec(select(RequestType.id).where(RequestType.mailbox_action.is_not(None))).all()) if kinds else set()
     rows = []
     for ticket in tickets_page.items:
         mine = ticket.requester_email.strip().lower() in emails
@@ -385,7 +382,6 @@ def list_my_tickets(
             "following": not mine,
             "can_reopen": mine and ticket.status == TicketStatus.RESOLVED and not mailbox_request,
             "new_request_url": mailbox_changes.new_request_path(ticket) if mailbox_request else "",
-            "together": portal_mailbox.set_up_together(session, ticket) if mine and ticket.request_type_id in mailbox_kinds else 1,
         })
     return templates.TemplateResponse(
         request,
@@ -466,77 +462,61 @@ def find_people(
 def request_mailbox_change(
     request: Request,
     request_type_id: str = Form(..., max_length=20),
-    whose: list[str] = Form([]),
-    owner_object_id: list[str] = Form([]),
-    owner_name: list[str] = Form([]),
     target_object_id: list[str] = Form([]),
     target_name: list[str] = Form([]),
-    access: list[str] = Form([]),
-    keep_copy: list[str] = Form([]),
-    start_mode: list[str] = Form([]),
-    start_date: list[str] = Form([]),
-    start_time: list[str] = Form([]),
-    end_date: list[str] = Form([]),
-    end_time: list[str] = Form([]),
-    confirm: Optional[str] = Form(None, max_length=10),
-    confirm_token: str = Form("", max_length=100),
+    whose: str = Form(portal_mailbox.MINE, max_length=10),
+    owner_object_id: str = Form("", max_length=100),
+    owner_name: str = Form("", max_length=200),
+    keep_copy: Optional[str] = Form(None, max_length=10),
+    start_mode: str = Form(portal_mailbox.NOW, max_length=10),
+    start_date: str = Form("", max_length=20),
+    start_time: str = Form("", max_length=10),
+    end_date: str = Form("", max_length=20),
+    end_time: str = Form("", max_length=10),
+    confirm_no_copy: Optional[str] = Form(None, max_length=10),
+    full_access: Optional[str] = Form(None, max_length=10),
+    send_as: Optional[str] = Form(None, max_length=10),
+    confirm_access: Optional[str] = Form(None, max_length=10),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Ask for mail to be forwarded (#309), or for someone to be given Full access and/or Send As (#310), on the signed-in person's own
-    mailbox or, with approval, someone else's (#311). The form is a table of rows (#397): every field arrives once for each row, in the
-    same order. The other people are only ever the object ids the people picker stored, fetched again here. The kind of request decides
-    which form this is. The first send only CHECKS (every row, then the page lists the requests it would make and the warnings); the
-    requests are written only when the check page's Confirm is sent (`confirm=1`)."""
+    """Ask for the signed-in person's OWN mail to be forwarded (#309), or for people to be given Full access and/or Send As on it
+    (#310), or the same for someone else's mailbox with approval (#311). The mailbox is never a field for someone's own mail: it is
+    whoever is signed in. The people are only ever the object ids the people picker stored (one hidden field for each person chosen,
+    at most `portal_mailbox.MAX_PEOPLE`, #397), fetched again here. One window, so one request with one change for each person and
+    kind (`portal_mailbox.submit_rows`). The kind of request decides which form this is."""
     type_id = optional_int(request_type_id)
     chosen = session.get(RequestType, type_id) if type_id is not None else None
-    access_form = chosen is not None and chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS
-    if chosen is None or not chosen.is_active or not (access_form or chosen.mailbox_action == "forwarding"):
+    access = chosen is not None and chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS
+    if chosen is None or not chosen.is_active or not (access or chosen.mailbox_action == "forwarding"):
         raise HTTPException(status_code=400, detail="Choose a kind of request from the list")
-    rows = portal_mailbox.read_rows(access_form, {
-        "whose": whose, "owner_object_id": owner_object_id, "owner_name": owner_name, "target_object_id": target_object_id,
-        "target_name": target_name, "access": access, "keep_copy": keep_copy, "start_mode": start_mode, "start_date": start_date,
-        "start_time": start_time, "end_date": end_date, "end_time": end_time,
-    })
+    people = [(oid.strip()[:100], (target_name[i] if i < len(target_name) else "").strip()[:200]) for i, oid in enumerate(target_object_id)]
+    people = [p for p in people if p[0]][: portal_mailbox.MAX_PEOPLE + 1]  # one over, so the form says it is too many
+    common = dict(
+        keep_copy=keep_copy == "on", whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
+        owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(),
+        start_mode=portal_mailbox.LATER if start_mode == portal_mailbox.LATER else portal_mailbox.NOW,
+        start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time, confirm_no_copy=confirm_no_copy == "1",
+    )
+    rows = [
+        (AccessForm(**common, target_object_id=oid, target_name=name, full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1")
+         if access else ForwardingForm(**common, target_object_id=oid, target_name=name))
+        for oid, name in (people or [("", "")])
+    ]
     try:
-        token = portal_mailbox.fingerprint(rows)
-        if confirm != "1" or confirm_token != token:  # a confirmation counts only for the rows it was shown for
-            prepared = portal_mailbox.prepare(session, user, chosen, rows)
-            session.rollback()  # nothing is written by a check; this releases the locks it took
-            return _render_new_form(request, user, session, chosen.id, rows, check={**portal_mailbox.check_view(prepared), "token": token})
-        tickets = portal_mailbox.submit_rows(session, user, chosen, portal_mailbox.confirmed_rows(rows))
+        tickets = portal_mailbox.submit_rows(session, user, chosen, rows)
         for ticket in tickets:
             log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
         session.flush()
+    except (ConfirmNoCopy, ConfirmAccess) as warning:
+        session.rollback()
+        return _render_new_form(request, user, session, chosen.id, rows, confirm_text=str(warning), status_code=200)
     except MailboxFormError as error:
         session.rollback()
-        portal_mailbox.forget_person(rows, error)
+        rows = portal_mailbox.forget_person(rows, error)
         return _render_new_form(request, user, session, chosen.id, rows, form_error=str(error), status_code=400)
     session.commit()
-    if len(tickets) == 1:
-        return RedirectResponse(f"/portal/{tickets[0].number}", status_code=303)
-    return RedirectResponse("/portal/mailbox-requests?numbers=" + ",".join(str(t.number) for t in tickets), status_code=303)
-
-
-@router.get("/mailbox-requests", response_class=HTMLResponse)
-def mailbox_requests_made(
-    request: Request,
-    numbers: str = "",
-    user: User = Depends(get_current_user),
-    session: Session = Depends(get_session),
-):
-    """The page a form that made several requests ends on (#397): "Set up as N requests", each with its status and a link. Only the
-    signed-in person's own requests are listed, whatever numbers the address carries."""
-    wanted = [n for n in (optional_int(part) for part in numbers.split(",")[:portal_mailbox.MAX_ROWS]) if n is not None]
-    tickets = [t for t in (get_by_number(session, n) for n in wanted) if t is not None and _is_requester(t, user)]
-    if not tickets:
-        return RedirectResponse("/portal", status_code=303)
-    zone = zone_for_user(session, user)
-    rows = [
-        {"ticket": t, "status": requester_status(session, t, zone, can_reopen=False, is_requester=True), "views": portal_mailbox.views(session, t, user)}
-        for t in tickets
-    ]
-    return templates.TemplateResponse(request, "portal_mailbox_requests.html", {"rows": rows, "user": user})
+    return RedirectResponse(f"/portal/{tickets[0].number}", status_code=303)
 
 
 @router.post("/new")

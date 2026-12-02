@@ -618,7 +618,7 @@ def card_errors(card: str):
                     else:
                         values.pop("draft")
                 response = _render_ticket_detail(
-                    request, ticket, user, session, action=card, card_error=str(error.detail), card_values=values, card_must_open=error,
+                    request, ticket, user, session, action=card, card_error="" if getattr(error, "mailbox_check", None) else str(error.detail), card_values=values, card_must_open=error,
                     card_confirm=bool(getattr(error, "needs_confirmation", False)),
                 )
                 if not is_htmx(request):
@@ -2477,7 +2477,7 @@ def mailbox_cancel(
     return _render_ticket_detail(request, ticket, user, session)
 
 
-def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional[dict], check: Optional[dict] = None) -> dict:
+def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional[dict], check: Optional[dict] = None, chosen_family: str = "") -> dict:
     """What the Set up mailbox change card draws (#364, #397): the rows (what was typed when a refusal or the check page brings it back,
     else one row with the requester as the mailbox owner when they resolve to a person), the agent's zone and the choices. The table,
     picker and script are the portal's (`_mailbox_rows.html`, static/mailbox-form.js). `check` is the check page's content: the requests
@@ -2492,11 +2492,19 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
         form.note = values.get("note", "")
     elif requester is not None:
         form.owner_object_id, form.owner_name = requester.object_id, f"{requester.name} ({requester.mail})"
-    blank = agent_mailbox.AgentRow()
+    # One kind on the card: the ticket's kind of request decides; else what the agent chose (`?kind=`), or what the rows already say.
+    family = agent_mailbox.ticket_family(session, ticket)
+    if family is None and values:
+        family = "forwarding" if form.kind == agent_mailbox.FORWARDING else "access"
+    if family is None and chosen_family in ("forwarding", "access"):
+        family = chosen_family
+    if family == "access" and form.kind == agent_mailbox.FORWARDING:
+        form.kind = agent_mailbox.FULL_ACCESS
+    blank = agent_mailbox.AgentRow(kind=agent_mailbox.FULL_ACCESS if family == "access" else agent_mailbox.FORWARDING)
     if requester is not None:
         blank.owner_object_id, blank.owner_name = requester.object_id, f"{requester.name} ({requester.mail})"
     return {
-        "form": form, "rows": form.rows(), "blank": blank, "kinds": agent_mailbox.KIND_CHOICES, "zone": zone_for_user(session, user),
+        "form": form, "rows": form.rows(), "blank": blank, "family": family, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
         "quarter_times": portal_mailbox.QUARTER_TIMES, "max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
         "max_rows": portal_mailbox.MAX_ROWS, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
     }
@@ -2815,7 +2823,10 @@ def _render_ticket_detail(
         split_parts += [("", "")] * (max(split_room, split_shown) - len(split_parts))
     card_title, card_doing = CARDS.get(card, ("", ""))
     mailbox_card = (
-        _mailbox_card(session, user, ticket, card_values if card_error else None, getattr(card_must_open, "mailbox_check", None))
+        _mailbox_card(
+            session, user, ticket, card_values if (card_error or getattr(card_must_open, "mailbox_check", None)) else None, getattr(card_must_open, "mailbox_check", None),
+            request.query_params.get("kind", ""),
+        )
         if card == "mailbox" else None
     )
     kept = {}

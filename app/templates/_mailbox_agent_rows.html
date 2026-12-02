@@ -1,0 +1,86 @@
+{# The changes on the agent's Set up mailbox change card (#397; tracker #305): one compact bordered block for each change, its fields in a
+   grid that wraps. The card sets up ONE kind of change: `mb_family` is "forwarding" (Mailbox, Forward to, From, To, Keep a copy) or
+   "access" (Mailbox, Give access to, From, To, Full access / Send As / both). Every field is posted once for each row in the same order,
+   so the server reads them as lists by position; nothing in a row is a checkbox. The server fetches every person again by object id and
+   checks every row. Set before including: `mb_family`, `mb_rows` (the rows as typed), `mb_blank` (a row for the script to copy), `mb_kinds`
+   (the access choices), `quarter_times`, `mailbox_zone`, `mailbox_max_days`, `mailbox_max_rows`. static/mailbox-rows.js adds and removes
+   rows (the prototype is the <template>) and runs the pickers. #}
+{% macro picker(pp, field, oid, name, label, hint) %}
+<div class="mb-field mb-picker" id="{{ pp }}-picker" data-picker>
+  <span class="mb-label" id="{{ pp }}-label">{{ label }}</span>
+  <input type="hidden" name="{{ field }}_object_id" class="mb-oid" value="{{ oid }}" />
+  <input type="hidden" name="{{ field }}_name" class="mb-name" value="{{ name }}" />
+  <p class="mb-chosen"{% if not oid %} hidden{% endif %}>
+    <strong class="mb-chosen-name">{{ name }}</strong>
+    <button type="button" class="btn mb-change">Choose someone else</button>
+  </p>
+  <div class="mb-search"{% if oid %} hidden{% endif %}>
+    <input type="search" class="mb-q" name="q" autocomplete="off" maxlength="100" aria-labelledby="{{ pp }}-label" aria-describedby="{{ pp }}-hint"
+           placeholder="Name or email address"
+           hx-get="/portal/people" hx-trigger="input changed delay:300ms, search" hx-target="#{{ pp }}-results" hx-swap="innerHTML" hx-sync="this:replace" />
+    <span class="mb-hint" id="{{ pp }}-hint">{{ hint }}</span>
+    <div class="mb-results-box" id="{{ pp }}-results" aria-live="polite"></div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro time_select(name, selected, label) %}
+<select name="{{ name }}" aria-label="{{ label }}">
+  {% for t in quarter_times %}<option value="{{ t }}" {{ "selected" if t == selected else "" }}>{{ t }}</option>{% endfor %}
+</select>
+{% endmacro %}
+
+{% macro mb_row(i, f, number) %}
+<div class="mb-block" data-row>
+  <div class="mb-block-head">
+    <strong>Change <span class="mb-number">{{ number }}</span></strong>
+    <button type="button" class="btn mb-remove" aria-label="Remove change {{ number }}">Remove</button>
+  </div>
+  <div class="mb-grid">
+    {{ picker("r" ~ i ~ "-mo", "owner", f.owner_object_id, f.owner_name, "Mailbox", "Whose mailbox. Starts as the requester.") }}
+    {{ picker("r" ~ i ~ "-mb", "target", f.target_object_id, f.target_name, "Forward to" if mb_family == "forwarding" else "Give access to", "Empty means the requester.") }}
+    <div class="mb-field">
+      <span class="mb-label">From</span>
+      <span class="mb-inline">
+        <select name="start_mode" class="mb-start-mode" aria-label="Start">
+          <option value="now" {{ "selected" if f.start_mode != "later" else "" }}>Now</option>
+          <option value="later" {{ "selected" if f.start_mode == "later" else "" }}>On</option>
+        </select>
+        <input type="date" name="start_date" value="{{ f.start_date }}" aria-label="Start date" />
+        {{ time_select("start_time", f.start_time, "Start time") }}
+      </span>
+    </div>
+    <div class="mb-field">
+      <span class="mb-label">To</span>
+      <span class="mb-inline">
+        <input type="date" name="end_date" value="{{ f.end_date }}" aria-label="End date" required />
+        {{ time_select("end_time", f.end_time, "End time") }}
+      </span>
+    </div>
+    {% if mb_family == "forwarding" %}
+    <div class="mb-field">
+      <label class="mb-label" for="r{{ i }}-copy">Keep a copy</label>
+      <input type="hidden" name="kind" value="forwarding" />
+      <select name="keep_copy" id="r{{ i }}-copy">
+        <option value="1" {{ "selected" if f.keep_copy else "" }}>Yes (recommended)</option>
+        <option value="0" {{ "selected" if not f.keep_copy else "" }}>No</option>
+      </select>
+      <span class="mb-hint">A copy stays in the owner's mailbox.</span>
+    </div>
+    {% else %}
+    <div class="mb-field">
+      <label class="mb-label" for="r{{ i }}-kind">What they can do</label>
+      <select name="kind" id="r{{ i }}-kind">
+        {% for value, label in mb_kinds %}<option value="{{ value }}" {{ "selected" if f.kind == value else "" }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+<div class="mb-blocks" id="mb-rows" data-max="{{ mailbox_max_rows }}" data-next="{{ mb_rows|length }}">
+  {% for f in mb_rows %}{{ mb_row(loop.index0, f, loop.index) }}{% endfor %}
+</div>
+<template id="mb-row-template">{{ mb_row("__I__", mb_blank, "") }}</template>
+<p class="mb-add"><button type="button" class="btn" id="mb-add">Add another</button> <span class="mb-hint">Up to {{ mailbox_max_rows }}. Your time zone is {{ mailbox_zone }}, in 15-minute steps; at most {{ mailbox_max_days }} days.</span></p>

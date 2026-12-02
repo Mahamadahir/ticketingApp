@@ -18,7 +18,6 @@ from app.models import (
 from app.outbox import MAILBOX_CHANGE
 from app.request_types import TypeDefaults, create_request_type
 from app.settings_store import DEFAULT_TIME_ZONE, MAILBOX_CHANGE_MAX_DAYS, set_setting
-from tests.mailbox_forms import portal_post
 from tests.conftest import create_category, create_team, login_as
 from tests.test_portal_mailbox import (  # noqa: F401  (fixtures, and the helpers every form test uses)
     FRIEND_OID, OWNER, directory, friend, later, no_change, now, signed_in,
@@ -61,7 +60,7 @@ def form(world, **extra):
 
 
 def post(client, world, **extra):
-    return portal_post(client, form(world, **extra))
+    return client.post("/portal/mailbox-change", data=form(world, **extra), follow_redirects=False)
 
 
 def changes(db_session):
@@ -111,23 +110,30 @@ def both(client, db_session, world, friend):
 # ---- The form -------------------------------------------------------------------------------------------------------
 
 
-def test_the_kind_opens_the_access_form_with_its_own_choice_selected_and_a_table_of_rows(client, db_session, world):
+def test_the_kind_opens_the_access_form_with_its_own_box_ticked_and_the_modal(client, db_session, world):
     signed_in(client, db_session)
-    whole = client.get(f"/portal/new?request_type_id={world.type.id}").text
-    page = whole.split("<template")[0]
-    assert 'name="access"' in page and '<option value="full_access" selected>' in page and '<option value="send_as" selected>' not in page
-    page = whole
-    assert 'id="mb-table"' in page and 'id="mb-add"' in page and "mb-dialog" not in page
+    page = client.get(f"/portal/new?request_type_id={world.type.id}").text
+    assert 'data-warn="access"' in page and 'name="full_access"' in page and 'name="send_as"' in page
+    assert 'id="mb-full-access" checked' in page and 'id="mb-send-as" checked' not in page
+    assert 'name="confirm_access"' in page and 'id="mb-dialog"' in page and 'id="mb-dialog-cancel" autofocus' in page
+    assert 'class="btn btn-danger" id="mb-dialog-confirm" disabled' in page
     assert 'name="mailbox"' not in page and "keep_copy" not in page  # the mailbox is never a field
 
 
-def test_send_as_kind_opens_the_same_form_with_send_as_selected(client, db_session, world):
+def test_send_as_kind_opens_the_same_form_with_send_as_ticked(client, db_session, world):
     signed_in(client, db_session)
     world.type.mailbox_action = "send_as"
     db_session.add(world.type)
     db_session.commit()
-    page = client.get(f"/portal/new?request_type_id={world.type.id}").text.split("<template")[0]
-    assert '<option value="send_as" selected>' in page and '<option value="full_access" selected>' not in page
+    page = client.get(f"/portal/new?request_type_id={world.type.id}").text
+    assert 'id="mb-send-as" checked' in page and 'id="mb-full-access" checked' not in page
+
+
+def test_the_script_builds_the_same_words_and_always_warns_for_access():
+    script = open("app/static/mailbox-form.js", encoding="utf-8").read()
+    assert 'data-warn' in script and "will be able to read all mail already in your mailbox" in script
+    assert "will be able to send email that appears to come from you" in script and "WAIT_SECONDS = 5" in script
+    assert "cancel.focus()" in script
 
 
 # ---- One request, a change for each permission ----------------------------------------------------------------------
@@ -165,8 +171,8 @@ def test_choosing_neither_is_refused_and_writes_nothing(client, db_session, worl
 
 def test_the_form_comes_back_with_the_boxes_as_they_were_typed(client, db_session, world, friend):
     signed_in(client, db_session)
-    page = post(client, world, full_access=None, end_date="").text.split("<template")[0]  # a refusal for another reason; the rows, not the blank to copy
-    assert '<option value="full_access" selected>' not in page and '<option value="send_as" selected>' in page
+    page = post(client, world, full_access=None, end_date="").text  # a refusal for another reason
+    assert 'id="mb-full-access" checked' not in page and 'id="mb-send-as" checked' in page
 
 
 # ---- The warning always shows ---------------------------------------------------------------------------------------
@@ -176,14 +182,14 @@ def test_the_form_comes_back_with_the_boxes_as_they_were_typed(client, db_sessio
 def test_without_confirm_access_the_request_is_refused_and_the_warning_is_shown(client, db_session, world, friend, boxes):
     signed_in(client, db_session)
     response = post(client, world, confirm_access=None, **boxes)
-    assert response.status_code == 200 and 'class="mb-warnings"' in response.text and 'name="confirm" value="1"' in response.text
+    assert response.status_code == 200 and 'id="mb-confirm-block"' in response.text and 'name="confirm_access" value="1"' in response.text
     assert no_change(db_session)
 
 
 def test_the_warning_says_what_each_permission_lets_them_do_and_until_when(client, db_session, world, friend):
     signed_in(client, db_session)
     def block(**boxes):
-        return post(client, world, confirm_access=None, **boxes).text.split('class="mb-warnings"')[1].split("</section>")[0]
+        return post(client, world, confirm_access=None, **boxes).text.split('id="mb-confirm-block"')[1].split("</section>")[0]
 
     both_text = block()
     assert "Jane Friend will be able to read all mail already in your mailbox." in both_text
@@ -194,21 +200,17 @@ def test_the_warning_says_what_each_permission_lets_them_do_and_until_when(clien
     assert "send email that appears" in send_only and "read all mail" not in send_only
 
 
-def test_only_confirm_writes_and_no_other_field_stands_in_for_it(client, db_session, world, friend):
+def test_any_other_confirmation_does_not_stand_in_for_confirm_access(client, db_session, world, friend):
     signed_in(client, db_session)
-    base = {k: v for k, v in form(world).items() if k not in ("confirm_access",)}
-    from tests.mailbox_forms import portal_data
-
-    for extra in ({"confirm_no_copy": "1"}, {"confirm_access": "1"}, {"confirm": "yes"}, {"confirm": ""}, {"confirmed": "1"}):
-        response = client.post("/portal/mailbox-change", data=portal_data({**base, **extra}), follow_redirects=False)
-        assert response.status_code == 200 and 'id="mb-check"' in response.text
+    for extra in ({"confirm_no_copy": "1"}, {"confirm_access": "yes"}, {"confirm_access": ""}):
+        assert post(client, world, **{"confirm_access": None, **extra}).status_code == 200
     assert no_change(db_session)
 
 
 def test_another_refusal_comes_before_the_warning(client, db_session, world, friend):
     signed_in(client, db_session)
     response = post(client, world, confirm_access=None, end_date="")
-    assert response.status_code == 400 and "always has an end" in response.text and 'class="mb-warnings"' not in response.text
+    assert response.status_code == 400 and "always has an end" in response.text and 'id="mb-confirm-block"' not in response.text
 
 
 # ---- Times ---------------------------------------------------------------------------------------------------------
@@ -268,10 +270,10 @@ def test_a_forwarding_in_the_span_is_not_an_overlap_for_access(client, db_sessio
     )
     db_session.commit()
     end_date, end_time = later(30)
-    assert portal_post(client, {
+    assert client.post("/portal/mailbox-change", data={
         "request_type_id": forwarding_type.id, "target_object_id": FRIEND_OID, "keep_copy": "on", "start_mode": "now",
         "end_date": end_date, "end_time": end_time,
-    }).status_code == 303
+    }, follow_redirects=False).status_code == 303
     assert post(client, world).status_code == 303
 
 

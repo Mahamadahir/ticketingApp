@@ -222,3 +222,40 @@ def test_a_ticket_without_a_category_cannot_be_split_and_the_check_says_so(clien
     rows = [row(world.alex, world.jane, 2, 3), row(world.alex, world.bee, 5, 6)]
     response = post_rows(client, world, rows)
     assert response.status_code == 400 and "no category, impact and urgency" in response.text and nothing_made(db_session, world.ticket)
+
+
+# ---- One kind of change on a card ---------------------------------------------------------------------------------------------
+
+
+def test_forwarding_and_access_rows_cannot_be_mixed_on_one_card(client, db_session, world):
+    give_the_ticket_a_category(db_session, world)
+    rows = [row(world.alex, world.jane, 2, 3, kind="forwarding"), row(world.alex, world.bee, 5, 6, kind="full_access")]
+    response = post_rows(client, world, rows)
+    assert response.status_code == 400 and "one kind of change" in response.text and nothing_made(db_session, world.ticket)
+
+
+def test_the_tickets_kind_of_request_decides_the_kind_on_the_card(client, db_session, world):
+    from app.request_types import TypeDefaults, create_request_type
+    from tests.conftest import create_category
+
+    category = create_category(db_session, world.team, "Mailbox kinds")
+    defaults = TypeDefaults(world.team.id, category.id, "low", "low")
+    forwarding = create_request_type(db_session, "Forward my mail", "", None, 71, defaults=defaults, mailbox_action="forwarding")
+    access = create_request_type(db_session, "Mailbox access", "", None, 72, defaults=defaults, mailbox_action="full_access")
+    db_session.commit()
+    give_the_ticket_a_category(db_session, world)
+    world.ticket.request_type_id = forwarding.id
+    db_session.add(world.ticket)
+    db_session.commit()
+    card = client.get(f"/tickets/{world.ticket.number}?action=mailbox").text  # no question: the type says forwarding
+    assert "Keep a copy" in card and "Give access to" not in card and "What kind of change is this?" not in card
+    refused = post_rows(client, world, [row(world.alex, world.jane, 2, 3, kind="full_access")])
+    assert refused.status_code == 400 and "This request is for forwarding" in refused.text and nothing_made(db_session, world.ticket)
+    world.ticket.request_type_id = access.id
+    db_session.add(world.ticket)
+    db_session.commit()
+    card = client.get(f"/tickets/{world.ticket.number}?action=mailbox").text
+    assert "Give access to" in card and "Keep a copy" not in card
+    refused = post_rows(client, world, [row(world.alex, world.jane, 2, 3, kind="forwarding")])
+    assert refused.status_code == 400 and "This request is for mailbox access" in refused.text
+    assert post_rows(client, world, [row(world.alex, world.jane, 2, 3, kind="both")]).status_code == 200  # the check

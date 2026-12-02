@@ -33,7 +33,7 @@ from app.mailbox_changes import (
 from app.mailbox_executor import is_enabled
 from app.models import (
     MAILBOX_ACTIVE, MAILBOX_APPLYING, MAILBOX_CANCELLED, MAILBOX_ENDED, MAILBOX_FAILED, MAILBOX_REMOVING, MAILBOX_SCHEDULED,
-    MailboxChange, RelatedTicket, RequestType, Ticket, TicketStatus, User,
+    MailboxChange, RequestType, Ticket, TicketStatus, User,
 )
 from app.people_directory import DirectoryError, Person, resolve
 from app.raising import MAX_SUBJECT_LENGTH, RaiseError, raise_ticket
@@ -312,10 +312,13 @@ def _access_description(
 #   3. the confirmations (`warnings_for`): keep-a-copy off, and always for Full access and Send As.
 # `group_rows` then groups the rows into requests by (mailbox owner, From, To); the caller writes one request for each group.
 
-MAX_ROWS = 10  # the most rows one form holds
+MAX_ROWS = 10  # the most rows one form holds (the agent card)
+MAX_PEOPLE = 10  # the most people the portal form gives one request to (#397)
 MAX_FIELD = 200  # the longest text a row's field is read as
 TOO_MANY_ROWS = f"A form can have at most {MAX_ROWS} rows. Put the rest in another request"
 NO_ROWS = "Add at least one row"
+TOO_MANY_PEOPLE = f"A request can be for at most {MAX_PEOPLE} people. Put the rest in another request"
+PLURAL = {"Row": "Rows", "Person": "People"}  # what a refusal calls the entries of the form: rows (the card) or people (the portal)
 
 
 @dataclass
@@ -344,11 +347,11 @@ class RequestGroup:
     rows: list[RowSpec] = field(default_factory=list)
 
 
-def in_row(error: MailboxFormError, number: int, total: int) -> MailboxFormError:
+def in_row(error: MailboxFormError, number: int, total: int, word: str = "Row") -> MailboxFormError:
     """The same refusal for row `number`: worded "Row 2: ..." when the form has several rows (the words of a one-row form stay as they
     were). `row` says which row to clear when the person has to be chosen again."""
     if total > 1:
-        error = type(error)(f"Row {number}: {error}")
+        error = type(error)(f"{word} {number}: {error}")
     error.row = number
     return error
 
@@ -376,14 +379,14 @@ def _whose(spec: RowSpec) -> str:
     return "your" if spec.own else f"{spec.owner.name}'s"
 
 
-def check_rows_together(session: Session, specs: list[RowSpec]) -> None:
+def check_rows_together(session: Session, specs: list[RowSpec], word: str = "Row") -> None:
     """The overlap and loop rules between the rows of one form: what `_overlapping` and `_forwards_back` do against the database,
     for rows that are not in it yet. Two rows overlap when they are about the same mailbox, ask for the same thing (forwarding; or
     the same access for the same person) and their times share any moment; a loop is two forwarding rows sending each other's mail
     back. Raises MailboxFormError naming both rows."""
     for position, a in enumerate(specs):
         for b in specs[position + 1:]:
-            pair = f"Rows {a.number} and {b.number}"
+            pair = f"{PLURAL[word]} {a.number} and {b.number}"
             if _same_mailbox(a.owner, b.owner) and _overlap(a.times, b.times):
                 if "forwarding" in a.kinds and "forwarding" in b.kinds:
                     raise in_row(MailboxFormError(
@@ -450,9 +453,9 @@ def warnings_for(specs: list[RowSpec], zone: str) -> list[tuple[int, str, str]]:
     return found
 
 
-def warning_error(found: list[tuple[int, str, str]], total: int) -> MailboxFormError:
+def warning_error(found: list[tuple[int, str, str]], total: int, word: str = "Row") -> MailboxFormError:
     """The refusal for rows that were not confirmed: every row's warning in one."""
-    text = " ".join((f"Row {n}: {words}" if total > 1 else words) for n, _, words in found)
+    text = " ".join((f"{word} {n}: {words}" if total > 1 else words) for n, _, words in found)
     return ConfirmNoCopy(text) if all(kind == "copy" for _, kind, _ in found) else ConfirmAccess(text)
 
 
@@ -466,15 +469,15 @@ def prepare(
         raise MailboxFormError(NOT_AVAILABLE if forwarding else ACCESS_NOT_AVAILABLE)
     if not rows:
         raise MailboxFormError(NO_ROWS)
-    if len(rows) > MAX_ROWS:
-        raise MailboxFormError(TOO_MANY_ROWS)
+    if len(rows) > MAX_PEOPLE:
+        raise MailboxFormError(TOO_MANY_PEOPLE)
     now = now or datetime.now(timezone.utc)  # one moment for every row, so rows that all start Now share a start and group together
     people = []
     for number, form in enumerate(rows, 1):
         try:
             people.append(_people_of_row(session, user, request_type, form, forwarding))
         except MailboxFormError as error:
-            raise in_row(error, number, len(rows))
+            raise in_row(error, number, len(rows), "Person")
     # Every mailbox the form touches is locked in one fixed order before any time or overlap is looked at: two forms for the same
     # mailboxes (a double click, two tabs) take turns and cannot wait on each other (#325).
     lock_rows(session, [m for p in people for m in ((p.owner or _myself(user)).mail, p.person.mail)])
@@ -486,8 +489,8 @@ def prepare(
                 else _check_access_row(session, user, form, who, now, number)
             )
         except MailboxFormError as error:
-            raise in_row(error, number, len(rows))
-    check_rows_together(session, specs)
+            raise in_row(error, number, len(rows), "Person")
+    check_rows_together(session, specs, "Person")
     zone = zone_for_user(session, user)
     return Prepared(specs, group_rows(specs), zone, warnings_for(specs, zone))
 
@@ -500,7 +503,7 @@ def submit_rows(
     each other as related tickets. Raises MailboxFormError with nothing written. Does not commit; on any refusal the caller rolls back."""
     prepared = prepare(session, user, request_type, rows, now)
     if prepared.warnings:
-        raise warning_error(prepared.warnings, len(rows))
+        raise warning_error(prepared.warnings, len(rows), "Person")
     try:
         tickets = [_write_group(session, user, request_type, group, prepared.zone) for group in prepared.groups]
     except RaiseError as error:
@@ -508,18 +511,7 @@ def submit_rows(
     except MailboxChangeError as error:
         log.warning("mailbox change refused for %s: %s", user.email, error)  # the detail is for the log, not the requester
         raise MailboxFormError("This request could not be set up right now. Please contact IT Support.")
-    link_requests(session, tickets)
     return tickets
-
-
-def link_requests(session: Session, tickets: list[Ticket]) -> None:
-    """The requests one form made are related tickets of each other (the plain link, `RelatedTicket`; the later ticket is the newer
-    one, as when a closed ticket is followed up), so each page shows the others."""
-    session.flush()
-    for later_index, later_ticket in enumerate(tickets):
-        for earlier in tickets[:later_index]:
-            session.add(RelatedTicket(ticket_id=later_ticket.id, related_ticket_id=earlier.id))
-    session.flush()
 
 
 def _names(people: list[str]) -> str:
@@ -900,94 +892,15 @@ def approval_summary(session: Session, ticket: Ticket) -> str:
 # ---- Reading the form, and the check page (#397) ---------------------------------------------------------------------------
 
 
-def _at(values: dict[str, list[str]], name: str, index: int, default: str = "") -> str:
-    found = values.get(name) or []
-    return found[index][:MAX_FIELD] if index < len(found) else default  # a field is never long
-
-
-def read_rows(access: bool, values: dict[str, list[str]]) -> list[ForwardingForm]:
-    """The rows of the form from the lists it posts (one entry for each row, in the same order for every field). A field that is
-    missing, or shorter than the others, reads as blank (never as another row's value). Whose mailbox is "other" only when it says
-    so; the copy is on only for "1" or "on"; the access is Full access, Send As or both. Strings as typed: the checks are `prepare`'s."""
-    count = min(max((len(v) for v in values.values()), default=0), MAX_ROWS + 1)  # one over, so the form says it is too many
-    rows: list[ForwardingForm] = []
-    for i in range(max(count, 1)):
-        common = dict(
-            target_object_id=_at(values, "target_object_id", i).strip(), target_name=_at(values, "target_name", i).strip(),
-            whose=OTHER if _at(values, "whose", i) == OTHER else MINE, owner_object_id=_at(values, "owner_object_id", i).strip(),
-            owner_name=_at(values, "owner_name", i).strip(), keep_copy=_at(values, "keep_copy", i) in ("1", "on"),
-            start_mode=LATER if _at(values, "start_mode", i) == LATER else NOW, start_date=_at(values, "start_date", i),
-            start_time=_at(values, "start_time", i), end_date=_at(values, "end_date", i), end_time=_at(values, "end_time", i),
-        )
-        if access:
-            chosen = _at(values, "access", i)
-            rows.append(AccessForm(**common, full_access=chosen in ("full_access", "both"), send_as=chosen in ("send_as", "both")))
-        else:
-            rows.append(ForwardingForm(**common))
-    return rows
-
-
-def fingerprint(rows: list[ForwardingForm]) -> str:
-    """What the check page was shown for: every field of every row. Confirm posts it back, and the server accepts the confirmation only
-    when the rows still hold the same values, so a row changed after the check (the copy turned off, another person or access) is
-    checked and warned about again."""
-    import hashlib
-
-    parts = []
-    for row in rows:
-        parts.extend((
-            row.whose, row.owner_object_id.strip().lower(), row.target_object_id.strip().lower(), str(bool(row.keep_copy)), row.start_mode,
-            row.start_date, row.start_time, row.end_date, row.end_time, str(getattr(row, "full_access", "")), str(getattr(row, "send_as", "")), "|",
-        ))
-    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
-
-
-def confirmed_rows(rows: list[ForwardingForm]) -> list[ForwardingForm]:
-    """The rows as the person confirmed them on the check page: the warnings it showed (keep-a-copy off; access) are agreed to."""
-    for row in rows:
-        row.confirm_no_copy = True
-        if isinstance(row, AccessForm):
-            row.confirm_access = True
-    return rows
-
-
-def forget_person(rows: list[ForwardingForm], error: MailboxFormError) -> None:
-    """A refused person (or owner) is forgotten in their row, so the form asks for them again."""
-    index = (error.row or 1) - 1
-    if index >= len(rows):
-        return
-    if isinstance(error, TargetRefused):
-        rows[index].target_object_id = rows[index].target_name = ""
+def forget_person(rows: list[ForwardingForm], error: MailboxFormError) -> list[ForwardingForm]:
+    """After a refusal: a refused person is forgotten (their row goes, so the form asks for them again), a refused mailbox owner is forgotten
+    in every row. Returns the rows to draw the form from."""
     if isinstance(error, OwnerRefused):
-        rows[index].owner_object_id = rows[index].owner_name = ""
-
-
-def check_view(prepared: Prepared) -> dict:
-    """What the check page shows: for each request the form would make, whose mailbox and when, and for each change who gets what."""
-    zone = prepared.zone
-    groups = []
-    for group in prepared.groups:
-        groups.append({
-            "owner": group.owner, "own": group.own, "start": "now" if group.times.starts_now else format_moment(group.times.starts_at, zone),
-            "end": format_moment(group.times.ends_at, zone),
-            "rows": [
-                {"number": r.number, "person": r.person, "what": " and ".join(ACCESS_LABELS.get(k, "Forward mail") for k in r.kinds)}
-                for r in group.rows
-            ],
-        })
-    return {"groups": groups, "warnings": prepared.warnings}
-
-
-def set_up_together(session: Session, ticket: Ticket) -> int:
-    """How many requests the form that made this one made in all (itself included): the mailbox requests it is related to, raised by
-    the same person. 1 for a request on its own."""
-    related = session.exec(
-        select(Ticket).join(
-            RelatedTicket,
-            or_(
-                and_(RelatedTicket.ticket_id == ticket.id, RelatedTicket.related_ticket_id == Ticket.id),
-                and_(RelatedTicket.related_ticket_id == ticket.id, RelatedTicket.ticket_id == Ticket.id),
-            ),
-        ).where(Ticket.requester_email == ticket.requester_email, Ticket.id.in_(select(MailboxChange.ticket_id)))
-    ).all()
-    return 1 + len(related)
+        for row in rows:
+            row.owner_object_id = row.owner_name = ""
+    if isinstance(error, TargetRefused) and error.row is not None and 0 < error.row <= len(rows):
+        if len(rows) == 1:
+            rows[0].target_object_id = rows[0].target_name = ""  # the form is kept as typed, asking for the person again
+        else:
+            rows = rows[: error.row - 1] + rows[error.row:]
+    return rows

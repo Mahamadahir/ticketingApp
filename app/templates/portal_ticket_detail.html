@@ -211,7 +211,7 @@
   <div class="card rq-card">
     <h2>Related</h2>
     <ul class="rq-related">
-      {% for other, which in related %}<li><a href="/portal/{{ other.number }}">{{ other.reference }}</a> {{ other.subject }} <span class="rq-hint">({{ "set up together with this request" if which == "together" else ("this follows on from it" if which == "earlier" else "opened after this was closed") }})</span></li>{% endfor %}
+      {% for other, which in related %}<li><a href="/portal/{{ other.number }}">{{ other.reference }}</a> {{ other.subject }} <span class="rq-hint">({{ "this follows on from it" if which == "earlier" else "opened after this was closed" }})</span></li>{% endfor %}
     </ul>
   </div>
   {% endif %}

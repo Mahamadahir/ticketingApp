@@ -28,7 +28,6 @@ from app.request_types import TypeDefaults, create_request_type
 from app.settings_store import DEFAULT_TIME_ZONE, set_setting
 from app.storage import get_storage
 from app.subject_access import build_export
-from tests.mailbox_forms import portal_post
 from tests.conftest import create_category, create_team
 from tests.test_mailbox_access import mails
 from tests.test_portal_mailbox import FRIEND_OID, OWNER, OWNER_OID, directory, later, now, person, raw_user, signed_in  # noqa: F401
@@ -85,7 +84,7 @@ def form(kind, **extra):
 
 
 def ask(client, kind, **extra):
-    return portal_post(client, form(kind, **extra))
+    return client.post("/portal/mailbox-change", data=form(kind, **extra), follow_redirects=False)
 
 
 def raised(client, db_session, world, kind=None, **extra):
@@ -141,12 +140,12 @@ def mail_to(db_session, address):
 def test_the_form_offers_whose_mailbox_only_for_a_type_with_a_group(client, db_session, world):
     signed_in(client, db_session)
     page = client.get(f"/portal/new?request_type_id={world.forwarding.id}").text
-    assert 'name="whose"' in page and 'value="other"' in page and 'id="r0-mo-picker"' in page and "Someone else" in page
-    assert 'name="owner_object_id"' in page and 'id="r0-mb-picker"' in page  # the owner's picker and the other person's
+    assert 'name="whose"' in page and 'value="other"' in page and 'id="mo-oid"' in page and "Someone else" in page
+    assert 'name="owner_object_id"' in page and 'id="mb-chips"' in page  # the owner's picker and the people chips
     plain = client.get(f"/portal/new?request_type_id={world.no_group.id}").text
-    assert 'name="whose"' not in plain and 'name="owner_object_id"' not in plain and 'id="r0-mb-picker"' in plain
+    assert 'name="whose"' not in plain and 'id="mo-oid"' not in plain and 'id="mb-chips"' in plain
     access = client.get(f"/portal/new?request_type_id={world.access.id}").text
-    assert 'name="whose"' in access and 'name="access"' in access
+    assert 'name="whose"' in access and 'data-warn="access"' in access
 
 
 def test_someone_elses_mailbox_is_refused_for_a_type_without_a_group_whatever_the_form_says(client, db_session, world):

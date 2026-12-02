@@ -117,8 +117,13 @@ def nothing_made(db_session, ticket):
 def test_the_chip_shows_on_a_triaged_unfinished_service_request_with_no_change(client, db_session, world):
     page = client.get(f"/tickets/{world.ticket.number}").text
     assert "?action=mailbox" in page and "Set up mailbox change" in page
-    card = client.get(f"/tickets/{world.ticket.number}?action=mailbox").text
+    asks = client.get(f"/tickets/{world.ticket.number}?action=mailbox").text  # no mailbox kind of request: it asks first (#397)
+    assert "What kind of change is this?" in asks and "How you confirmed this request" not in asks
+    card = client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=forwarding").text
     assert "How you confirmed this request" in card and "Alex Owner (alex@example.com)" in card  # the owner starts as the requester
+    assert "Forward to" in card and "Keep a copy" in card and "Give access to" not in card
+    access = client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=access").text
+    assert "Give access to" in access and "What they can do" in access and "Keep a copy" not in access
 
 
 def test_the_chip_is_not_offered_where_the_card_does_not_apply(client, db_session, world):
