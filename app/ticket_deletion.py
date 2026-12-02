@@ -20,12 +20,12 @@ A refusal can pass on: when a ticket is refused, every ticket that needed it to 
 What goes: the ticket and everything that belongs to it, in one transaction (`delete_tickets`); every stored file no remaining
 row uses is written to `pending_blob_delete` in that same transaction and deleted from storage only after it commits (the route
 calls `anonymisation.purge_pending_blobs`; the `blob-cleanup` job retries a failure). What stays: one audit entry per ticket
-(`ticket_deleted`: its reference, the subject cut to 120 characters, who, when; never message text) and one for the batch, and
+(`ticket_deleted`: its reference and number, who, when; no subject and never message text) and one for the batch, and
 every earlier audit entry. The ticket number counter is not touched, so a number is never used again.
 
-Two kinds of row are kept but let go of the ticket, because they are what stops a mail or a Teams message from being handled twice
-(a deleted ticket must not come back when the catch-up sync sees the same email): `inboundmail` (sender, recipients and thread id
-are cleared too) and `teamsintake`. The MSP's unmatched mail and the thanks-rule candidates likewise only lose their pointer.
+The mail-intake records (`inboundmail`, `teamsintake`) go with the ticket. Owner decision: the tool clears test tickets, and the
+risk is accepted that a catch-up sync over an old mailbox window could raise such an email as a new ticket again. The MSP's
+unmatched mail and the thanks-rule candidates only lose their pointer.
 
 Tickets are locked in number order before anything is read, and every rule is checked again inside the lock."""
 
@@ -50,7 +50,6 @@ AUDIT_ENTITY = "ticket"
 AUDIT_BATCH_ENTITY = "ticket_batch"
 AUDIT_ACTION = "ticket_deleted"
 AUDIT_BATCH_ACTION = "tickets_deleted"
-SUBJECT_AUDIT_LENGTH = 120
 SETTLED_CHANGE_STATES = ("ended", "cancelled")
 MAX_NAMED = 5  # how many other tickets a reason names before "and N more"
 MAX_NUMBER_DIGITS = 9  # a ticket number is at most this long, so it fits the column
@@ -349,13 +348,11 @@ def delete_tickets(session: Session, actor: User, numbers: list[int]) -> Result:
     gone(TicketEscalator, TicketEscalator.ticket_id.in_(ids))
     gone(TicketFollower, TicketFollower.ticket_id.in_(ids))
     gone(TicketEvent, TicketEvent.ticket_id.in_(ids))
-    # Kept, but no longer pointing at a ticket (see the module note).
-    session.exec(
-        update(InboundMail).where(or_(InboundMail.ticket_id.in_(ids), InboundMail.message_id.in_(message_ids))).values(
-            ticket_id=None, message_id=None, sender=None, to_addresses=None, cc_addresses=None, conversation_id=None,
-        )
-    )
-    session.exec(update(TeamsIntake).where(or_(TeamsIntake.ticket_id.in_(ids), TeamsIntake.message_id.in_(message_ids))).values(ticket_id=None, message_id=None))
+    # The mail-intake records of these tickets go too (owner decision, 2 Dec 2026; see the module note). Their held files were
+    # released above, and the rest of a Teams question's files go with the row (ON DELETE CASCADE).
+    gone(InboundMail, or_(InboundMail.ticket_id.in_(ids), InboundMail.message_id.in_(message_ids)))
+    gone(TeamsIntake, or_(TeamsIntake.ticket_id.in_(ids), TeamsIntake.message_id.in_(message_ids)))
+    # Kept, but no longer pointing at a ticket.
     session.exec(update(MspUnmatchedMail).where(MspUnmatchedMail.ticket_id.in_(ids)).values(ticket_id=None))
     session.exec(update(ThanksCandidate).where(ThanksCandidate.first_ticket_id.in_(ids)).values(first_ticket_id=None))
     # What a merge moved to a ticket that stays no longer says where it came from.
@@ -369,12 +366,12 @@ def delete_tickets(session: Session, actor: User, numbers: list[int]) -> Result:
     for ticket_id, (number, reference, subject) in zip(ids, result.deleted):
         log_action(
             session, actor.email, AUDIT_ENTITY, ticket_id, AUDIT_ACTION,
-            f"{reference or f'#{number}'} (#{number}) deleted: {subject[:SUBJECT_AUDIT_LENGTH]}",
+            f"{reference or f'#{number}'} (#{number}) deleted",
         )
     skipped = f", {len(result.refused) + len(result.missing)} left out" if result.refused or result.missing else ""
     log_action(
         session, actor.email, AUDIT_BATCH_ENTITY, 0, AUDIT_BATCH_ACTION,
-        f"deleted {len(result.deleted)} ticket{'' if len(result.deleted) == 1 else 's'} (" + ", ".join(f"#{n}" for n, _, _ in result.deleted)
+        f"deleted {len(result.deleted)} ticket{'' if len(result.deleted) == 1 else 's'} (" + ", ".join(ref or f"#{n}" for n, ref, _ in result.deleted)
         + f"), {len(result.blob_keys)} stored file{'' if len(result.blob_keys) == 1 else 's'} queued for deletion, "
         f"{result.shared_files_kept} kept because another row uses them{skipped}",
     )

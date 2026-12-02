@@ -320,19 +320,19 @@ def test_a_failed_storage_delete_stays_queued_for_the_blob_cleanup_job(client, d
         app.dependency_overrides.pop(get_storage, None)
 
 
-def test_inbound_mail_and_teams_rows_are_kept_without_the_ticket_so_a_mail_cannot_come_back(client, db_session, world, storage):
+def test_inbound_mail_and_teams_intake_rows_of_the_tickets_are_deleted_and_the_rest_only_lose_their_pointer(client, db_session, world, storage):
     db = db_session
     super_admin(client, db)
     post(client, [world[x] for x in "abcd"])
     db.expire_all()
-    mail = db.exec(select(InboundMail).where(InboundMail.graph_message_id == "g-in-a")).one()
-    assert mail.ticket_id is None and mail.message_id is None and mail.sender is None and mail.conversation_id is None
-    assert mail.outcome == "ticket_created"  # the catch-up sync still finds that it was handled
-    assert db.exec(select(TeamsIntake).where(TeamsIntake.activity_key == "key-a")).one().ticket_id is None
+    # Owner decision (2 Dec 2026): the intake records go with the tickets (a catch-up over an old window could raise a mail again).
+    assert db.exec(select(InboundMail).where(InboundMail.graph_message_id.in_(["g-in-a", "g-in-b", "g-in-c", "g-in-d"]))).all() == []
+    assert db.exec(select(TeamsIntake).where(TeamsIntake.activity_key.in_(["key-a", "key-b", "key-c", "key-d"]))).all() == []
     assert db.exec(select(MspUnmatchedMail).where(MspUnmatchedMail.graph_message_id == "g-msp-a")).one().ticket_id is None
     assert db.exec(select(ThanksCandidate).where(ThanksCandidate.normalised_text == "thanks a")).one().first_ticket_id is None
     # K's own rows are unchanged
     assert db.exec(select(InboundMail).where(InboundMail.graph_message_id == "g-in-k")).one().ticket_id == world["k"].id
+    assert db.exec(select(TeamsIntake).where(TeamsIntake.activity_key == "key-k")).one().ticket_id == world["k"].id
 
 
 # ---- the confirm ------------------------------------------------------------------------------------------------
@@ -672,7 +672,7 @@ def test_one_audit_entry_per_ticket_and_one_for_the_batch_and_the_history_stays(
     admin = super_admin(client, db)
     doomed = [world[x] for x in "abcd"]
     references = {t.id: (t.reference, t.number) for t in doomed}
-    a_id, a_number = a.id, a.number
+    a_id, a_reference = a.id, a.reference
     assert post(client, doomed).status_code == 200
     db.expire_all()
     entries = db.exec(select(AuditLog).where(AuditLog.action == "ticket_deleted").order_by(AuditLog.entity_id)).all()
@@ -680,12 +680,10 @@ def test_one_audit_entry_per_ticket_and_one_for_the_batch_and_the_history_stays(
     for entry in entries:
         reference, number = references[entry.entity_id]
         assert entry.actor_email == admin.email and entry.entity_type == "ticket" and entry.created_at is not None
-        assert entry.detail.startswith(f"{reference} (#{number}) deleted: ")
+        assert entry.detail == f"{reference} (#{number}) deleted"  # reference and number only, no subject
         assert "secret note" not in entry.detail and "help " not in entry.detail
-    long_one = next(e for e in entries if e.entity_id == a_id)
-    assert long_one.detail.endswith("Alpha " + "x" * 114) and len(long_one.detail.split(": ", 1)[1]) == 120  # the subject is cut to 120
     batch = db.exec(select(AuditLog).where(AuditLog.action == "tickets_deleted")).one()
-    assert batch.actor_email == admin.email and "deleted 4 tickets" in batch.detail and f"#{a_number}" in batch.detail
+    assert batch.actor_email == admin.email and "deleted 4 tickets" in batch.detail and a_reference in batch.detail and "Alpha" not in batch.detail
     assert db.exec(select(AuditLog).where(AuditLog.detail == "earlier history")).one() is not None
     assert [e.action for e in db.exec(select(AuditLog).where(AuditLog.entity_id == a_id, AuditLog.entity_type == "ticket")).all()].count("triaged") == 1
 
