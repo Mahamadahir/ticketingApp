@@ -364,7 +364,7 @@ def test_the_check_page_changes_nothing_and_says_what_goes(client, db_session, w
     assert response.status_code == 200
     html = response.text
     assert "Check before deleting" in html and world["k"].reference in html and "kay@a.example" in html and "Keep me" in html
-    assert 'name="confirm_count"' in html and "btn-danger" in html and "Type <b>1</b>" in html
+    assert 'name="confirm_count"' in html and "btn-danger" in html and "type <b>1</b> below" in html
     assert "1 ticket will be deleted" in html
     db.expire_all()
     assert db.exec(select(func.count()).select_from(Ticket)).one() == before

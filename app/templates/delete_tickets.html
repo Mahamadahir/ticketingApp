@@ -88,7 +88,7 @@
 
 <form method="post" action="/delete-tickets" class="card tp-form" id="delete-form">
   {% for item in plan.items %}<input type="hidden" name="number" value="{{ item.number }}" />{% endfor %}
-  <label>Type <b>{{ plan.items|length }}</b> to confirm that you want to delete {{ plan.items|length }} ticket{{ "" if plan.items|length == 1 else "s" }} permanently
+  <label class="field field-narrow"><span>To delete {{ plan.items|length }} ticket{{ "" if plan.items|length == 1 else "s" }} permanently, type <b>{{ plan.items|length }}</b> below</span>
     <input type="text" name="confirm_count" value="" inputmode="numeric" autocomplete="off" maxlength="20" required />
   </label>
   <div class="row"><button type="submit" class="btn btn-danger">Delete {{ plan.items|length }} ticket{{ "" if plan.items|length == 1 else "s" }} permanently</button><a class="btn" href="/tickets">Cancel</a></div>
