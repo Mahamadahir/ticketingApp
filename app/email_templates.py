@@ -115,6 +115,23 @@ REGISTRY: dict[str, TemplateDef] = {
             may_be_blank=True,
         ),
         TemplateDef(
+            key="agent_signature",
+            label="Agent signature",
+            description=(
+                "The signature at the bottom of an email an agent sends under their own name: Email user, the resolution and "
+                "closing emails, and the emails to the MSP. Automatic emails carry none. It is plain text, and a web address "
+                "in it becomes a link when the email is a reply. {job_title} is the agent's Entra job title; if it is blank its "
+                "line is left out. Leave it empty for no signature."
+            ),
+            body_default=(
+                "{agent_name}\n{job_title}\n\nTel: +44 (0)207 404 9390\nFax: +44 (0)207 404 8995\n"
+                "Web: vardags.com (https://vardags.com/?utm_source=sig)"
+            ),
+            body_placeholders={"agent_name": "the sending agent's name", "job_title": "the sending agent's job title from Entra"},
+            sample={"agent_name": "Sam Jones", "job_title": "IT Support Analyst"},
+            may_be_blank=True,
+        ),
+        TemplateDef(
             key="raised_for",
             label="Raised for you",
             description="Sent to a person when an agent raises a ticket on their behalf.",
@@ -839,6 +856,7 @@ AUDIENCE_OF: dict[str, str] = {
     "mailbox_part_cancelled_requester": "requester", "mailbox_setup_owner": "requester",
     "mailbox_expired_requester": "requester",
     "header_agent": "requester", "header_automatic": "requester", "header_reply": "requester",
+    "agent_signature": "agent",
     "approval_request": "agent", "approval_reminder": "agent", "approval_withdrawn": "agent",
     "emergency_password_reset": "agent", "msp_handoff": "agent", "msp_no_longer_needed": "agent",
     "approval_overdue": "admin",

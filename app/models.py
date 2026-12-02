@@ -142,6 +142,9 @@ class User(SQLModel, table=True):
     # How this person wants replies to their requests when the reply goes to them in Teams (8F, app/reply_channel.py):
     # False is "Teams only", True is "Teams and email".
     teams_replies_also_email: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # The Entra job title, for the signature on emails an agent sends (the "Agent signature" template, app/messages.agent_signature).
+    # Stored, so no Graph call is made per email: refreshed at SSO sign-in (app/identity.refresh_job_title) and by the nightly Entra check.
+    job_title: Optional[str] = Field(default=None)
     # Out-of-office detection (phase 2E, app/presence.py). The Entra object id is looked up once from
     # the email; the flag is what the worker last read from Graph, and when. Read it through
     # app.presence.is_out_of_office, which ignores a stale reading.

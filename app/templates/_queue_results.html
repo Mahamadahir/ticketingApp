@@ -69,7 +69,8 @@
       </table>
     </div>
     <p class="queue-bulk"><button type="submit" class="btn">Resolve selected tickets</button>
-      <button type="submit" class="btn" formaction="/merge">Merge selected tickets</button></p>
+      <button type="submit" class="btn" formaction="/merge">Merge selected tickets</button>
+      {% if may_delete_tickets(user) %}<button type="submit" class="btn btn-danger" formaction="/delete-tickets">Delete permanently</button>{% endif %}</p>
   </form>
   {% else %}
   <div class="empty-state">

@@ -9,6 +9,7 @@ and `person_for_address` / `addresses_of` go the other way, from an address to t
 access is not decided here (app/visibility.py).
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -20,6 +21,8 @@ from sqlmodel import Session, select
 from app.audit import log_action
 from app.config import settings
 from app.models import LinkedIdentity, Ticket, TicketFollower, User, UserRole
+
+logger = logging.getLogger(__name__)
 
 LINK_ACTIVE = "active"  # LinkedIdentity.status (the other values live in app/linked_identities.py)
 LINK_PENDING = "pending"
@@ -350,3 +353,26 @@ def _flush_or_refuse(session: Session, reason: str) -> None:
             session.flush()
     except IntegrityError:
         raise SsoRefused(reason, "This directory account is already linked to another user. Ask an administrator.")
+
+
+def refresh_job_title(session: Session, user: User, claim_title: Optional[str] = None) -> None:
+    """Keeps the job title stored on an agent (the signature on their emails, #400) up to date at SSO sign-in: the token's `jobTitle`
+    claim if it carries one (an optional claim, so often not). Without it, and only while no title is stored yet, one Graph lookup fills it
+    in (a first sign-in should not wait for the night); a stored title is never looked up again here, the nightly Entra check
+    (app/entra_check.py) keeps it fresh, so a slow Graph cannot slow a sign-in. Never stops a sign-in: a failed lookup changes nothing.
+    Agents only, and does not commit. UNPROVED until staging: whether the real token carries the claim."""
+    if user.role == UserRole.END_USER or user.entra_object_id is None:
+        return
+    title = (claim_title or "").strip()
+    if not title and not user.job_title and settings.graph_configured:
+        from app.graph_client import graph_client
+
+        try:
+            found = graph_client.get_user(user.entra_object_id)
+        except Exception as error:
+            logger.warning("job title lookup at sign-in failed (%s)", type(error).__name__)
+            return
+        title = ((found or {}).get("jobTitle") or "").strip()
+    if title and title != user.job_title:
+        user.job_title = title
+        session.add(user)
