@@ -572,7 +572,7 @@ def tell_owners_set_up(session: Session, ticket: Ticket, changes: list[MailboxCh
         already = session.exec(
             select(OutboundEmail.id).where(
                 OutboundEmail.ticket_id == ticket.id, OutboundEmail.kind == MAILBOX_CHANGE, OutboundEmail.to_address == address,
-                OutboundEmail.subject == (rendered.subject or ""),
+                OutboundEmail.subject == (rendered.subject or ""), OutboundEmail.body == rendered.body,
             ).limit(1)
         ).first()
         if already is not None:

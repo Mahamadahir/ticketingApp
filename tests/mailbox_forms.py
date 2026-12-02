@@ -43,7 +43,10 @@ def portal_post(client, data: dict, check_only: bool = False):
         return first
     if 'class="mb-warnings"' in first.text and not confirmed:
         return first
-    return client.post("/portal/mailbox-change", data={**body, "confirm": "1"}, follow_redirects=False)
+    import re
+
+    found = re.search(r'name="confirm_token" value="([0-9a-f]+)"', first.text)
+    return client.post("/portal/mailbox-change", data={**body, "confirm": "1", "confirm_token": found.group(1) if found else ""}, follow_redirects=False)
 
 
 def card_post(client, url: str, data: dict, check_only: bool = False, token=None):

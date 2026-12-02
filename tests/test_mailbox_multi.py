@@ -2,6 +2,7 @@
 (mailbox owner, From, To), the checks across the rows of one form, a request that resolves only when all its changes have started, the
 owner's one summary email, and Cancel and Stop acting on the whole request. The fixtures and helpers are those of the #311 tests."""
 
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -66,7 +67,14 @@ def check(client, kind, rows):
 
 
 def confirm(client, kind, rows):
-    return client.post("/portal/mailbox-change", data=rows_data(rows, request_type_id=kind.id, confirm="1"), follow_redirects=False)
+    """Both steps: the check (whose token the page carries), then Confirm with it."""
+    first = check(client, kind, rows)
+    found = re.search(r'name="confirm_token" value="([0-9a-f]+)"', first.text)
+    if first.status_code != 200 or not found:
+        return first  # a refusal at the check
+    return client.post(
+        "/portal/mailbox-change", data=rows_data(rows, request_type_id=kind.id, confirm="1", confirm_token=found.group(1)), follow_redirects=False,
+    )
 
 
 def tickets(db_session):
@@ -343,3 +351,40 @@ def test_cancelling_a_request_before_the_start_cancels_every_change_as_one_actio
     assert {c.state for c in changes_all(db_session)} == {"cancelled"}
     assert ticket_now(db_session, ticket).status == TicketStatus.RESOLVED
     assert "You cancelled this request before it started" in ticket_now(db_session, ticket).resolution_notes
+
+
+# ---- Review follow-ups -------------------------------------------------------------------------------------------------------
+
+
+def test_a_confirmation_counts_only_for_the_rows_it_was_shown_for(client, db_session, world, own_access, people):
+    signed_in(client, db_session)
+    shown = [row(ANDY_OID, "Andy Lee")]
+    first = check(client, own_access, shown)
+    token = re.search(r'name="confirm_token" value="([0-9a-f]+)"', first.text).group(1)
+    changed = [row(ANDY_OID, "Andy Lee", access="both")]  # the access was changed after the check
+    response = client.post(
+        "/portal/mailbox-change", data=rows_data(changed, request_type_id=own_access.id, confirm="1", confirm_token=token), follow_redirects=False,
+    )
+    assert response.status_code == 200 and 'id="mb-check"' in response.text and "Send As" in response.text  # the check again, with the new warning
+    assert not tickets(db_session) and not changes_all(db_session)
+    forged = client.post(
+        "/portal/mailbox-change", data=rows_data(shown, request_type_id=own_access.id, confirm="1", confirm_token="forged"), follow_redirects=False,
+    )
+    assert forged.status_code == 200 and not tickets(db_session)
+
+
+def test_the_approval_summary_names_every_person_on_the_request(client, db_session, world, people):
+    signed_in(client, db_session)
+    other = {"whose": "other", "owner_object_id": BEE_OID, "owner_name": "Bee Owner"}
+    assert confirm(client, world.access, [row(ANDY_OID, "Andy Lee", **other), row(HODHAN_OID, "Hodhan Ali", **other)]).status_code == 303
+    (ticket,) = tickets(db_session)
+    summary = portal_mailbox.approval_summary(db_session, ticket)
+    assert "andy@example.com" in summary and "hodhan@example.com" in summary and "told once, when it is set up" in summary
+
+
+def test_a_junk_change_id_is_refused_and_does_not_cancel_the_request(client, db_session, world, own_access, people):
+    signed_in(client, db_session)
+    assert confirm(client, own_access, [row(ANDY_OID, "Andy Lee", 2, 3)]).status_code == 303
+    (ticket,) = tickets(db_session)
+    assert client.post(f"/portal/{ticket.number}/mailbox/cancel", data={"change_id": "abc"}, follow_redirects=False).status_code in (400, 404)
+    assert {c.state for c in changes_all(db_session)} == {"scheduled"}

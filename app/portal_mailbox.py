@@ -255,6 +255,7 @@ def _overlapping(session: Session, owner_address: str, times: Times, kind: str, 
 # ---- Giving someone access to my mailbox (#310) ------------------------------------------------------------------
 
 ACCESS_LABELS = {"full_access": "Full access", "send_as": "Send As"}
+KIND_NAMES = {**ACCESS_LABELS, "forwarding": "mail forwarding"}
 ACCESS_NOT_AVAILABLE = "Giving someone access to your mailbox is not available right now. Please contact IT Support."
 
 
@@ -883,9 +884,16 @@ def approval_summary(session: Session, ticket: Ticket) -> str:
     if first.target_address.strip().lower() not in identity.addresses_of(session, ticket.requester_email):
         grantee = identity.person_for_address(session, first.target_address)  # asked for a third person (#325): say who gets it
         what += f" for {grantee.display_name if grantee is not None and grantee.display_name else first.target_address}"
+    people = list(dict.fromkeys(c.target_address.strip().lower() for c in changes))
+    if len(people) > 1:  # several people on one request (#397): the approver is told about every one of them
+        lines = "; ".join(
+            f"{_plain_name(session, a)}: {' and '.join(sorted(KIND_NAMES.get(c.kind, c.kind) for c in changes if c.target_address.strip().lower() == a))}"
+            for a in people
+        )
+        what = f"{what} for several people ({lines})"
     return (
         f"This is about {name}'s mailbox ({address}): {what}, from {format_moment(first.starts_at, zone)} until "
-        f"{format_moment(first.ends_at, zone)}. {name} is told when it starts and ends, whoever approves it."
+        f"{format_moment(first.ends_at, zone)}. {name} is told once, when it is set up, whoever approves it."
     )
 
 
@@ -917,6 +925,21 @@ def read_rows(access: bool, values: dict[str, list[str]]) -> list[ForwardingForm
         else:
             rows.append(ForwardingForm(**common))
     return rows
+
+
+def fingerprint(rows: list[ForwardingForm]) -> str:
+    """What the check page was shown for: every field of every row. Confirm posts it back, and the server accepts the confirmation only
+    when the rows still hold the same values, so a row changed after the check (the copy turned off, another person or access) is
+    checked and warned about again."""
+    import hashlib
+
+    parts = []
+    for row in rows:
+        parts.extend((
+            row.whose, row.owner_object_id.strip().lower(), row.target_object_id.strip().lower(), str(bool(row.keep_copy)), row.start_mode,
+            row.start_date, row.start_time, row.end_date, row.end_time, str(getattr(row, "full_access", "")), str(getattr(row, "send_as", "")), "|",
+        ))
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
 
 
 def confirmed_rows(rows: list[ForwardingForm]) -> list[ForwardingForm]:

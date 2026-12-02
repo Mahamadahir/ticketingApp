@@ -201,3 +201,24 @@ def test_a_confirmation_counts_only_for_the_rows_it_was_shown_for(client, db_ses
     response = post_rows(client, world, changed, confirmed=True, token=token)
     assert response.status_code == 200 and 'id="mb-check"' in response.text  # the check again, not the changes
     assert nothing_made(db_session, world.ticket) and not parts_of(db_session, world.ticket)
+
+
+# ---- Review follow-ups -------------------------------------------------------------------------------------------------------
+
+
+def test_more_requests_than_the_sub_ticket_limit_are_refused_at_the_check(client, db_session, world):
+    from app.settings_store import MAX_SUB_TICKETS, set_setting
+
+    give_the_ticket_a_category(db_session, world)
+    set_setting(db_session, MAX_SUB_TICKETS, "2")
+    db_session.commit()
+    rows = [row(world.alex, world.jane, 2, 3), row(world.alex, world.bee, 5, 6), row(world.alex, world.jane, 8, 9)]
+    response = post_rows(client, world, rows)  # the check itself says so
+    assert response.status_code == 400 and "at most 2 sub-tickets" in response.text
+    assert nothing_made(db_session, world.ticket) and not parts_of(db_session, world.ticket)
+
+
+def test_a_ticket_without_a_category_cannot_be_split_and_the_check_says_so(client, db_session, world):
+    rows = [row(world.alex, world.jane, 2, 3), row(world.alex, world.bee, 5, 6)]
+    response = post_rows(client, world, rows)
+    assert response.status_code == 400 and "no category, impact and urgency" in response.text and nothing_made(db_session, world.ticket)

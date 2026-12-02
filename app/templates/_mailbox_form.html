@@ -41,6 +41,7 @@
       {% endif %}
       <p class="nr-hint">Nothing has been set up yet. Check the rows below if anything is wrong, change them and send again.</p>
       <div class="rq-actions">
+        <input type="hidden" name="confirm_token" value="{{ mailbox_check.token }}" />
         <button type="submit" name="confirm" value="1" class="btn btn-primary" id="mb-confirm">{{ "Confirm and send" if not mailbox_check.warnings else "I understand, confirm and send" }}</button>
         <button type="button" class="btn" id="mb-back">Back</button>
       </div>

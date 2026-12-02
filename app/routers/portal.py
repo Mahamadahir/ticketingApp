@@ -479,6 +479,7 @@ def request_mailbox_change(
     end_date: list[str] = Form([]),
     end_time: list[str] = Form([]),
     confirm: Optional[str] = Form(None, max_length=10),
+    confirm_token: str = Form("", max_length=100),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
@@ -498,10 +499,11 @@ def request_mailbox_change(
         "start_time": start_time, "end_date": end_date, "end_time": end_time,
     })
     try:
-        if confirm != "1":
+        token = portal_mailbox.fingerprint(rows)
+        if confirm != "1" or confirm_token != token:  # a confirmation counts only for the rows it was shown for
             prepared = portal_mailbox.prepare(session, user, chosen, rows)
             session.rollback()  # nothing is written by a check; this releases the locks it took
-            return _render_new_form(request, user, session, chosen.id, rows, check=portal_mailbox.check_view(prepared))
+            return _render_new_form(request, user, session, chosen.id, rows, check={**portal_mailbox.check_view(prepared), "token": token})
         tickets = portal_mailbox.submit_rows(session, user, chosen, portal_mailbox.confirmed_rows(rows))
         for ticket in tickets:
             log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
@@ -837,7 +839,7 @@ def cancel_my_mailbox_change(
     """Cancel the change before it starts (#309). The page asked first (a confirm step); once the start has come it is refused."""
     ticket = _get_own_ticket(session, number, user)
     try:
-        if optional_int(change_id) is not None:  # one change by its id (older pages)
+        if (change_id or "").strip():  # one change by its id (older pages); junk is a 404 in `_own_mailbox_change`
             _, change = _own_mailbox_change(session, number, user, change_id)
             cancel_by_requester(session, change, user.email)
         else:  # the whole request, as one action (#397)
@@ -861,7 +863,7 @@ def stop_my_mailbox_change(
     """Stop forwarding now (#309): the end becomes now and the worker's next run removes it."""
     ticket = _get_own_ticket(session, number, user)
     try:
-        if optional_int(change_id) is not None:  # one change by its id (older pages)
+        if (change_id or "").strip():  # one change by its id (older pages); junk is a 404 in `_own_mailbox_change`
             _, change = _own_mailbox_change(session, number, user, change_id)
             stop_now(session, change, user.email)
         else:  # the whole request, as one action (#397)

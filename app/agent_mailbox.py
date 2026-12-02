@@ -38,7 +38,7 @@ from app.portal_mailbox import (
     ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, TOO_MANY_ROWS, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
 )
-from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, split_ticket, sync_original_status
+from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
 from app.ticket_service import EVENT_REQUEST_TYPE, record_event
 from app.time_zones import format_moment, zone_for_user
 
@@ -247,7 +247,16 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
             raise in_row(error, number, total)
     check_rows_together(session, specs)
     zone = zone_for_user(session, agent)
-    return Prepared(specs, group_rows(specs), zone, note, _warnings(specs, zone))
+    groups = group_rows(specs)
+    if len(groups) > 1:  # several requests split the ticket: say so now, not after the check has approved the form
+        if ticket.split_from_id is not None:
+            raise MailboxFormError("This ticket is itself a part of a split, so it cannot be split again. Set up one request on it")
+        if ticket.category_id is None or ticket.impact is None or ticket.urgency is None:
+            raise MailboxFormError("This ticket has no category, impact and urgency to give its parts, so it cannot be split")
+        limit = max_sub_tickets(session)
+        if sub_ticket_count(session, ticket) + len(groups) > limit:
+            raise MailboxFormError(f"These rows make {len(groups)} requests, but a ticket can have at most {limit} sub-tickets. Put the rest in another ticket")
+    return Prepared(specs, groups, zone, note, _warnings(specs, zone))
 
 
 def _check_row(session: Session, agent: User, row: AgentRow, owner: Person, person: Person, now: datetime, number: int) -> RowSpec:
@@ -330,6 +339,14 @@ def _write(session: Session, agent: User, ticket: Ticket, prepared: Prepared) ->
             request_type=request_type, approval_covered=True, answers_required=False,
         )
         targets = list(zip(parts, prepared.groups))
+        if request_type is not None and request_type.mailbox_action:
+            # The ticket's own kind of request was an automatic choice (or the agent's): a part whose kinds do not match it takes the
+            # matching mailbox type, so reports and the request page describe it truthfully.
+            for part, group in targets:
+                kinds = {kind for spec in group.rows for kind in spec.kinds}
+                if request_type.mailbox_action not in kinds and len(kinds) == 1:
+                    part.request_type_id = None
+                    _set_request_type(session, part, next(iter(kinds)), agent)
     made: list[MailboxChange] = []
     for target, group in targets:
         kinds = list(dict.fromkeys(kind for spec in group.rows for kind in spec.kinds))
