@@ -60,7 +60,7 @@ def test_a_blank_sort_stays_the_queue_order_and_unknown_values_are_422(client, d
     desk_agent(client, db_session)
     assert client.get("/tickets", params={"sort": "", "dir": ""}).status_code == 200
     assert client.get("/tickets", params={"sort": "number", "dir": "sideways"}).status_code == 422
-    assert client.get("/tickets", params={"sort": "requester"}).status_code == 422
+    assert client.get("/tickets", params={"sort": "owner"}).status_code == 422
 
 
 def test_a_sort_is_stable_across_two_pages(client, db_session, monkeypatch):
@@ -109,7 +109,7 @@ def test_the_reported_column_shows_reported_at_not_created_at(client, db_session
 def test_the_sort_select_lists_the_same_choices_as_the_headers(client, db_session):
     desk_agent(client, db_session)
     page = client.get("/tickets", params={"sort": "number"}).text
-    for key, label in (("number", "Ticket number"), ("priority", "Priority"), ("updated", "Last updated"), ("breach", "Time to breach"), ("reported", "Reported")):
+    for key, label in (("number", "Ticket number"), ("priority", "Priority"), ("updated", "Last updated"), ("breach", "Time to breach"), ("reported", "Reported"), ("requester", "Requester"), ("assignee", "Assignee")):
         assert f'value="{key}"' in page and label in page
     assert "Sorted by ticket number, newest first." in page
 
