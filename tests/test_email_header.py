@@ -116,6 +116,7 @@ def test_the_acknowledgement_and_the_chase_have_only_the_reply_line(client, db_s
 
 
 def test_a_split_part_has_the_originals_reference_as_the_subject_does_and_the_about_line_stays_below(client, db_session, dev_mail):
+    edit(db_session, "agent_signature", "")  # this test is about the header (#400 has its own)
     original, _ = split_world(client, db_session)
     split(client, original, ("Replace keyboard", ""), ("Fix the screen", ""))
     part = subs_of(db_session, original)[0]
@@ -200,6 +201,7 @@ def test_a_teams_only_reply_has_no_header_but_one_that_also_goes_by_email_has_it
 
 
 def test_an_edited_template_is_used_by_an_email_still_in_the_queue(client, db_session, dev_mail):
+    edit(db_session, "agent_signature", "")  # this test is about the header (#400 has its own)
     ticket = ticket_for_email(client, db_session)
     email(client, ticket, body="Hi")
     row = reply_row(db_session, ticket)
@@ -212,6 +214,7 @@ def test_an_edited_template_is_used_by_an_email_still_in_the_queue(client, db_se
 
 
 def test_a_blanked_line_is_dropped_and_all_blank_means_no_rule(client, db_session, dev_mail):
+    edit(db_session, "agent_signature", "")  # this test is about the header (#400 has its own)
     ticket = ticket_for_email(client, db_session)
     email(client, ticket, body="Hi")
     row = reply_row(db_session, ticket)

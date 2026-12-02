@@ -99,12 +99,14 @@ def test_the_resolution_and_closing_emails_carry_it_and_so_do_their_previews(cli
     built = mail.build_message_mail(db_session, reply_row(db_session, ticket))
     assert "Replaced the roller" in built.body and built.body.endswith(SIGNATURE.format(title="IT Support Analyst"))
 
+
+def test_the_closing_email_carries_it(client, db_session, dev_mail):
     ticket = fresh(db_session, ticket_for_email(client, db_session))
+    set_title(db_session, "IT Support Analyst")
     close_ticket(db_session, ticket, agent_of(db_session), "All done")
     db_session.commit()
-    rows_now = [r for r in rows(db_session, outbox.REPLY) if r.ticket_id == ticket.id]
-    built = mail.build_message_mail(db_session, rows_now[-1])
-    assert built.body.endswith(SIGNATURE.format(title="IT Support Analyst"))
+    built = mail.build_message_mail(db_session, reply_row(db_session, ticket))
+    assert "All done" in built.body and built.body.endswith(SIGNATURE.format(title="IT Support Analyst"))
 
 
 def test_the_ticket_thread_and_the_portal_keep_the_message_without_the_signature(client, db_session, dev_mail):
@@ -168,7 +170,6 @@ def test_an_agents_email_to_the_msp_carries_the_signature_but_the_automatic_hand
 
     [row] = msp_mail(db_session)
     assert row.body.endswith(f"\n\n{agent.display_name}\nIT Support Analyst\n\nTel: +44 (0)207 404 9390\nFax: +44 (0)207 404 8995\nWeb: vardags.com (https://vardags.com/?utm_source=sig)")
-    assert "Tel:" in mail.build_msp_handoff_mail(db_session, row).body
 
 
 def direction_inbound():

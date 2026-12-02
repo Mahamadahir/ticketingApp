@@ -146,7 +146,7 @@ COLUMNS: dict[str, ColumnUse] = {
     # the account
     "user.email": _use(SUBJECT, EMAIL, "account record", anon=REPLACE),
     "user.display_name": _use(SUBJECT, NAME, "account record", anon=REPLACE),
-    "user.job_title": _use(STAFF, LABEL, "the agent's Entra job title, printed in the signature of the emails they send (#400)", anon=NULL),
+    "user.job_title": _use(STAFF, LABEL, "the agent's Entra job title, printed in the signature of the emails they send (#400)"),
     "user.entra_object_id": _use(SUBJECT, USER_ID, "account record", anon=NULL),
     "user.teams_replies_also_email": _use(NOT_PERSON, LABEL, "a flag: replies to Teams requests also by email (My settings); not the person's data once the account is anonymised"),
     "user_session.user_id": _use(SUBJECT, USER_ID, "sign-in sessions (the session id is a secret and is never exported)", anon=DELETE),
