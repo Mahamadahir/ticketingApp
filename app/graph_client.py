@@ -15,6 +15,7 @@ import html
 import re
 import time
 from datetime import datetime, timezone
+from typing import NamedTuple, Optional
 from urllib.parse import quote
 
 import httpx
@@ -87,6 +88,13 @@ def plain_to_html(text: str) -> str:
     return "<div>" + "<br>".join(lines) + "</div>"
 
 
+class AccountDetails(NamedTuple):
+    """What the nightly Entra check reads of one person: the account switch and the job title ("" when Entra has none, None when the answer lacked the field)."""
+
+    enabled: bool
+    job_title: Optional[str]  # None: Graph did not send the field, so nothing is known (a blank title is "")
+
+
 class GraphClient:
     def __init__(self) -> None:
         self._access_token: str | None = None
@@ -129,22 +137,29 @@ class GraphClient:
         return response.json().get("id")
 
     def account_enabled(self, object_id: str) -> bool | None:
-        """Whether the person's Entra account is enabled (GET /users/{oid}?$select=accountEnabled; needs
-        User.Read.All, application). None when the directory has no such user (404). Any other failure raises,
+        """Whether the person's Entra account is enabled; None when the directory has no such user (see account_details)."""
+        details = self.account_details(object_id)
+        return None if details is None else details.enabled
+
+    def account_details(self, object_id: str) -> "AccountDetails | None":
+        """Whether the person's Entra account is enabled, and their job title (GET /users/{oid}?$select=accountEnabled,jobTitle;
+        needs User.Read.All, application). None when the directory has no such user (404). Any other failure raises,
         and the nightly check then leaves that person alone (app/entra_check.py)."""
         response = httpx.get(
             f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}",
-            params={"$select": "accountEnabled"},
+            params={"$select": "accountEnabled,jobTitle"},
             headers={"Authorization": f"Bearer {self._get_access_token()}"},
             timeout=15,
         )
         if response.status_code == 404:
             return None
         response.raise_for_status()
-        value = response.json().get("accountEnabled")
+        body = response.json()
+        value = body.get("accountEnabled")
         if not isinstance(value, bool):
             raise ValueError("Graph did not say whether the account is enabled")
-        return value
+        title = body.get("jobTitle")
+        return AccountDetails(enabled=value, job_title=(title or "").strip() if "jobTitle" in body else None)
 
     def mailbox_time_zone(self, email: str) -> str | None:
         """The time zone set on the person's Outlook mailbox, as Graph names it (a Windows name such as

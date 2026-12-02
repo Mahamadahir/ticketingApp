@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
+        "revision": "d8a3f5b1c209"
+      },
+      {
         "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
         "revision": "c7d2e9f1a346"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/a359e1c7d2b4_treat_as_empty_rules.py",
         "revision": "a359e1c7d2b4"
-      },
-      {
-        "file": "migrations/versions/e5b2c8d4f731_outbound_mail_threading.py",
-        "revision": "e5b2c8d4f731"
       }
     ],
-    "count": 93,
+    "count": 94,
     "heads": [
       {
-        "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
-        "revision": "c7d2e9f1a346"
+        "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
+        "revision": "d8a3f5b1c209"
       }
     ]
   },
@@ -1170,6 +1170,7 @@
       "summary": "Closing a ticket that was not resolved first (#131). The agent's Close action.",
       "tables": [],
       "tests": [
+        "tests/test_agent_signature.py",
         "tests/test_closing_email.py",
         "tests/test_email_header.py"
       ]
@@ -1245,6 +1246,7 @@
         "tests/test_action_links.py",
         "tests/test_activity_log.py",
         "tests/test_admin_frame.py",
+        "tests/test_agent_signature.py",
         "tests/test_anonymisation.py",
         "tests/test_approval_reminders.py",
         "tests/test_attachment_retries.py",
@@ -1505,6 +1507,7 @@
       "tests": [
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
+        "tests/test_agent_signature.py",
         "tests/test_auto_close_chase.py",
         "tests/test_closing_email.py",
         "tests/test_email_header.py",
@@ -1816,6 +1819,7 @@
     },
     {
       "classes": [
+        "AccountDetails",
         "GraphClient"
       ],
       "file": "app/graph_client.py",
@@ -1827,6 +1831,7 @@
         "app.attachment_retries",
         "app.email_reactions",
         "app.entra_check",
+        "app.identity",
         "app.inbound",
         "app.mail",
         "app.people_directory",
@@ -1842,6 +1847,7 @@
       "summary": "Microsoft Graph client for the shared IT support mailbox.",
       "tables": [],
       "tests": [
+        "tests/test_agent_signature.py",
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_forward_mail.py",
@@ -1875,6 +1881,7 @@
         "people_for_addresses",
         "person_for_address",
         "person_for_object_id",
+        "refresh_job_title",
         "requester_emails",
         "resolve_sso_user"
       ],
@@ -1915,6 +1922,7 @@
       "imports": [
         "app.audit",
         "app.config",
+        "app.graph_client",
         "app.models"
       ],
       "module": "app.identity",
@@ -1922,6 +1930,7 @@
       "summary": "Which tickets a signed-in person counts as their own in the portal.",
       "tables": [],
       "tests": [
+        "tests/test_entra_check.py",
         "tests/test_linked_identities.py",
         "tests/test_portal.py"
       ]
@@ -2381,6 +2390,7 @@
       "tests": [
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
+        "tests/test_agent_signature.py",
         "tests/test_anonymisation.py",
         "tests/test_approval_reminders.py",
         "tests/test_auto_close_chase.py",
@@ -2762,6 +2772,7 @@
         "about_text",
         "add_note",
         "add_visible_note",
+        "agent_signature",
         "agent_timeline",
         "attach_files",
         "can_email_now",
@@ -2799,7 +2810,8 @@
         "set_note_visible",
         "status_choices",
         "thread_subject",
-        "undo_delete_note"
+        "undo_delete_note",
+        "with_signature"
       ],
       "imported_by": [
         "app.approvals",
@@ -2851,6 +2863,7 @@
       "summary": "Everything about the messages on a ticket: emailing the requester, internal",
       "tables": [],
       "tests": [
+        "tests/test_agent_signature.py",
         "tests/test_email_header.py",
         "tests/test_email_preview.py",
         "tests/test_email_reactions.py",
@@ -3344,6 +3357,7 @@
         "tests/test_admin_system_log_pages.py",
         "tests/test_admin_users_page.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_signature.py",
         "tests/test_anonymisation.py",
         "tests/test_approval_bell.py",
         "tests/test_approval_groups.py",
@@ -3576,6 +3590,7 @@
       "summary": "Sending a ticket to the MSP, putting it on hold, and the automatic handoff (phase 5A, issue #138). Nothing",
       "tables": [],
       "tests": [
+        "tests/test_agent_signature.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_msp.py",
         "tests/test_msp_actions.py",
@@ -4026,6 +4041,7 @@
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_signature.py",
         "tests/test_approval_reminders.py",
         "tests/test_auto_close_chase.py",
         "tests/test_bulk_resolve.py",
@@ -4929,6 +4945,7 @@
       "summary": "Resolving a ticket (phase 4D). The one place a ticket becomes Resolved.",
       "tables": [],
       "tests": [
+        "tests/test_agent_signature.py",
         "tests/test_auto_close_chase.py",
         "tests/test_bulk_resolve.py",
         "tests/test_email_header.py",
@@ -9448,6 +9465,7 @@
     "tests/test_admin_system_log_pages.py",
     "tests/test_admin_users_page.py",
     "tests/test_agent_mailbox.py",
+    "tests/test_agent_signature.py",
     "tests/test_anonymisation.py",
     "tests/test_approval_bell.py",
     "tests/test_approval_groups.py",
