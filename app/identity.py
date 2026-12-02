@@ -357,13 +357,14 @@ def _flush_or_refuse(session: Session, reason: str) -> None:
 
 def refresh_job_title(session: Session, user: User, claim_title: Optional[str] = None) -> None:
     """Keeps the job title stored on an agent (the signature on their emails, #400) up to date at SSO sign-in: the token's `jobTitle`
-    claim if it carries one (an optional claim, so often not), else one Graph lookup when Graph is set up. Never stops a sign-in: a
-    failed lookup leaves the title as it was, and the nightly Entra check (app/entra_check.py) refreshes it anyway. Agents only, and does
-    not commit. UNPROVED until staging: whether the real token carries the claim."""
+    claim if it carries one (an optional claim, so often not). Without it, and only while no title is stored yet, one Graph lookup fills it
+    in (a first sign-in should not wait for the night); a stored title is never looked up again here, the nightly Entra check
+    (app/entra_check.py) keeps it fresh, so a slow Graph cannot slow a sign-in. Never stops a sign-in: a failed lookup changes nothing.
+    Agents only, and does not commit. UNPROVED until staging: whether the real token carries the claim."""
     if user.role == UserRole.END_USER or user.entra_object_id is None:
         return
     title = (claim_title or "").strip()
-    if not title and settings.graph_configured:
+    if not title and not user.job_title and settings.graph_configured:
         from app.graph_client import graph_client
 
         try:
@@ -371,11 +372,7 @@ def refresh_job_title(session: Session, user: User, claim_title: Optional[str] =
         except Exception as error:
             logger.warning("job title lookup at sign-in failed (%s)", type(error).__name__)
             return
-        if found is None:
-            return
-        title = (found.get("jobTitle") or "").strip()
-    elif not title:
-        return
-    if (title or None) != user.job_title:
-        user.job_title = title or None
+        title = ((found or {}).get("jobTitle") or "").strip()
+    if title and title != user.job_title:
+        user.job_title = title
         session.add(user)

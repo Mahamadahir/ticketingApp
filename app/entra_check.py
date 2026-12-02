@@ -111,7 +111,8 @@ def check_accounts(
             details = graph_client.account_details(oid)
             if details is None:
                 return None
-            titles[oid] = details.job_title
+            if details.job_title is not None:
+                titles[oid] = details.job_title
             return details.enabled
 
     result = CheckResult()

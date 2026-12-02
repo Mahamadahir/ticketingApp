@@ -506,22 +506,34 @@ def test_the_graph_call_reads_the_job_title(monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, json=body, request=httpx.Request("GET", url)))
     assert client.account_details("oid-1") == AccountDetails(enabled=True, job_title="IT Support Analyst")
     body.pop("jobTitle")
+    assert client.account_details("oid-1").job_title is None  # the field missing says nothing; a blank one is ""
+    body["jobTitle"] = None
     assert client.account_details("oid-1").job_title == ""
 
 
-def test_sign_in_refreshes_the_job_title_from_the_claim_or_from_graph(db_session, monkeypatch):
+def test_sign_in_refreshes_the_job_title_from_the_claim_or_fills_it_from_graph_once(db_session, monkeypatch):
     from app.identity import refresh_job_title
 
     person = an_agent(db_session, "a@example.com", "oid-a")
-    refresh_job_title(db_session, person, "IT Support Analyst")
+    refresh_job_title(db_session, person, "IT Support Analyst")  # the token's claim
     assert person.job_title == "IT Support Analyst"
+    refresh_job_title(db_session, person, "Senior Analyst")  # and it follows a changed claim
+    assert person.job_title == "Senior Analyst"
+
     configure(monkeypatch)
-    monkeypatch.setattr(GraphClient, "get_user", lambda self, oid: {"jobTitle": "Senior Analyst"})
-    refresh_job_title(db_session, person, None)
-    assert person.job_title == "Senior Analyst"
+    asked = []
+    monkeypatch.setattr(GraphClient, "get_user", lambda self, oid: asked.append(oid) or {"jobTitle": "From Graph"})
+    refresh_job_title(db_session, person, None)  # a title is stored: no Graph call at sign-in (the nightly check refreshes it)
+    assert asked == [] and person.job_title == "Senior Analyst"
+
+    newcomer = an_agent(db_session, "n@example.com", "oid-n")  # no title yet: one lookup fills it
+    refresh_job_title(db_session, newcomer, None)
+    assert asked == ["oid-n"] and newcomer.job_title == "From Graph"
+
+    other = an_agent(db_session, "o@example.com", "oid-o")
     monkeypatch.setattr(GraphClient, "get_user", lambda self, oid: (_ for _ in ()).throw(TimeoutError()))
-    refresh_job_title(db_session, person, None)  # a failed lookup never stops a sign-in and changes nothing
-    assert person.job_title == "Senior Analyst"
+    refresh_job_title(db_session, other, None)  # a failed lookup never stops a sign-in and changes nothing
+    assert other.job_title is None
     end_user = an_agent(db_session, "e@example.com", "oid-e", role=UserRole.END_USER)
     refresh_job_title(db_session, end_user, "Whatever")
     assert end_user.job_title is None

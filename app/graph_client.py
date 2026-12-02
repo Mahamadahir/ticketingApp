@@ -15,7 +15,7 @@ import html
 import re
 import time
 from datetime import datetime, timezone
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 from urllib.parse import quote
 
 import httpx
@@ -89,10 +89,10 @@ def plain_to_html(text: str) -> str:
 
 
 class AccountDetails(NamedTuple):
-    """What the nightly Entra check reads of one person: the account switch and the job title ("" when Entra has none)."""
+    """What the nightly Entra check reads of one person: the account switch and the job title ("" when Entra has none, None when the answer lacked the field)."""
 
     enabled: bool
-    job_title: str
+    job_title: Optional[str]  # None: Graph did not send the field, so nothing is known (a blank title is "")
 
 
 class GraphClient:
@@ -159,7 +159,7 @@ class GraphClient:
         if not isinstance(value, bool):
             raise ValueError("Graph did not say whether the account is enabled")
         title = body.get("jobTitle")
-        return AccountDetails(enabled=value, job_title=title.strip() if isinstance(title, str) else "")
+        return AccountDetails(enabled=value, job_title=(title or "").strip() if "jobTitle" in body else None)
 
     def mailbox_time_zone(self, email: str) -> str | None:
         """The time zone set on the person's Outlook mailbox, as Graph names it (a Windows name such as
