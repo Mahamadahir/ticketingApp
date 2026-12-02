@@ -40,7 +40,7 @@ from app.audit import log_action
 from app.linking import EVENT_CHILD_UNLINKED
 from app.models import (
     ActionToken, ApprovalVote, Attachment, AttachmentRetry, BotMessage, InboundMail, MailboxChange, Message, MessageVisibility,
-    MspUnmatchedMail, Notification, OutboundEmail, PendingBlobDelete, RelatedTicket, ReplyHeldFile, TeamsIntake, TeamsPost,
+    MspUnmatchedMail, Notification, OutboundEmail, PendingBlobDelete, RelatedTicket, ReplyHeldFile, TeamsHeldFile, TeamsIntake, TeamsPost,
     ThanksCandidate, Ticket, TicketAnswer, TicketApproval, TicketEscalator, TicketEvent, TicketFeedback, TicketFollower, TicketPresence,
     TicketReaction, TicketStatus, User,
 )
@@ -304,9 +304,18 @@ def delete_tickets(session: Session, actor: User, numbers: list[int]) -> Result:
     session.flush()
 
     # Files held for a Teams question or an agent's reply go first, so a stored file that is also an attachment is queued once, below.
+    held_keys = set(session.exec(select(ReplyHeldFile.blob_key).where(ReplyHeldFile.ticket_id.in_(ids))).all())
+    held_keys |= set(
+        session.exec(
+            select(TeamsHeldFile.blob_key).join(TeamsIntake, TeamsIntake.id == TeamsHeldFile.intake_id)
+            .where(TeamsIntake.ticket_id.in_(ids), TeamsHeldFile.blob_key.is_not(None))
+        ).all()
+    )
     release_teams_files(session, ids)
     release_reply_files(session, ids)
     result.blob_keys, result.shared_files_kept = _queue_blobs(session, ids, message_ids)
+    # A held file nothing else uses was queued by the release above; it is purged with the rest once this commits.
+    result.blob_keys |= {key for key in held_keys if session.get(PendingBlobDelete, key) is not None}
 
     def gone(model, *conditions) -> None:
         session.exec(delete(model).where(*conditions))
@@ -318,11 +327,18 @@ def delete_tickets(session: Session, actor: User, numbers: list[int]) -> Result:
     gone(ActionToken, ActionToken.ticket_id.in_(ids))
     gone(TicketReaction, TicketReaction.ticket_id.in_(ids))
     gone(BotMessage, BotMessage.ticket_id.in_(ids))
+    vote_ids = select(ApprovalVote.id).where(ApprovalVote.approval_id.in_(approval_ids))
+    gone(
+        OutboundEmail,
+        or_(
+            OutboundEmail.ticket_id.in_(ids), OutboundEmail.message_id.in_(message_ids), OutboundEmail.about_message_id.in_(message_ids),
+            OutboundEmail.vote_id.in_(vote_ids),
+        ),
+    )
     gone(ApprovalVote, ApprovalVote.approval_id.in_(approval_ids))
     gone(TicketApproval, TicketApproval.ticket_id.in_(ids))
     gone(TeamsPost, or_(TeamsPost.ticket_id.in_(ids), TeamsPost.message_id.in_(message_ids), TeamsPost.notification_id.in_(notification_ids)))
     gone(Notification, or_(Notification.ticket_id.in_(ids), Notification.message_id.in_(message_ids)))
-    gone(OutboundEmail, or_(OutboundEmail.ticket_id.in_(ids), OutboundEmail.message_id.in_(message_ids), OutboundEmail.about_message_id.in_(message_ids)))
     gone(AttachmentRetry, or_(AttachmentRetry.ticket_id.in_(ids), AttachmentRetry.message_id.in_(message_ids)))
     gone(ReplyHeldFile, ReplyHeldFile.ticket_id.in_(ids))
     gone(MailboxChange, MailboxChange.ticket_id.in_(ids))  # every one is over (checked above)
