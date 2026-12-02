@@ -6494,7 +6494,9 @@
       ],
       "summary": "Deleting tickets permanently (#395). The rules are in app/ticket_deletion.py; these routes only read the form and draw the pages.",
       "tables": [],
-      "tests": []
+      "tests": [
+        "tests/test_ticket_deletion.py"
+      ]
     },
     {
       "classes": [],

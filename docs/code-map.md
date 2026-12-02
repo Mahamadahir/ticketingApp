@@ -1597,7 +1597,7 @@ File: `app/routers/ticket_deletion.py`
 - Routes: GET `/delete-tickets`, POST `/delete-tickets`
 - Imports: `app.anonymisation`, `app.auth`, `app.database`, `app.models`, `app.storage`, `app.templating`, `app.ticket_deletion`, `app.visibility`
 - Imported by: `app.main`
-- Tests: none
+- Tests: `test_ticket_deletion.py`
 
 ### `app.routers.tickets`
 
