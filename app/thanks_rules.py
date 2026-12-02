@@ -28,6 +28,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.mail_display import strip_link_targets
 from app.models import Message, MessageDirection, MessageVisibility, ThanksCandidate, ThanksRule, Ticket, TicketEvent
 
 MATCH_TYPES: dict[str, str] = {
@@ -41,6 +42,8 @@ MAX_PATTERN_LENGTH = 200  # as typed, wildcards included (a queued reply can be 
 MAX_WILDCARDS = 5
 MAX_RULE_LENGTH = 200  # the largest "maximum length" a rule can have
 MAX_TEXT_SCAN = 1000  # a reply longer than this (as written) is never a thank-you, so it is not scanned
+MAX_RAW_SCAN = 20000  # a reply longer than this as received is never scanned, even when most of it is link targets
+MAX_RAW_SCAN = 20000  # a reply longer than this as received is never scanned, even when most of it is link targets
 MAX_SAMPLE_LENGTH = 200
 
 CANDIDATE_PENDING = "pending"
@@ -141,10 +144,22 @@ def enabled_rules(session: Session) -> list[ThanksRule]:
     return list(session.exec(select(ThanksRule).where(ThanksRule.enabled == True).order_by(ThanksRule.id)).all())  # noqa: E712
 
 
+def scannable_text(text: str) -> Optional[str]:
+    """A reply's text for matching: link targets dropped (a linked mobile signature, Safe Links making them very long, is not text),
+    or None when it is too long to be a thank-you. A raw cap comes first so a huge reply is never scanned."""
+    if len(text) > MAX_RAW_SCAN:
+        return None
+    text = strip_link_targets(text)
+    return None if len(text) > MAX_TEXT_SCAN else text
+
+
 def is_thanks_reply(session: Session, text: Optional[str], has_attachment: bool = False) -> bool:
     """Whether a reply is a thank-you that should be recorded without reopening: its new text matches an
     enabled rule and it has no attachment. `text` must be the new text only (never the quoted thread)."""
-    if has_attachment or not text or len(text) > MAX_TEXT_SCAN:
+    if has_attachment or not text:
+        return False
+    text = scannable_text(text)
+    if text is None:
         return False
     normalised = normalise_text(text)
     if not normalised:
@@ -225,15 +240,18 @@ def record_candidate(session: Session, ticket: Ticket) -> Optional[ThanksCandida
     text a rule already covers (it would not have reopened) or one an admin already dismissed or ruled on
     (a pending one only counts up)."""
     message = _reply_that_reopened(session, ticket)
-    if message is None or len(message.body) > MAX_TEXT_SCAN:
+    if message is None:
         return None
-    normalised = normalise_text(message.body)
+    body = scannable_text(message.body)
+    if body is None:
+        return None
+    normalised = normalise_text(body)
     if not normalised or len(normalised) > MAX_RULE_LENGTH or is_thanks_reply(session, message.body):
         return None  # (a reply a rule covers reopened only because of an attachment: not a new rule)
     existing = session.exec(select(ThanksCandidate).where(ThanksCandidate.normalised_text == normalised)).first()
     if existing is None:
         row = ThanksCandidate(
-            normalised_text=normalised, sample_text=message.body.strip()[:MAX_SAMPLE_LENGTH], first_ticket_id=ticket.id
+            normalised_text=normalised, sample_text=body.strip()[:MAX_SAMPLE_LENGTH], first_ticket_id=ticket.id
         )
         try:
             with session.begin_nested():
