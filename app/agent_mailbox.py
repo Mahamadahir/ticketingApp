@@ -94,7 +94,7 @@ def fingerprint(form: AgentMailboxForm) -> str:
     parts = []
     for row in form.rows():
         parts.extend((
-            row.kind, row.owner_object_id.strip().lower(), row.target_object_id.strip().lower(), str(bool(row.keep_copy)),
+            row.kind, row.target_object_id.strip().lower(), str(bool(row.keep_copy)),
             row.start_mode, row.start_date, row.start_time, row.end_date, row.end_time, "|",
         ))
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
@@ -149,30 +149,27 @@ def requester_person(session: Session, agent: User, ticket: Ticket) -> Optional[
         return None
 
 
-def _owner(session: Session, agent: User, ticket: Ticket, form: AgentMailboxForm) -> tuple[Person, Optional[Person]]:
-    """The owner picked (the requester when none was picked), and the requester as a person (None when they do not resolve)."""
-    requester = requester_person(session, agent, ticket) if (not form.owner_object_id.strip() or not form.target_object_id.strip()) else None
-    if not form.owner_object_id.strip():
-        if requester is None:
-            raise OwnerRefused("Choose whose mailbox this is for")
-        return requester, requester
-    try:
-        return resolve(session, agent, form.owner_object_id, exclude_self=False), requester
-    except DirectoryError as error:
-        raise OwnerRefused(_owner_words(str(error)))
+TOO_MANY_CHANGES = f"A card can have at most {MAX_ROWS} changes. Put the rest in another ticket"
+NO_MAILBOX = "The requester has no mailbox in the directory, so there is nothing to set up. Change the end user first."
 
 
-def _other_person(session: Session, agent: User, requester: Optional[Person], owner: Person, form: AgentMailboxForm) -> Person:
-    """Who it goes to (forwarding) or is given to (access): the person picked, or when none was picked the requester, if they are not
-    the owner. Fetched again by id like every picked person."""
-    if form.target_object_id.strip():
-        try:
-            return resolve(session, agent, form.target_object_id, exclude_self=False)
-        except DirectoryError as error:
-            raise TargetRefused(str(error))
-    if requester is None or requester.mail == owner.mail:
-        raise TargetRefused("Choose who it is for")
+def _owner(session: Session, agent: User, ticket: Ticket) -> Person:
+    """Whose mailbox: always the ticket's requester's (#397), never anything posted. Raises OwnerRefused when the requester does not
+    resolve to a person with a mailbox."""
+    requester = requester_person(session, agent, ticket)
+    if requester is None:
+        raise OwnerRefused(NO_MAILBOX)
     return requester
+
+
+def _other_person(session: Session, agent: User, form: AgentMailboxForm) -> Person:
+    """Who it goes to (forwarding) or is given to (access): the person picked, required, fetched again by id like every picked person."""
+    if not form.target_object_id.strip():
+        raise TargetRefused("Choose who to forward to" if form.kind == FORWARDING else "Choose who gets access")
+    try:
+        return resolve(session, agent, form.target_object_id, exclude_self=False)
+    except DirectoryError as error:
+        raise TargetRefused(str(error))
 
 
 def copy_off_warning(owner: str, name: str, until: str) -> str:
@@ -215,9 +212,8 @@ class Prepared:
     warnings: list[tuple[int, str, str]] = field(default_factory=list)  # (row number, "copy" or "access", the words)
 
 
-def _row_people(session: Session, agent: User, ticket: Ticket, row: AgentRow) -> tuple[Person, Person]:
-    owner, requester = _owner(session, agent, ticket, row)
-    person = _other_person(session, agent, requester, owner, row)
+def _row_people(session: Session, agent: User, owner: Person, row: AgentRow) -> tuple[Person, Person]:
+    person = _other_person(session, agent, row)
     if person.mail == owner.mail:
         raise TargetRefused("It cannot go to the person whose mailbox it is. Choose someone else.")
     return owner, person
@@ -230,11 +226,11 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
     MailboxFormError (`row` says which row)."""
     rows = form.rows()
     if len(rows) > MAX_ROWS:
-        raise MailboxFormError(TOO_MANY_ROWS)
+        raise MailboxFormError(TOO_MANY_CHANGES)
     total = len(rows)
     for number, row in enumerate(rows, 1):
         if row.kind not in KINDS:
-            raise in_row(MailboxFormError("Choose what kind of change to set up"), number, total)
+            raise in_row(MailboxFormError("Choose what kind of change to set up"), number, total, "Change")
     session.refresh(ticket, with_for_update=True)  # two clicks, or two agents, take turns: the second sees the first's change
     if not card_offered(session, ticket):
         raise MailboxFormError(NOT_AVAILABLE)
@@ -245,12 +241,13 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
     fixed = ticket_family(session, ticket)
     if fixed is not None and families != {fixed}:
         raise MailboxFormError(f"This request is for {'forwarding' if fixed == 'forwarding' else 'mailbox access'}: set up that kind on it")
+    requester = _owner(session, agent, ticket)  # the one mailbox of the card: the requester's, whatever was posted
     people = []
     for number, row in enumerate(rows, 1):
         try:
-            people.append(_row_people(session, agent, ticket, row))
+            people.append(_row_people(session, agent, requester, row))
         except MailboxFormError as error:
-            raise in_row(error, number, total)
+            raise in_row(error, number, total, "Change")
     note = (form.note or "").strip()
     if not note:
         raise MailboxFormError(NOTE_REQUIRED)
@@ -263,8 +260,8 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
         try:
             specs.append(_check_row(session, agent, row, owner, person, now, number))
         except MailboxFormError as error:
-            raise in_row(error, number, total)
-    check_rows_together(session, specs)
+            raise in_row(error, number, total, "Change")
+    check_rows_together(session, specs, "Change")
     zone = zone_for_user(session, agent)
     groups = group_rows(specs)
     if len(groups) > 1:  # several requests split the ticket: say so now, not after the check has approved the form
@@ -408,8 +405,7 @@ def read_rows(values: dict) -> list[AgentRow]:
     count = min(max((len(v) for k, v in values.items() if isinstance(v, list)), default=0), MAX_ROWS + 1)
     return [
         AgentRow(
-            kind=_at(values, "kind", i, FORWARDING), owner_object_id=_at(values, "owner_object_id", i).strip(),
-            owner_name=_at(values, "owner_name", i).strip(), target_object_id=_at(values, "target_object_id", i).strip(),
+            kind=_at(values, "kind", i, FORWARDING), target_object_id=_at(values, "target_object_id", i).strip(),
             target_name=_at(values, "target_name", i).strip(), keep_copy=_at(values, "keep_copy", i) in ("1", "on"),
             start_mode=LATER if _at(values, "start_mode", i) == LATER else NOW, start_date=_at(values, "start_date", i),
             start_time=_at(values, "start_time", i), end_date=_at(values, "end_date", i), end_time=_at(values, "end_time", i),

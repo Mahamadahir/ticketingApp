@@ -77,24 +77,13 @@
     if (addButton) { addButton.disabled = list.length >= maxRows; }
   }
 
-  // A new block starts as a copy of the last one's mailbox, kind and times, with nobody chosen to give it to yet.
+  // A new block starts as a copy of the last one's kind and times, with nobody chosen to give it to yet.
   function copyFrom(previous, row) {
     ["kind", "keep_copy", "start_mode", "start_date", "start_time", "end_date", "end_time"].forEach(function (name) {
       var from = previous.querySelector("[name=" + name + "]");
       var to = row.querySelector("[name=" + name + "]");
       if (from && to && to.type !== "hidden") { to.value = from.value; }
     });
-    var fromBox = previous.querySelector("[data-picker] .mb-oid[name=owner_object_id]");
-    var toBox = row.querySelector("[data-picker] .mb-oid[name=owner_object_id]");
-    if (fromBox && toBox && fromBox.value) {
-      var source = parts(fromBox.closest("[data-picker]"));
-      var target = parts(toBox.closest("[data-picker]"));
-      target.oid.value = source.oid.value;
-      target.name.value = source.name.value;
-      target.chosenName.textContent = source.chosenName.textContent;
-      target.chosen.hidden = false;
-      target.search.hidden = true;
-    }
   }
 
   if (addButton && prototype) {

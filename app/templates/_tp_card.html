@@ -288,6 +288,12 @@
   </form>
   {% endif %}
 
+  {% elif card == "mailbox" and mailbox_card and not mailbox_card.requester %}
+  {# Set up mailbox change (#397): the mailbox is always the requester's, so a requester with no mailbox in the directory gets nothing to fill in. #}
+  <div class="tp-form mb-agent">
+    <p class="note" role="alert">{{ mailbox_card.no_mailbox }}</p>
+  </div>
+
   {% elif card == "mailbox" and mailbox_card and not mailbox_card.family %}
   {# Set up mailbox change (#364, #397): a ticket whose kind of request is not a mailbox one first asks which kind, then shows only that kind. #}
   <div class="tp-form mb-agent">
@@ -308,7 +314,8 @@
   {% set mailbox_zone = mailbox_card.zone %}{% set quarter_times = mailbox_card.quarter_times %}{% set mailbox_max_days = mailbox_card.max_days %}{% set mailbox_max_rows = mailbox_card.max_rows %}
   <form class="tp-form mb-agent mb-form" id="mb-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/set-up" hx-post="/tickets/{{ ticket.number }}/mailbox/set-up" hx-target="main" hx-swap="innerHTML" data-zone="{{ mailbox_zone }}">
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Check</button>
-    <p class="note">For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same mailbox and the same From and To are one request, and more than one request splits this ticket into a part for each. The mailbox owner gets one email when it is set up.</p>
+    <p class="mb-mailbox"><strong>Mailbox:</strong> {{ mailbox_card.requester.name }} ({{ mailbox_card.requester.mail }})</p>
+    <p class="note">For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same From and To are one request, and more than one request splits this ticket into a part for each.</p>
     {% if card_error and not mailbox_card.check %}<p class="error" role="alert">{{ card_error }}</p>{% endif %}
 
     {% include "_mailbox_agent_rows.html" %}
@@ -316,7 +323,7 @@
     <label>How you confirmed this request (required; it applies to every request below)
       <textarea name="note" rows="2" maxlength="{{ mailbox_card.max_note }}" placeholder="For example: Confirmed by phone with the owner, 10:05" required>{{ mailbox_card.form.note }}</textarea>
     </label>
-    <p class="note">The note goes on the ticket (on each part, when it is split) and in the audit log. The requester and the mailbox owner do not see it.</p>
+    <p class="note">The note goes on the ticket (on each part, when it is split) and in the audit log. The requester does not see it.</p>
 
     <button type="submit" class="btn btn-primary">Check</button>
     {% if mailbox_card.check %}
@@ -327,7 +334,7 @@
         <ol class="mb-groups">
           {% for g in check.groups %}
           <li>
-            <strong>{{ g.owner.name }}'s mailbox ({{ g.owner.mail }})</strong>, from {{ g.start }} until {{ g.end }}
+            <strong>{{ g.owner.name }}'s mailbox</strong>, from {{ g.start }} until {{ g.end }}
             <ul>{% for r in g.rows %}<li>{{ r.person.name }}: {{ r.what }} <span class="note">(change {{ r.number }})</span></li>{% endfor %}</ul>
           </li>
           {% endfor %}

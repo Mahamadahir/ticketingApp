@@ -1,6 +1,6 @@
-{# The changes on the agent's Set up mailbox change card (#397; tracker #305): one compact bordered block for each change, its fields in a
-   grid that wraps. The card sets up ONE kind of change: `mb_family` is "forwarding" (Mailbox, Forward to, From, To, Keep a copy) or
-   "access" (Mailbox, Give access to, From, To, Full access / Send As / both). Every field is posted once for each row in the same order,
+{# The changes on the agent's Set up mailbox change card (#397; tracker #305): the mailbox is the requester's, said once at the top of the card; one compact bordered block for each change, its fields in a
+   grid that wraps. The card sets up ONE kind of change: `mb_family` is "forwarding" (Forward to, From, To, Keep a copy) or
+   "access" (Give access to, From, To, Full access / Send As / both). Every field is posted once for each row in the same order,
    so the server reads them as lists by position; nothing in a row is a checkbox. The server fetches every person again by object id and
    checks every row. Set before including: `mb_family`, `mb_rows` (the rows as typed), `mb_blank` (a row for the script to copy), `mb_kinds`
    (the access choices), `quarter_times`, `mailbox_zone`, `mailbox_max_days`, `mailbox_max_rows`. static/mailbox-rows.js adds and removes
@@ -37,8 +37,7 @@
     <button type="button" class="btn mb-remove" aria-label="Remove change {{ number }}">Remove</button>
   </div>
   <div class="mb-grid">
-    {{ picker("r" ~ i ~ "-mo", "owner", f.owner_object_id, f.owner_name, "Mailbox", "Whose mailbox. Starts as the requester.") }}
-    {{ picker("r" ~ i ~ "-mb", "target", f.target_object_id, f.target_name, "Forward to" if mb_family == "forwarding" else "Give access to", "Empty means the requester.") }}
+    {{ picker("r" ~ i ~ "-mb", "target", f.target_object_id, f.target_name, "Forward to" if mb_family == "forwarding" else "Give access to", "Type at least 2 letters of their name or email address.") }}
     <div class="mb-field">
       <span class="mb-label">From</span>
       <span class="mb-inline">

@@ -25,7 +25,7 @@ def day(days, hour=9):
 
 def row(owner, person, start, end, kind="full_access", **extra):
     data = {
-        "kind": kind, "owner_object_id": oid(owner), "owner_name": "", "target_object_id": oid(person), "target_name": "", "keep_copy": "1",
+        "kind": kind, "target_object_id": oid(person), "target_name": "", "keep_copy": "1",
         "start_mode": "later", "start_date": day(start), "start_time": "09:00", "end_date": day(end, 17), "end_time": "17:00",
     }
     data.update(extra)
@@ -135,20 +135,33 @@ def test_a_ticket_with_a_live_change_is_refused_for_several_requests_too(client,
 # ---- The owner's one summary -------------------------------------------------------------------------------------------------------
 
 
-def test_the_owner_gets_one_summary_for_all_the_parts(client, db_session, world, dev_mail):
+def test_the_mailbox_is_the_requesters_so_the_card_sends_no_owner_summary_and_each_part_resolves_on_its_own(client, db_session, world, dev_mail):
     give_the_ticket_a_category(db_session, world)
-    rows = [row(world.bee, world.jane, 2, 3), row(world.bee, world.alex, 5, 6), row(world.bee, world.jane, 8, 9)]
+    rows = [row(None, world.jane, 2, 3), row(None, world.bee, 5, 6), row(None, world.jane, 8, 9)]
     assert confirm_rows(client, world, rows).status_code == 200
-    summaries = [m for m in mails(db_session, MAILBOX_CHANGE) if m.to_address == BEE]
-    assert len(summaries) == 1  # one for the three parts
-    body = summaries[0].body
-    assert body.count("Jane Friend: Full access") == 2 and "Alex Owner: Full access" in body
-    assert "it was set up and checked by Agent Smith (IT Support)" in body and NOTE not in body
+    assert not [m for m in mails(db_session, MAILBOX_CHANGE) if m.to_address == REQUESTER]  # the requester owns it: told by the ticket's notes
+    assert {c.owner_address for part in parts_of(db_session, world.ticket) for c in changes_of(db_session, part)} == {REQUESTER}
     for part in parts_of(db_session, world.ticket):
         (change,) = changes_of(db_session, part)
         run(db_session, change.starts_at + timedelta(minutes=1))
-        run(db_session, change.ends_at + timedelta(minutes=1))
-    assert len([m for m in mails(db_session, MAILBOX_CHANGE) if m.to_address == BEE]) == 1  # no email on a start or an end
+        assert reload(db_session, part).status == TicketStatus.RESOLVED
+
+
+def test_a_posted_owner_is_ignored_and_the_person_is_required(client, db_session, world):
+    give_the_ticket_a_category(db_session, world)
+    first = row(None, world.jane, 2, 3, owner_object_id=oid(world.bee), owner_name="Bee Owner")
+    assert confirm_rows(client, world, [first]).status_code == 200
+    assert {c.owner_address for c in changes_of(db_session, world.ticket)} == {REQUESTER}
+
+
+def test_an_empty_person_is_refused_by_change_for_each_kind(client, db_session, world):
+    give_the_ticket_a_category(db_session, world)
+    rows = [row(None, world.jane, 2, 3, kind="forwarding"), row(None, world.jane, 5, 6, kind="forwarding", target_object_id="")]
+    response = post_rows(client, world, rows)
+    assert response.status_code == 400 and "Change 2: Choose who to forward to" in response.text and nothing_made(db_session, world.ticket)
+    rows = [row(None, world.jane, 2, 3, kind="full_access"), row(None, world.jane, 5, 6, kind="full_access", target_object_id="")]
+    response = post_rows(client, world, rows)
+    assert response.status_code == 400 and "Change 2: Choose who gets access" in response.text
 
 
 # ---- Every check applies to every row -------------------------------------------------------------------------------------------
@@ -158,29 +171,21 @@ def test_overlapping_rows_of_the_same_form_are_refused_and_nothing_is_made(clien
     give_the_ticket_a_category(db_session, world)
     same = [row(world.alex, world.jane, 2, 5), row(world.alex, world.jane, 4, 7)]
     response = confirm_rows(client, world, same)
-    assert response.status_code == 400 and "Rows 1 and 2 both give Jane Friend Full access" in response.text
+    assert response.status_code == 400 and "Changes 1 and 2 both give Jane Friend Full access" in response.text
     forwarding = [row(world.alex, world.jane, 2, 5, kind="forwarding"), row(world.alex, world.bee, 4, 7, kind="forwarding")]
     response = confirm_rows(client, world, forwarding)
-    assert response.status_code == 400 and "Rows 1 and 2 both forward Alex Owner's mail" in __import__('html').unescape(response.text)
+    assert response.status_code == 400 and "Changes 1 and 2 both forward Alex Owner's mail" in __import__('html').unescape(response.text)
     assert nothing_made(db_session, world.ticket) and not parts_of(db_session, world.ticket)
     touching = [row(world.alex, world.jane, 2, 3, kind="forwarding"), row(world.alex, world.bee, 3, 4, kind="forwarding", start_time="17:00")]
     touching[0]["end_time"] = "17:00"
     assert confirm_rows(client, world, touching).status_code == 200  # the second starts exactly when the first ends
 
 
-def test_rows_forwarding_each_others_mail_are_a_loop(client, db_session, world):
-    give_the_ticket_a_category(db_session, world)
-    rows = [row(world.alex, world.jane, 2, 5, kind="forwarding"), row(world.jane, world.alex, 3, 6, kind="forwarding")]
-    response = confirm_rows(client, world, rows)
-    assert response.status_code == 400 and "would create a loop" in response.text and "Rows 1 and 2" in response.text
-    assert nothing_made(db_session, world.ticket)
-
-
 def test_the_note_is_required_and_every_row_has_its_checks(client, db_session, world):
     give_the_ticket_a_category(db_session, world)
     rows = [row(world.alex, world.jane, 2, 3), row(world.alex, world.alex, 5, 6)]  # the owner is also the person
     response = post_rows(client, world, rows)
-    assert response.status_code == 400 and "Row 2:" in response.text and "cannot go to the person whose mailbox it is" in response.text
+    assert response.status_code == 400 and "Change 2:" in response.text and "cannot go to the person whose mailbox it is" in response.text
     assert post_rows(client, world, [row(world.alex, world.jane, 2, 3)], note="").status_code == 400
     assert nothing_made(db_session, world.ticket)
 
@@ -189,7 +194,7 @@ def test_more_than_ten_rows_are_refused(client, db_session, world):
     give_the_ticket_a_category(db_session, world)
     rows = [row(world.alex, world.jane, 2 * i, 2 * i + 1) for i in range(1, 12)]
     response = post_rows(client, world, rows)
-    assert response.status_code == 400 and "at most 10 rows" in response.text
+    assert response.status_code == 400 and "at most 10 changes" in response.text
     assert nothing_made(db_session, world.ticket)
 
 

@@ -2487,11 +2487,9 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     if values:  # a refusal or the check page: keep what was typed, row by row
         rows = agent_mailbox.read_rows(values)
         first, form.more = rows[0], rows[1:]
-        for field in ("kind", "owner_object_id", "owner_name", "target_object_id", "target_name", "keep_copy", "start_mode", "start_date", "start_time", "end_date", "end_time"):
+        for field in ("kind", "target_object_id", "target_name", "keep_copy", "start_mode", "start_date", "start_time", "end_date", "end_time"):
             setattr(form, field, getattr(first, field))
         form.note = values.get("note", "")
-    elif requester is not None:
-        form.owner_object_id, form.owner_name = requester.object_id, f"{requester.name} ({requester.mail})"
     # One kind on the card: the ticket's kind of request decides; else what the agent chose (`?kind=`), or what the rows already say.
     family = agent_mailbox.ticket_family(session, ticket)
     if family is None and values:
@@ -2501,12 +2499,10 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     if family == "access" and form.kind == agent_mailbox.FORWARDING:
         form.kind = agent_mailbox.FULL_ACCESS
     blank = agent_mailbox.AgentRow(kind=agent_mailbox.FULL_ACCESS if family == "access" else agent_mailbox.FORWARDING)
-    if requester is not None:
-        blank.owner_object_id, blank.owner_name = requester.object_id, f"{requester.name} ({requester.mail})"
     return {
-        "form": form, "rows": form.rows(), "blank": blank, "family": family, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
+        "form": form, "rows": form.rows(), "blank": blank, "family": family, "requester": requester, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
         "quarter_times": portal_mailbox.QUARTER_TIMES, "max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
-        "max_rows": portal_mailbox.MAX_ROWS, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
+        "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": agent_mailbox.NO_MAILBOX, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
     }
 
 

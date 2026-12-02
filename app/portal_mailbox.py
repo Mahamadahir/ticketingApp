@@ -318,7 +318,7 @@ MAX_FIELD = 200  # the longest text a row's field is read as
 TOO_MANY_ROWS = f"A form can have at most {MAX_ROWS} rows. Put the rest in another request"
 NO_ROWS = "Add at least one row"
 TOO_MANY_PEOPLE = f"A request can be for at most {MAX_PEOPLE} people. Put the rest in another request"
-PLURAL = {"Row": "Rows", "Person": "People"}  # what a refusal calls the entries of the form: rows (the card) or people (the portal)
+PLURAL = {"Row": "Rows", "Person": "People", "Change": "Changes"}  # what a refusal calls the entries of the form: rows (the card) or people (the portal)
 
 
 @dataclass

@@ -73,7 +73,7 @@ def oid(user):
 def form(world, **extra):
     end_date, end_time = later(30)
     data = {
-        "kind": "forwarding", "owner_object_id": oid(world.alex), "target_object_id": oid(world.jane), "keep_copy": "on",
+        "kind": "forwarding", "target_object_id": oid(world.jane), "keep_copy": "on",
         "start_mode": "now", "end_date": end_date, "end_time": end_time, "note": NOTE,
     }
     data.update(extra)
@@ -83,7 +83,7 @@ def form(world, **extra):
 def token_for(data):
     """The token the confirm button carries: the fingerprint of the values the warning was shown for."""
     shown = agent_mailbox.AgentMailboxForm(
-        kind=data["kind"], owner_object_id=data.get("owner_object_id", ""), target_object_id=data.get("target_object_id", ""),
+        kind=data["kind"], target_object_id=data.get("target_object_id", ""),
         keep_copy=data.get("keep_copy") == "on", start_mode=data["start_mode"], start_date=data.get("start_date", ""),
         start_time=data.get("start_time", ""), end_date=data["end_date"], end_time=data["end_time"],
     )
@@ -203,23 +203,33 @@ def test_the_sla_clock_starts_at_a_later_start_time(client, db_session, world):
     assert ticket.due_on == change.starts_at.date()
 
 
-def test_the_requester_is_the_owner_and_the_target_defaults_to_the_requester_when_the_owner_is_someone_else(client, db_session, world):
-    assert setup(client, world, owner_object_id=None).status_code == 200  # no owner picked: the requester
+def test_the_mailbox_is_always_the_requesters_whatever_is_posted(client, db_session, world):
+    assert setup(client, world, owner_object_id=oid(world.bee), owner_name="Bee Owner").status_code == 200  # a posted owner is ignored
     (mine,) = changes_of(db_session, world.ticket)
     assert mine.owner_address == REQUESTER
-    # a second request: the owner is Bee and no other person is picked: it is for the requester
-    other = request_ticket(db_session, world.team, requester=REQUESTER)
+    other = request_ticket(db_session, world.team, requester=BEE)  # another ticket: its requester's mailbox
     other_world = SimpleNamespace(**{**vars(world), "ticket": other})
-    assert setup(client, other_world, owner_object_id=oid(world.bee), target_object_id=None).status_code == 200
+    assert setup(client, other_world).status_code == 200
     (theirs,) = changes_of(db_session, other)
-    assert (theirs.owner_address, theirs.target_address) == (BEE, REQUESTER)
+    assert (theirs.owner_address, theirs.target_address) == (BEE, JANE)
+
+
+def test_a_requester_with_no_mailbox_in_the_directory_gets_a_card_that_says_so(client, db_session, world):
+    nobody = request_ticket(db_session, world.team, requester="outsider@elsewhere.example")
+    card = client.get(f"/tickets/{nobody.number}?action=mailbox&kind=forwarding").text
+    assert "The requester has no mailbox in the directory" in card and 'id="mb-form"' not in card
+    here = SimpleNamespace(**{**vars(world), "ticket": nobody})
+    response = setup(client, here)
+    assert response.status_code == 400 and "no mailbox in the directory" in response.text and nothing_made(db_session, nobody)
 
 
 def test_the_owner_and_the_other_person_must_differ_and_must_be_chosen(client, db_session, world):
     assert setup(client, world, target_object_id=oid(world.alex)).status_code == 400  # to the owner themselves
-    assert setup(client, world, target_object_id=None).status_code == 400  # the requester is the owner: choose who it is for
+    refused = setup(client, world, target_object_id=None)  # the person is required: nothing means nobody, not the requester
+    assert refused.status_code == 400 and "Choose who to forward to" in refused.text
+    refused = setup(client, world, kind="full_access", target_object_id=None)
+    assert refused.status_code == 400 and "Choose who gets access" in refused.text
     assert setup(client, world, target_object_id="local-999999").status_code == 400  # not found
-    assert setup(client, world, owner_object_id="local-999999").status_code == 400
     assert nothing_made(db_session, world.ticket)
 
 
@@ -269,7 +279,9 @@ def test_access_for_the_same_person_overlapping_is_refused_but_another_person_is
 
 
 def test_a_forward_back_to_the_owner_is_a_loop(client, db_session, world):
-    assert setup(client, world, owner_object_id=oid(world.jane), target_object_id=oid(world.alex)).status_code == 200  # Jane's mail to Alex
+    jane_ticket = request_ticket(db_session, world.team, requester=JANE)
+    jane_world = SimpleNamespace(**{**vars(world), "ticket": jane_ticket})
+    assert setup(client, jane_world, target_object_id=oid(world.alex)).status_code == 200  # Jane's mail to Alex
     other = request_ticket(db_session, world.team, requester=REQUESTER)
     again = SimpleNamespace(**{**vars(world), "ticket": other})
     response = setup(client, again)  # Alex's mail to Jane
@@ -313,22 +325,22 @@ def test_the_request_type_is_set_from_the_matching_mailbox_type_only_when_there_
     db_session.commit()
     assert setup(client, world).status_code == 200
     assert reload(db_session, world.ticket).request_type_id == matching.id
-    other = request_ticket(db_session, world.team, requester=REQUESTER)
+    other = request_ticket(db_session, world.team, requester=BEE)
     other.request_type_id = chosen.id  # the agent's own choice is left alone
     db_session.add(other)
     db_session.commit()
     again = SimpleNamespace(**{**vars(world), "ticket": other})
-    assert setup(client, again, owner_object_id=oid(world.bee)).status_code == 200
+    assert setup(client, again).status_code == 200
     assert reload(db_session, other).request_type_id == chosen.id
 
 
 # ---- Notifications and the lifecycle ----------------------------------------------------------------------------------------------
 
 
-def test_the_owner_the_other_person_and_the_requester_are_told_when_it_starts_and_ends_and_the_ticket_resolves(client, db_session, world, dev_mail, fake_exchange):
-    other = request_ticket(db_session, world.team, requester=REQUESTER)
+def test_the_other_person_and_the_requester_are_told_when_it_starts_and_ends_and_the_ticket_resolves(client, db_session, world, dev_mail, fake_exchange):
+    other = request_ticket(db_session, world.team, requester=BEE)
     here = SimpleNamespace(**{**vars(world), "ticket": other})
-    assert setup(client, here, owner_object_id=oid(world.bee), target_object_id=oid(world.jane)).status_code == 200
+    assert setup(client, here).status_code == 200
     (change,) = changes_of(db_session, other)
     assert run(db_session, change.starts_at + timedelta(minutes=1)) == 1
     assert reload(db_session, other).status == TicketStatus.RESOLVED
@@ -337,13 +349,9 @@ def test_the_owner_the_other_person_and_the_requester_are_told_when_it_starts_an
     by_address = {}
     for mail in mails(db_session, MAILBOX_CHANGE):
         by_address.setdefault(mail.to_address, []).append(mail)
-    assert sorted(by_address) == sorted([BEE, JANE])  # the requester is told by the ticket's own notes, below
-    # The owner gets ONE summary when it is set up (#397), not an email on the start and another on the end; the other person gets both.
-    assert len(by_address[BEE]) == 1 and len(by_address[JANE]) == 2
-    summary = by_address[BEE][0]
-    assert summary.subject == "Changes have been set up on your mailbox"
-    assert "Alex Owner asked for this and it was set up and checked by Agent Smith (IT Support)" in summary.body
-    assert "Jane Friend: mail forwarding" in summary.body and NOTE not in summary.body  # who the agent checked with is for the team
+    # The mailbox is the requester's (#397), so there is no owner summary: the other person gets their start and end emails and the requester
+    # is told by the ticket's own notes, below.
+    assert sorted(by_address) == [JANE] and len(by_address[JANE]) == 2
     assert any("now going to Jane Friend" in m.body for m in notes(db_session, other, visible=True))  # the requester's own note
 
 
@@ -390,9 +398,9 @@ def export_rows(db_session, address, named=False):
 
 
 def test_the_export_names_nobody_else_for_the_agent_the_owner_the_target_or_the_requester(client, db_session, world):
-    other = request_ticket(db_session, world.team, requester=REQUESTER)
+    other = request_ticket(db_session, world.team, requester=BEE)
     here = SimpleNamespace(**{**vars(world), "ticket": other})
-    assert setup(client, here, owner_object_id=oid(world.bee), target_object_id=oid(world.jane)).status_code == 200
+    assert setup(client, here).status_code == 200
     agent_side = export_rows(db_session, "agent@example.com")
     row = json.loads(agent_side)[0]
     assert row["asked_by"] == "agent@example.com" and row["mailbox"] == "another person's" and row["shared_with"] == "another person"
