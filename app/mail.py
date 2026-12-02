@@ -33,8 +33,8 @@ from app.email_templates import LINK_LEFT_OUT, REQUEST_BLOCK, current_text, rend
 from app.followers import is_follower
 from app.graph_client import graph_client
 from app.messages import (
-    HEADER_AGENT, HEADER_AUTOMATIC, HEADER_REPLY_ONLY, about_text, can_email_now, email_header, in_a_split, is_triaged, mail_subject,
-    requester_visible_messages,
+    HEADER_AGENT, HEADER_AUTOMATIC, HEADER_REPLY_ONLY, about_text, agent_signature, can_email_now, email_header, in_a_split, is_triaged, mail_subject,
+    requester_visible_messages, with_signature,
 )
 from app import emergency, outage
 from app.never_follow import is_listed
@@ -164,6 +164,11 @@ def build_message_mail(session: Session, row: OutboundEmail) -> Mail:
     files, missing = _read_files(session, row, ticket)  # an agent's attachments; the text stays the message's own
     if missing:
         record += "\n\nNOTE: these files could NOT be attached: " + ", ".join(missing) + ". Ask the IT mailbox for them."
+    if row.kind == REPLY:
+        # An agent's own email ends with their signature (#400), built now from the name recorded on the message and the job title stored on
+        # the user (no Graph call). It is in what the row keeps ("as sent") and never on the message; automatic emails carry none.
+        author = session.get(User, message.author_user_id) if message.author_user_id else None
+        record = with_signature(record, agent_signature(session, message.sender, author.job_title if author else None))
     return Mail(
         to=row.to_address,
         cc=[a.strip() for a in (message.cc or "").split(",") if a.strip()],

@@ -12,7 +12,7 @@ from app import entra_check
 from app.approval_groups import ApprovalGroupError, add_member, create_group
 from app.config import settings
 from app.entra_check import check_accounts, is_due, run_entra_account_check
-from app.graph_client import GraphClient
+from app.graph_client import AccountDetails, GraphClient
 from app.main import app
 from app.models import (
     AuditLog,
@@ -54,6 +54,16 @@ class FakeEntra:
         if isinstance(answer, Exception):
             raise answer
         return answer
+
+
+def patch_account(monkeypatch, answer, title=""):
+    """Simulated Graph for the job: `answer(self, oid)` is True, False, None (404) or raises, as account_enabled once was; `title` is the job title."""
+
+    def details(self, oid):
+        enabled = answer(self, oid)
+        return None if enabled is None else AccountDetails(enabled=enabled, job_title=title)
+
+    monkeypatch.setattr(GraphClient, "account_details", details)
 
 
 def audits(db_session, action):
@@ -160,7 +170,7 @@ def configure(monkeypatch, enabled=True, configured=True):
 def test_the_switch_defaults_off_and_with_it_off_nothing_is_looked_up(db_session, monkeypatch):
     assert type(settings).model_fields["entra_account_check_enabled"].default is False
     asked = []
-    monkeypatch.setattr(GraphClient, "account_enabled", lambda self, oid: asked.append(oid))
+    patch_account(monkeypatch, lambda self, oid: asked.append(oid))
     an_agent(db_session, "a@example.com", "oid-a")
     for enabled, configured in ((False, True), (True, False)):
         configure(monkeypatch, enabled, configured)
@@ -191,7 +201,7 @@ def test_the_run_time_follows_the_organisation_time_zone_in_summer(db_session):
 def test_the_job_deactivates_through_graph_when_on_and_due(db_session, monkeypatch):
     configure(monkeypatch)
     person = an_agent(db_session, "a@example.com", "oid-a")
-    monkeypatch.setattr(GraphClient, "account_enabled", lambda self, oid: False)
+    patch_account(monkeypatch, lambda self, oid: False)
     run_entra_account_check(db_session, datetime(2026, 11, 7, 3, 0, tzinfo=timezone.utc))
     db_session.commit()
     db_session.expire_all()
@@ -201,7 +211,7 @@ def test_the_job_deactivates_through_graph_when_on_and_due(db_session, monkeypat
 def test_the_job_is_not_run_before_its_time(db_session, monkeypatch):
     configure(monkeypatch)
     an_agent(db_session, "a@example.com", "oid-a")
-    monkeypatch.setattr(GraphClient, "account_enabled", lambda self, oid: pytest.fail("asked too early"))
+    patch_account(monkeypatch, lambda self, oid: pytest.fail("asked too early"))
     run_entra_account_check(db_session, datetime(2026, 11, 7, 1, 0, tzinfo=timezone.utc))
 
 
@@ -212,7 +222,7 @@ def test_when_every_lookup_fails_the_job_fails_visibly_and_changes_nothing(db_se
     def refused(self, oid):
         raise httpx.HTTPStatusError("403", request=httpx.Request("GET", "https://x"), response=httpx.Response(403))
 
-    monkeypatch.setattr(GraphClient, "account_enabled", refused)
+    patch_account(monkeypatch, refused)
     with pytest.raises(RuntimeError, match="every one of 3"):
         run_entra_account_check(db_session, datetime(2026, 11, 7, 3, 0, tzinfo=timezone.utc))
     db_session.rollback()
@@ -241,7 +251,7 @@ def test_the_graph_call_reads_account_enabled_and_treats_404_as_not_found(monkey
     client = GraphClient()
     monkeypatch.setattr(client, "_get_access_token", lambda: "token")
     assert client.account_enabled("oid-1") is expected
-    assert seen["url"].endswith("/users/oid-1") and seen["params"] == {"$select": "accountEnabled"}
+    assert seen["url"].endswith("/users/oid-1") and seen["params"] == {"$select": "accountEnabled,jobTitle"}
 
 
 def test_the_graph_call_raises_on_a_5xx_or_an_unreadable_answer(monkeypatch):
@@ -375,7 +385,7 @@ def test_switching_it_on_in_the_afternoon_still_runs_it_that_night(db_session, m
     db_session.commit()
     configure(monkeypatch)
     assert is_due(db_session, datetime(2026, 11, 7, 14, 0, tzinfo=timezone.utc))
-    monkeypatch.setattr(GraphClient, "account_enabled", lambda self, oid: True)
+    patch_account(monkeypatch, lambda self, oid: True)
     run_entra_account_check(db_session, datetime(2026, 11, 7, 14, 0, tzinfo=timezone.utc))
     db_session.commit()
     assert not is_due(db_session, datetime(2026, 11, 7, 15, 0, tzinfo=timezone.utc))  # done for tonight
@@ -385,7 +395,7 @@ def test_switching_it_on_in_the_afternoon_still_runs_it_that_night(db_session, m
 def test_a_failed_run_is_not_marked_done_so_it_is_tried_again(db_session, monkeypatch):
     configure(monkeypatch)
     an_agent(db_session, "a@example.com", "oid-a")
-    monkeypatch.setattr(GraphClient, "account_enabled", lambda self, oid: (_ for _ in ()).throw(TimeoutError()))
+    patch_account(monkeypatch, lambda self, oid: (_ for _ in ()).throw(TimeoutError()))
     with pytest.raises(RuntimeError):
         run_entra_account_check(db_session, datetime(2026, 11, 7, 3, 0, tzinfo=timezone.utc))
     db_session.rollback()
@@ -459,3 +469,59 @@ def test_break_glass_accounts_are_never_looked_up_or_deactivated(db_session):
     result, fake = run(db_session, {"oid-a": True})
     assert fake.asked == ["oid-a"] and result.looked_at == 1
     assert db_session.exec(select(User).where(User.is_break_glass)).one().is_active
+
+
+# ---- The job title for the email signature (#400) ---------------------------------------------------------------
+
+
+def test_the_nightly_check_stores_the_job_title_from_graph_and_follows_a_change(db_session, monkeypatch):
+    configure(monkeypatch)
+    person = an_agent(db_session, "a@example.com", "oid-a")
+    patch_account(monkeypatch, lambda self, oid: True, title="IT Support Analyst")
+    run_entra_account_check(db_session, datetime(2026, 11, 7, 3, 0, tzinfo=timezone.utc))
+    db_session.commit()
+    db_session.expire_all()
+    assert db_session.get(User, person.id).job_title == "IT Support Analyst"
+    patch_account(monkeypatch, lambda self, oid: True, title="Senior IT Analyst")
+    run_entra_account_check(db_session, datetime(2026, 11, 8, 3, 0, tzinfo=timezone.utc))
+    db_session.commit()
+    db_session.expire_all()
+    assert db_session.get(User, person.id).job_title == "Senior IT Analyst"
+
+
+def test_a_title_entra_no_longer_holds_is_cleared(db_session, monkeypatch):
+    configure(monkeypatch)
+    person = an_agent(db_session, "a@example.com", "oid-a", job_title="Old title")
+    patch_account(monkeypatch, lambda self, oid: True, title="")
+    run_entra_account_check(db_session, datetime(2026, 11, 7, 3, 0, tzinfo=timezone.utc))
+    db_session.commit()
+    db_session.expire_all()
+    assert db_session.get(User, person.id).job_title is None
+
+
+def test_the_graph_call_reads_the_job_title(monkeypatch):
+    client = GraphClient()
+    monkeypatch.setattr(client, "_get_access_token", lambda: "token")
+    body = {"accountEnabled": True, "jobTitle": " IT Support Analyst "}
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, json=body, request=httpx.Request("GET", url)))
+    assert client.account_details("oid-1") == AccountDetails(enabled=True, job_title="IT Support Analyst")
+    body.pop("jobTitle")
+    assert client.account_details("oid-1").job_title == ""
+
+
+def test_sign_in_refreshes_the_job_title_from_the_claim_or_from_graph(db_session, monkeypatch):
+    from app.identity import refresh_job_title
+
+    person = an_agent(db_session, "a@example.com", "oid-a")
+    refresh_job_title(db_session, person, "IT Support Analyst")
+    assert person.job_title == "IT Support Analyst"
+    configure(monkeypatch)
+    monkeypatch.setattr(GraphClient, "get_user", lambda self, oid: {"jobTitle": "Senior Analyst"})
+    refresh_job_title(db_session, person, None)
+    assert person.job_title == "Senior Analyst"
+    monkeypatch.setattr(GraphClient, "get_user", lambda self, oid: (_ for _ in ()).throw(TimeoutError()))
+    refresh_job_title(db_session, person, None)  # a failed lookup never stops a sign-in and changes nothing
+    assert person.job_title == "Senior Analyst"
+    end_user = an_agent(db_session, "e@example.com", "oid-e", role=UserRole.END_USER)
+    refresh_job_title(db_session, end_user, "Whatever")
+    assert end_user.job_title is None

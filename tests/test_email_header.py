@@ -17,6 +17,9 @@ from tests.test_email_preview import follow, preview, ticket_for_email
 from tests.test_outbound_mail import dev_mail, email, reply_row, rows  # noqa: F401  (dev_mail is a fixture)
 from tests.test_splitting import split, subs_of, world as split_world
 
+SIGNATURE = (  # the agent signature (#400), the agent has no job title here
+    "\n\nAgent Ann\n\nTel: +44 (0)207 404 9390\nFax: +44 (0)207 404 8995\nWeb: vardags.com (https://vardags.com/?utm_source=sig)"
+)
 REPLY_LINE = "Please reply to this email to respond, keeping [{ref}] in the subject."
 
 
@@ -48,7 +51,7 @@ def test_an_agents_reply_says_who_sent_it_and_to_reply(client, db_session, dev_m
 
     built = mail.build_message_mail(db_session, reply_row(db_session, ticket))
 
-    expected = header_of(ticket.reference, f"Agent Ann from IT Support replied to {ticket.reference}.") + "Please restart it"
+    expected = header_of(ticket.reference, f"Agent Ann from IT Support replied to {ticket.reference}.") + "Please restart it" + SIGNATURE
     assert built.body == expected and built.record == expected
 
 
@@ -168,7 +171,7 @@ def test_the_preview_header_is_the_header_of_the_sent_email(client, db_session, 
 
     built = mail.build_message_mail(db_session, reply_row(db_session, ticket))
 
-    assert shown.header and built.body == shown.header + shown.body
+    assert shown.header and built.body == shown.header + shown.body_as_sent
 
 
 def test_the_reply_preview_page_shows_the_header_and_still_posts_the_plain_body(client, db_session):

@@ -147,6 +147,12 @@ class EmailPreview:
     also_email: bool = True  # and by email (always, unless it goes to Teams only)
     files: Optional[list] = None  # (name, size) of each file that would be attached, set by the caller that holds them
     header: str = ""  # the header the email starts with (email_header), "" when it goes to Teams only; not part of `body`
+    signature: str = ""  # the agent's signature (agent_signature), "" when it goes to Teams only; not part of `body`, which is what is recorded
+
+    @property
+    def body_as_sent(self) -> str:
+        """The text as the email will carry it (the body, then the signature), for the preview."""
+        return with_signature(self.body, self.signature)
 
 
 # The statuses an agent may pick when emailing the requester or adding a note. New is left only by
@@ -233,6 +239,7 @@ def preview_email(
         also_email=route.email,
         # Shown only when it goes by email; a Teams-only reply carries no header.
         header=email_header(session, ticket, HEADER_AGENT, author.display_name if author else None) if route.email else "",
+        signature=agent_signature(session, author.display_name, author.job_title) if author is not None and route.email else "",
     )
 
 
@@ -842,6 +849,23 @@ def email_header(session: Session, ticket: Ticket, kind: str, agent: Optional[st
     lines.append(render_template(session, "header_reply", values).body)
     lines = [line for line in lines if line.strip()]
     return "\n".join(lines + [HEADER_RULE]) + "\n\n" if lines else ""
+
+
+def agent_signature(session: Session, name: Optional[str], job_title: Optional[str]) -> str:
+    """The text signature of an email an agent sends under their own name (the "Agent signature" template, #400): "" when the admin
+    has emptied it. The title is the one stored on the user (Entra), never looked up here. Only the agent's own emails get one:
+    Email user, resolve, close and the MSP emails an agent sends, and their previews; never an automatic email."""
+    from app.email_templates import render_template
+
+    return render_template(
+        session, "agent_signature", {"agent_name": (name or "").strip() or "IT Support", "job_title": (job_title or "").strip()}
+    ).body
+
+
+def with_signature(body: str, signature: str) -> str:
+    """The body, one blank line, then the signature. The blank line that keeps Exchange's disclaimer apart comes after it
+    (graph_client.end_with_blank_line), so nothing is added here."""
+    return f"{body.rstrip()}\n\n{signature}" if signature else body
 
 
 def about_text(ticket: Ticket) -> str:

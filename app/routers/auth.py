@@ -23,7 +23,7 @@ from app.emergency import attempt_emergency_login, needs_one, start_emergency_se
 from app.auth import acquire_token_by_auth_code, attempt_local_login, build_auth_url, get_or_create_user
 from app.config import settings
 from app.database import get_session
-from app.identity import SsoRefused, resolve_sso_user
+from app.identity import SsoRefused, refresh_job_title, resolve_sso_user
 from app.models import User, UserRole
 from app.notifications import notify_break_glass_sign_in
 from app.routers.link_account import LINK_FLOW_KEY, complete_link_sign_in
@@ -119,6 +119,7 @@ def callback(
         raise
     if not user.is_active:
         return _refuse_inactive(session, request, user, "sso")
+    refresh_job_title(session, user, claims.get("jobTitle"))  # the agent signature's title (#400); never stops a sign-in
     sessions.start_session(session, request, user)
     record_activity(session, request, LOGIN_SUCCESS, actor_email=user.email, actor_user_id=user.id, detail="sso")
     session.commit()

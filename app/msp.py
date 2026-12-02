@@ -44,7 +44,7 @@ from app.email_templates import render_template, ticket_values
 from app.followers import add_follower, followers_of
 from app.mail import own_first_message
 from app.never_follow import is_msp
-from app.messages import add_note, mail_subject, record_msp_message, record_notice, requester_visible_messages
+from app.messages import add_note, agent_signature, mail_subject, record_msp_message, record_notice, requester_visible_messages, with_signature
 from app.identity import person_for_address
 from app.run_summary import RunSummary
 from app.models import (
@@ -300,6 +300,12 @@ def _handoff_label(session: Session) -> str:
     return f"{_handoff_hour(session):02d}:00"
 
 
+def _signed(session: Session, body: str, actor: Optional[User]) -> str:
+    """An agent's email to the MSP ends with their signature (#400), so the preview shows it and the row keeps it as sent; the
+    automatic handoff (no actor) has none."""
+    return body if actor is None else with_signature(body, agent_signature(session, actor.display_name, actor.job_title))
+
+
 def compose(
     session: Session, ticket: Ticket, *, scope: str, reason: str, actor: Optional[User] = None
 ) -> MspPreview:
@@ -328,7 +334,7 @@ def compose(
     cc = msp_cc(session, ticket, address, actor)  # whoever sends it is copied, as an escalator is on every message
     return MspPreview(
         to=address, cc=cc, subject=mail_subject(session, ticket),
-        body=render_template(session, "msp_handoff", values).body, scope=scope,
+        body=_signed(session, render_template(session, "msp_handoff", values).body, actor), scope=scope,
         notice=render_template(session, "msp_sent_notice", ticket_values(ticket)).body,
         mail_is_off=not is_on(), attachment_ids=attachment_ids,
     )
