@@ -1275,6 +1275,11 @@ html.act-open { overflow: hidden; }
 .mb-block .mb-chosen { gap: 4px 10px; }
 .mb-block .mb-chosen .btn { padding: 2px 10px; min-height: 0; font-size: 13px; }
 .mb-field select, .mb-field input[type="date"], .mb-field input[type="search"] { max-width: 100%; }
+.mb-search { display: flex; flex-direction: column; gap: 4px; }
+.mb-search[hidden], .mb-remove[hidden] { display: none; }
+.mb-search .mb-q { width: 100%; }
+/* "Now" needs no start date or time; they stay in the form (posted by position) but are not shown. */
+.mb-inline:has(.mb-start-mode option[value="now"]:checked) .mb-start-at { display: none; }
 .mb-add { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0; }
 .mb-add .mb-hint { margin: 0; }
 .mb-check { border: 1px solid var(--accent); border-radius: var(--radius); overflow: hidden; }

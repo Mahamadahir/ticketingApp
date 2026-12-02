@@ -24,8 +24,8 @@
 </div>
 {% endmacro %}
 
-{% macro time_select(name, selected, label) %}
-<select name="{{ name }}" aria-label="{{ label }}">
+{% macro time_select(name, selected, label, cls="") %}
+<select name="{{ name }}" aria-label="{{ label }}"{% if cls %} class="{{ cls }}"{% endif %}>
   {% for t in quarter_times %}<option value="{{ t }}" {{ "selected" if t == selected else "" }}>{{ t }}</option>{% endfor %}
 </select>
 {% endmacro %}
@@ -45,8 +45,8 @@
           <option value="now" {{ "selected" if f.start_mode != "later" else "" }}>Now</option>
           <option value="later" {{ "selected" if f.start_mode == "later" else "" }}>On</option>
         </select>
-        <input type="date" name="start_date" value="{{ f.start_date }}" aria-label="Start date" />
-        {{ time_select("start_time", f.start_time, "Start time") }}
+        <input type="date" name="start_date" class="mb-start-at" value="{{ f.start_date }}" aria-label="Start date" />
+        {{ time_select("start_time", f.start_time, "Start time", "mb-start-at") }}
       </span>
     </div>
     <div class="mb-field">
