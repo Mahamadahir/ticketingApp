@@ -70,6 +70,7 @@ def confirm(
         )
     try:
         result = delete_tickets(session, user, numbers)
+        session.commit()  # inside the try: a failure at commit time is the same refusal, nothing changed
     except DeletionError as error:
         session.rollback()
         return _check_page(request, session, user, numbers, error=str(error), status_code=409)
@@ -83,7 +84,6 @@ def confirm(
     except BaseException:
         session.rollback()
         raise
-    session.commit()
     # The database change is committed; only now are the stored files deleted. A failure stays queued for the `blob-cleanup` job.
     deleted_files, failed_files = anonymisation.purge_pending_blobs(session, storage, result.blob_keys)
     session.commit()
