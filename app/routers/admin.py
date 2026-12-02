@@ -824,7 +824,7 @@ def view_feedback(
 
 AUDIT_RESULTS = "audit-results"  # the id of the wrapper the live filters swap
 AUDIT_SORTS = {"time": ("Time", "desc")}  # the sortable columns: key -> (label, the direction a first click gives)
-AUDIT_ENTITY_TYPES = ["ticket", "user", "team", "category", "setting", "email_template", "report", "subject_access"]
+AUDIT_ENTITY_TYPES = ["ticket", "ticket_batch", "user", "team", "category", "setting", "email_template", "report", "subject_access"]
 
 
 @router.get("/audit-log", response_class=HTMLResponse)

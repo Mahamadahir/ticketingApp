@@ -28,7 +28,7 @@ from app.theme import LABELS as THEME_LABELS, next_theme, theme_for
 from app import outage
 from app.permissions import ASSIGNABLE_ROLES
 from app.presence import agent_label
-from app.visibility import has_permission
+from app.visibility import has_permission, may_delete_tickets
 from app.time_zones import default_zone, format_date, format_moment, valid_zone, zone_for_user
 
 
@@ -55,6 +55,7 @@ templates.env.globals["max_message_length"] = MAX_MESSAGE_LENGTH
 templates.env.globals["icon_path"] = icon_path  # the SVG path of a request type icon (_icons.html)
 templates.env.globals["static_url"] = static_url  # the versioned address of our own stylesheet (base.html)
 templates.env.globals["agent_label"] = agent_label  # a name, plus "(out of office)" when they are
+templates.env.globals["may_delete_tickets"] = may_delete_tickets  # the queue shows Delete permanently only to super admins (#395)
 
 
 def _can(user, key: str) -> bool:

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Delete tickets{% endblock %}
+{% block content %}
+{# Check before deleting (#395). From the queue's ticks, super admins only. The GET changes nothing; Delete posts to /delete-tickets, which checks every rule again and wants the number of tickets typed. #}
+{% macro refusals(items) %}
+<ul class="merge-refusals">
+  {% for item in items %}
+  <li>{% if item.reference %}<b>{{ item.reference }}</b> {% endif %}{{ item.reason }}</li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+<div class="merge">
+<p class="tp-crumbs"><a href="/tickets">&larr; back to tickets</a></p>
+
+{% if result %}
+<h1>{{ result.deleted|length }} ticket{{ "" if result.deleted|length == 1 else "s" }} deleted</h1>
+{% if result.deleted %}
+<section class="card" id="delete-result" role="status">
+  <ul class="merge-list">
+    {% for number, reference, subject in result.deleted %}<li><b>{{ reference or ("#" ~ number) }}</b> {{ subject }}</li>{% endfor %}
+  </ul>
+  <p class="note">The tickets and the records that belonged to them are gone from this app for good, and their numbers will not be used again. Cards already posted in Teams and emails already sent are not recalled. {{ files_deleted }} stored file{{ "" if files_deleted == 1 else "s" }} no other ticket used {{ "was" if files_deleted == 1 else "were" }} removed from storage{% if files_failed %}; {{ files_failed }} could not be removed yet and will be retried by the clean-up job{% endif %}.{% if result.shared_files_kept %} {{ result.shared_files_kept }} stored file{{ "" if result.shared_files_kept == 1 else "s" }} also used by another ticket {{ "was" if result.shared_files_kept == 1 else "were" }} kept.{% endif %} The audit log has an entry for each ticket.</p>
+</section>
+{% else %}
+<p class="note">Nothing was deleted.</p>
+{% endif %}
+{% if result.refused or result.missing %}
+<div class="refusal" role="alert" id="delete-left-out">
+  <p><b>{{ result.refused|length + result.missing|length }} ticket{{ "" if result.refused|length + result.missing|length == 1 else "s" }} {{ "was" if result.refused|length + result.missing|length == 1 else "were" }} left out and not deleted.</b></p>
+  {{ refusals(result.refused) }}
+  {% if result.missing %}<p>{% for n in result.missing %}#{{ n }} {% endfor %}no longer exist{{ "s" if result.missing|length == 1 else "" }} (someone else deleted {{ "it" if result.missing|length == 1 else "them" }} meanwhile).</p>{% endif %}
+</div>
+{% endif %}
+<div class="row"><a class="btn btn-primary" href="/tickets">Back to the queue</a></div>
+
+{% else %}
+<h1>Check before deleting</h1>
+{% if error %}<div class="refusal" role="alert" id="delete-errors"><p>{{ error }}</p></div>{% endif %}
+
+{% if plan.too_many %}
+<div class="refusal" role="alert">
+  <p><b>At most {{ max_tickets }} tickets can be deleted at once.</b> You ticked {{ numbers|length }}. Go back and tick fewer.</p>
+</div>
+<div class="row"><a class="btn btn-primary" href="/tickets">Back to the queue</a></div>
+{% else %}
+
+{% if plan.refused or plan.missing %}
+<div class="refusal" role="alert" id="delete-left-out">
+  <p><b>{{ plan.refused|length + plan.missing|length }} of the {{ numbers|length }} ticked ticket{{ "" if numbers|length == 1 else "s" }} cannot be deleted and {{ "is" if plan.refused|length + plan.missing|length == 1 else "are" }} left out.</b></p>
+  {{ refusals(plan.refused) }}
+  {% if plan.missing %}<p>{% for n in plan.missing %}#{{ n }} {% endfor %}{{ "does" if plan.missing|length == 1 else "do" }} not exist.</p>{% endif %}
+</div>
+{% endif %}
+
+{% if plan.ready %}
+{% set totals = plan.totals %}
+<p class="note">Deleting is permanent. The tickets and everything that belongs to them are removed, and there is no undo. Nothing changes until you confirm.</p>
+<section class="card" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ plan.items|length }} ticket{{ "" if plan.items|length == 1 else "s" }} will be deleted</h2>
+  <div class="table-box">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Ticket</th><th scope="col">Subject</th><th scope="col">Requester</th><th scope="col">Status</th><th scope="col">Created</th>
+          <th scope="col">Messages</th><th scope="col">Files</th><th scope="col">Events</th><th scope="col">Emails</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in plan.items %}
+        {% set t = item.ticket %}
+        <tr>
+          <td>{{ t.reference }}</td>
+          <td>{{ t.subject }}</td>
+          <td>{{ t.requester_email }}</td>
+          <td>{{ t.status.value.replace("_", " ").capitalize() }}</td>
+          <td>{{ t.created_at.strftime("%d %b %Y %H:%M") }}</td>
+          <td>{{ item.messages }}{% if item.notes %} <span class="muted">({{ item.notes }} internal)</span>{% endif %}</td>
+          <td>{{ item.files }}</td>
+          <td>{{ item.events }}</td>
+          <td>{{ item.emails }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">In all: {{ totals.messages }} message{{ "" if totals.messages == 1 else "s" }} (including {{ totals.notes }} internal note{{ "" if totals.notes == 1 else "s" }}), {{ totals.files }} file{{ "" if totals.files == 1 else "s" }}, {{ totals.events }} event{{ "" if totals.events == 1 else "s" }} and {{ totals.emails }} email{{ "" if totals.emails == 1 else "s" }}, with their followers, feedback, bell entries and Teams posts. A stored file that another ticket also uses is kept. The audit log keeps one entry for each ticket and one for the batch.</p>
+</section>
+
+<form method="post" action="/delete-tickets" class="card tp-form" id="delete-form">
+  {% for item in plan.items %}<input type="hidden" name="number" value="{{ item.number }}" />{% endfor %}
+  <label class="field field-narrow"><span>To delete {{ plan.items|length }} ticket{{ "" if plan.items|length == 1 else "s" }} permanently, type <b>{{ plan.items|length }}</b> below</span>
+    <input type="text" name="confirm_count" value="" inputmode="numeric" autocomplete="off" maxlength="20" required />
+  </label>
+  <div class="row"><button type="submit" class="btn btn-danger">Delete {{ plan.items|length }} ticket{{ "" if plan.items|length == 1 else "s" }} permanently</button><a class="btn" href="/tickets">Cancel</a></div>
+</form>
+{% else %}
+{% if not plan.refused and not plan.missing %}<p class="note">Tick the tickets to delete on the queue, then choose Delete permanently.</p>{% else %}<p><b>None of the ticked tickets can be deleted.</b></p>{% endif %}
+<div class="row"><a class="btn btn-primary" href="/tickets">Back to the queue</a></div>
+{% endif %}
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}
