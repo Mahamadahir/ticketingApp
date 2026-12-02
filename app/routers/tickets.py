@@ -197,7 +197,7 @@ AGENT_ROLES = (UserRole.SUPER_ADMIN, UserRole.AGENT)
 
 
 SORT_BREACH = "breach"  # ?sort=breach; blank is the queue order
-# The queue's sortable columns (#389), each on a column of `ticket` (or the SLA clock) with no joins: the label the Sort
+# The queue's sortable columns (#389), each on a column of `ticket` (or the SLA clock, or one subquery) with no joins: the label the Sort
 # select and the intro line use, and the direction a first click gives. Blank sort is the queue order, never in here.
 SORTS = {
     "number": ("Ticket number", "desc"),  # newest first
@@ -205,6 +205,8 @@ SORTS = {
     "updated": ("Last updated", "desc"),  # most recently updated first
     SORT_BREACH: ("Time to breach", "asc"),  # soonest first
     "reported": ("Reported", "desc"),  # newest first; reported_at, which backdating can set earlier than created_at
+    "requester": ("Requester", "asc"),  # A to Z by address
+    "assignee": ("Assignee", "asc"),  # A to Z by display name; unassigned last whichever way
 }
 RESULTS_TARGET = "queue-results"  # the id of the wrapper the live filters swap
 FILTERS_ID = "queue-filters"  # the id of the filter form: htmx names it in HX-Trigger when a select changed
@@ -222,6 +224,17 @@ def _sort_order(sort: str, direction: str, lead_days: int):
         return [pick(Ticket.priority).nulls_last(), Ticket.updated_at.desc(), pick(Ticket.id)]
     if sort == "reported":
         return [pick(Ticket.reported_at), pick(Ticket.id)]
+    if sort == "requester":
+        return [pick(func.lower(func.trim(Ticket.requester_email))), pick(Ticket.id)]
+    if sort == "assignee":
+        # A correlated scalar subquery, not a join: it adds no row and no column to the visible set, whatever the filters.
+        # Unassigned (and a deleted agent) give NULL, which sorts last both ways; no display name falls back to the email.
+        name = (
+            select(func.lower(func.coalesce(func.nullif(func.trim(User.display_name), ""), User.email)))
+            .where(User.id == Ticket.assigned_agent_id)
+            .scalar_subquery()
+        )
+        return [pick(name).nulls_last(), pick(Ticket.id)]
     return [pick(Ticket.updated_at), pick(Ticket.id)]  # "updated"
 
 
@@ -230,6 +243,8 @@ SORT_WORDS = {  # the intro line's wording of each sort and direction
     ("priority", "asc"): "priority, P1 first, untriaged tickets last", ("priority", "desc"): "priority, lowest first, untriaged tickets last",
     ("updated", "desc"): "last updated, most recent first", ("updated", "asc"): "last updated, oldest first",
     ("reported", "desc"): "reported, newest first", ("reported", "asc"): "reported, oldest first",
+    ("requester", "asc"): "requester, A to Z", ("requester", "desc"): "requester, Z to A",
+    ("assignee", "asc"): "assignee, A to Z, unassigned tickets last", ("assignee", "desc"): "assignee, Z to A, unassigned tickets last",
     (SORT_BREACH, "asc"): "time to breach, soonest first, untriaged tickets included",
     (SORT_BREACH, "desc"): "time to breach, latest first, untriaged tickets included",
 }
