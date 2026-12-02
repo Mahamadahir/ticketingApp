@@ -33,7 +33,7 @@ from app.mailbox_changes import (
 from app.mailbox_executor import is_enabled
 from app.models import (
     MAILBOX_ACTIVE, MAILBOX_APPLYING, MAILBOX_CANCELLED, MAILBOX_ENDED, MAILBOX_FAILED, MAILBOX_REMOVING, MAILBOX_SCHEDULED,
-    MailboxChange, RequestType, Ticket, TicketStatus, User,
+    MailboxChange, RelatedTicket, RequestType, Ticket, TicketStatus, User,
 )
 from app.people_directory import DirectoryError, Person, resolve
 from app.raising import MAX_SUBJECT_LENGTH, RaiseError, raise_ticket
@@ -55,7 +55,10 @@ OTHER_NOT_AVAILABLE = "Requests for someone else's mailbox are not available for
 
 
 class MailboxFormError(ValueError):
-    """A reason the request cannot be made, worded for the person filling in the form."""
+    """A reason the request cannot be made, worded for the person filling in the form. `row` is the row of the form it is about (from
+    1), set when the form has rows (#397)."""
+
+    row: Optional[int] = None
 
 
 class TargetRefused(MailboxFormError):
@@ -209,67 +212,6 @@ def copy_off_warning(name: str, until: str, owner: Optional[str] = None) -> str:
     return f"Your mail will not be kept. Mail sent to you will go only to {name}. Nothing will arrive in your own mailbox until {until}."
 
 
-def submit_forwarding(
-    session: Session, user: User, request_type: RequestType, form: ForwardingForm, now: Optional[datetime] = None,
-) -> Ticket:
-    """Raises the request and writes the change for the signed-in person's own mailbox. Raises MailboxFormError (ConfirmNoCopy for
-    the warning) with nothing written. Does not commit; on any refusal the caller rolls back."""
-    if request_type.mailbox_action != "forwarding" or not is_enabled():
-        raise MailboxFormError(NOT_AVAILABLE)
-    owner = _owner_of(session, user, request_type, form)
-    if owner is not None and not form.target_object_id.strip():
-        person = _myself(user)  # someone else's mail: it goes to the requester unless they choose another person
-    else:
-        try:
-            person = resolve(session, user, form.target_object_id)
-        except DirectoryError as error:
-            raise TargetRefused(str(error))
-    if owner is not None and person.mail == owner.mail:
-        raise TargetRefused("The mail cannot go to the person whose mailbox it is. Choose someone else.")
-    times = read_times(session, user, form, now)
-    zone = zone_for_user(session, user)
-    owner_party = owner or _myself(user)
-    # Both mailboxes' locks, in a fixed order, before the loop check: two people asking to forward to each other at once take turns (#325 review).
-    for address in sorted({owner_party.mail.strip().lower(), person.mail.strip().lower()}):
-        lock_owner(session, address)
-    if _forwards_back(session, owner_party, identity.requester_emails(user) if owner is None else set(), person, times):
-        mine = owner is None
-        raise MailboxFormError(
-            f"{person.name}'s mail is already forwarded to {'you' if mine else owner_party.name} during that time, so this would create a loop."
-        )
-    if _overlapping(session, owner_party.mail, times, "forwarding"):
-        raise MailboxFormError(
-            (f"{owner.name}'s mail already has forwarding set up for some of that time. Choose times that do not overlap, or ask IT Support"
-             if owner is not None else
-             "You already have forwarding set up for some of that time. Cancel or stop it on its request page first, or choose times that do not overlap")
-        )
-    if not form.keep_copy and not form.confirm_no_copy:
-        raise ConfirmNoCopy(copy_off_warning(person.name, format_moment(times.ends_at, zone), owner.name if owner is not None else None))
-    try:
-        def write_change(ticket: Ticket) -> None:
-            create_mailbox_change(
-                session, ticket, kind="forwarding", owner_address=owner_party.mail, target_address=person.mail, starts_at=times.starts_at,
-                ends_at=times.ends_at, created_by=user.email, owner_object_id=owner_party.object_id, target_object_id=person.object_id,
-                keep_copy=form.keep_copy, before_triage=owner is not None,
-            )
-
-        ticket = raise_ticket(
-            session, user, subject=_subject(person, owner), description=_description(person, times, zone, form.keep_copy, owner),
-            request_type=request_type, after_create=write_change if owner is not None else None,
-        )
-        session.flush()
-        if owner is not None:
-            finish_on_behalf(session, ticket)
-        else:
-            write_change(ticket)
-    except RaiseError as error:
-        raise MailboxFormError(str(error))
-    except MailboxChangeError as error:
-        log.warning("mailbox change refused for %s: %s", user.email, error)  # the detail is for the log, not the requester
-        raise MailboxFormError("This request could not be set up right now. Please contact IT Support.")
-    return ticket
-
-
 def _forwards_back(session: Session, owner: Person, owner_addresses: set[str], person: Person, times: Times) -> bool:
     """Whether the chosen person's own mail is already forwarded to the owner of the mailbox being set up (`owner`, and any other
     address the same person has: `owner_addresses`), through the app, at any time in the span (a loop: each would send the other's
@@ -358,71 +300,380 @@ def _access_description(
     return f"Please give {person.name} ({person.mail}) {words} on my mailbox {start} until {format_moment(times.ends_at, zone)}."
 
 
-def submit_access(
-    session: Session, user: User, request_type: RequestType, form: AccessForm, now: Optional[datetime] = None,
-) -> Ticket:
-    """Raises one request and writes one change for each permission chosen (Full access, Send As) on the signed-in person's own
-    mailbox, so each is made, fails and is removed on its own. The order is `submit_forwarding`'s: the person, the choice, the times,
-    the overlap, then the warning (always: `confirm_access` is required, so every other refusal is shown first), then the ticket
-    and the changes. Raises MailboxFormError (ConfirmAccess for the warning) with nothing written. Does not commit."""
-    if request_type.mailbox_action not in ACCESS_ACTIONS or not is_enabled():
-        raise MailboxFormError(ACCESS_NOT_AVAILABLE)
-    owner = _owner_of(session, user, request_type, form)
-    if owner is not None and not form.target_object_id.strip():
-        person = _myself(user)  # someone else's mailbox: the access is for the requester unless they choose another person (#325)
-    else:
-        try:
-            person = resolve(session, user, form.target_object_id)
-        except DirectoryError as error:
-            raise TargetRefused(str(error))
-    if owner is not None and person.mail == owner.mail:
-        raise TargetRefused("The access cannot go to the person whose mailbox it is. Choose someone else.")
-    for_requester = owner is None or person.mail in identity.requester_emails(user)
-    kinds = [kind for kind, chosen in (("full_access", form.full_access), ("send_as", form.send_as)) if chosen]
-    if not kinds:
-        raise MailboxFormError("Choose Full access, Send As, or both")
-    times = read_times(session, user, form, now, what="Access")
-    zone = zone_for_user(session, user)
-    owner_party = owner or _myself(user)
-    for kind in kinds:
-        if _overlapping(session, owner_party.mail, times, kind, person.mail):
-            raise MailboxFormError(
-                (f"{'You already have' if for_requester else person.name + ' already has'} {ACCESS_LABELS[kind]} on {owner.name}'s mailbox for some "
-                 "of that time. Cancel or stop it on its request page first, or choose times that do not overlap")
-                if owner is not None else
-                f"{person.name} already has {ACCESS_LABELS[kind]} on your mailbox for some of that time. Cancel or stop it on its "
-                "request page first, or choose times that do not overlap"
-            )
-    if not form.confirm_access:
-        raise ConfirmAccess(access_warning(
-            person.name, kinds, format_moment(times.ends_at, zone), owner.name if owner is not None else None,
-            None if for_requester else person.name,
-        ))
-    try:
-        def write_changes(ticket: Ticket) -> None:
-            for kind in kinds:
-                create_mailbox_change(
-                    session, ticket, kind=kind, owner_address=owner_party.mail, target_address=person.mail, starts_at=times.starts_at,
-                    ends_at=times.ends_at, created_by=user.email, owner_object_id=owner_party.object_id,
-                    target_object_id=person.object_id, before_triage=owner is not None,
-                )
+# ---- Several changes on one form (#397) -----------------------------------------------------------------------------
+#
+# Both forms (this portal's and the agent's Set up mailbox change card, app/agent_mailbox.py) are a table of rows. Every row gets
+# every check below, in this order, and nothing is written until all of them pass:
+#   1. the row's own checks (`_check_forwarding_row` and `_check_access_row` here; the agent's reader is in app/agent_mailbox.py and
+#      calls the same shared functions): the people, the times, the locks, the loop check and the overlap check against what the
+#      mailbox already has;
+#   2. `check_rows_together`: the overlap and loop rules between the rows of the same form (two rows are not in the database yet);
+#   3. the confirmations (`warnings_for`): keep-a-copy off, and always for Full access and Send As.
+# `group_rows` then groups the rows into requests by (mailbox owner, From, To); the caller writes one request for each group.
 
-        ticket = raise_ticket(
-            session, user, subject=_access_subject(person, owner, for_requester),
-            description=_access_description(person, kinds, times, zone, owner, for_requester),
-            request_type=request_type, after_create=write_changes if owner is not None else None,
-        )
-        session.flush()
-        if owner is not None:
-            finish_on_behalf(session, ticket)
+MAX_ROWS = 10  # the most rows one form holds
+MAX_FIELD = 200  # the longest text a row's field is read as
+TOO_MANY_ROWS = f"A form can have at most {MAX_ROWS} rows. Put the rest in another request"
+NO_ROWS = "Add at least one row"
+
+
+@dataclass
+class RowSpec:
+    """One row after its checks: who, what, and when, all fetched again from the directory. `own` is the signed-in person's own mailbox
+    (the portal's Mine). `number` is its place on the form, from 1, for the words of a refusal."""
+
+    number: int
+    owner: Person
+    own: bool
+    person: Person
+    kinds: list[str]
+    times: Times
+    keep_copy: bool = True
+    for_requester: bool = True
+    confirmed: bool = False  # the confirmation this row needs (keep-a-copy off, or access) was given
+
+
+@dataclass
+class RequestGroup:
+    """The rows of one request: the same mailbox owner and the same window."""
+
+    owner: Person
+    own: bool
+    times: Times
+    rows: list[RowSpec] = field(default_factory=list)
+
+
+def in_row(error: MailboxFormError, number: int, total: int) -> MailboxFormError:
+    """The same refusal for row `number`: worded "Row 2: ..." when the form has several rows (the words of a one-row form stay as they
+    were). `row` says which row to clear when the person has to be chosen again."""
+    if total > 1:
+        error = type(error)(f"Row {number}: {error}")
+    error.row = number
+    return error
+
+
+def _same_mailbox(a: Person, b: Person) -> bool:
+    return a.mail.strip().lower() == b.mail.strip().lower() or bool(a.object_id and a.object_id == b.object_id)
+
+
+def _overlap(a: Times, b: Times) -> bool:
+    return a.starts_at < b.ends_at and b.starts_at < a.ends_at
+
+
+def _loops(session: Session, a: RowSpec, b: RowSpec) -> bool:
+    """Whether row `b` sends the mail that row `a` forwards to its person back to the owner of row `a`: `b` forwards the mailbox of a's
+    person to (any address of) a's owner. The same test as `_forwards_back` makes against the database."""
+    if "forwarding" not in a.kinds or "forwarding" not in b.kinds or not _overlap(a.times, b.times):
+        return False
+    if not _same_mailbox(b.owner, a.person):
+        return False
+    owner_addresses = identity.addresses_of(session, a.owner.mail) | {a.owner.mail.strip().lower()}
+    return b.person.mail.strip().lower() in owner_addresses or bool(b.person.object_id and b.person.object_id == a.owner.object_id)
+
+
+def _whose(spec: RowSpec) -> str:
+    return "your" if spec.own else f"{spec.owner.name}'s"
+
+
+def check_rows_together(session: Session, specs: list[RowSpec]) -> None:
+    """The overlap and loop rules between the rows of one form: what `_overlapping` and `_forwards_back` do against the database,
+    for rows that are not in it yet. Two rows overlap when they are about the same mailbox, ask for the same thing (forwarding; or
+    the same access for the same person) and their times share any moment; a loop is two forwarding rows sending each other's mail
+    back. Raises MailboxFormError naming both rows."""
+    for position, a in enumerate(specs):
+        for b in specs[position + 1:]:
+            pair = f"Rows {a.number} and {b.number}"
+            if _same_mailbox(a.owner, b.owner) and _overlap(a.times, b.times):
+                if "forwarding" in a.kinds and "forwarding" in b.kinds:
+                    raise in_row(MailboxFormError(
+                        f"{pair} both forward {_whose(a)} mail for some of the same time. Choose times that do not overlap"
+                    ), b.number, 1)
+                for kind in sorted((set(a.kinds) & set(b.kinds)) - {"forwarding"}):
+                    if a.person.mail.strip().lower() == b.person.mail.strip().lower():
+                        raise in_row(MailboxFormError(
+                            f"{pair} both give {a.person.name} {ACCESS_LABELS[kind]} on {_whose(a)} mailbox for some of the same time. "
+                            "Choose times that do not overlap"
+                        ), b.number, 1)
+            if _loops(session, a, b) or _loops(session, b, a):
+                raise in_row(MailboxFormError(
+                    f"{pair} would create a loop: each forwards the other's mail back during the same time"
+                ), b.number, 1)
+
+
+def lock_rows(session: Session, addresses: list[str]) -> None:
+    """The locks of the mailboxes a row touches, in one fixed order: two forms for the same mailboxes (a double click, two tabs, two
+    agents) take turns (#325)."""
+    for address in sorted({a.strip().lower() for a in addresses}):
+        lock_owner(session, address)
+
+
+def group_rows(specs: list[RowSpec]) -> list[RequestGroup]:
+    """The requests the rows make: rows with the same mailbox owner, From and To are one request (several people in one window); a
+    different window, or a different owner, is another. In the order of each group's first row."""
+    groups: dict[tuple, RequestGroup] = {}
+    for spec in specs:
+        key = (spec.owner.mail.strip().lower(), spec.times.starts_at, spec.times.ends_at)
+        if key not in groups:
+            groups[key] = RequestGroup(owner=spec.owner, own=spec.own, times=spec.times)
+        groups[key].rows.append(spec)
+    return list(groups.values())
+
+
+@dataclass
+class Prepared:
+    """A form that passed every check except the confirmations, and the requests it would make."""
+
+    specs: list[RowSpec]
+    groups: list[RequestGroup]
+    zone: str
+    warnings: list[tuple[int, str, str]] = field(default_factory=list)  # (row number, "copy" or "access", the words)
+
+
+def warnings_for(specs: list[RowSpec], zone: str) -> list[tuple[int, str, str]]:
+    """The confirmations the rows need, in the words of the old modal: keep-a-copy off for forwarding, and always for Full access and
+    Send As. A row that was confirmed is left out."""
+    found = []
+    for spec in specs:
+        if spec.confirmed:
+            continue
+        until = format_moment(spec.times.ends_at, zone)
+        owner = None if spec.own else spec.owner.name
+        if spec.kinds == ["forwarding"]:
+            if not spec.keep_copy:
+                found.append((spec.number, "copy", copy_off_warning(spec.person.name, until, owner)))
         else:
-            write_changes(ticket)
+            found.append((
+                spec.number, "access",
+                access_warning(spec.person.name, spec.kinds, until, owner, None if spec.for_requester else spec.person.name),
+            ))
+    return found
+
+
+def warning_error(found: list[tuple[int, str, str]], total: int) -> MailboxFormError:
+    """The refusal for rows that were not confirmed: every row's warning in one."""
+    text = " ".join((f"Row {n}: {words}" if total > 1 else words) for n, _, words in found)
+    return ConfirmNoCopy(text) if all(kind == "copy" for _, kind, _ in found) else ConfirmAccess(text)
+
+
+def prepare(
+    session: Session, user: User, request_type: RequestType, rows: list[ForwardingForm], now: Optional[datetime] = None,
+) -> Prepared:
+    """Every check for every row, then the groups: nothing written, nothing confirmed. Raises MailboxFormError (`row` says which row
+    caused it). The check page shows this; `submit_rows` writes it."""
+    forwarding = request_type.mailbox_action == "forwarding"
+    if request_type.mailbox_action not in (*ACCESS_ACTIONS, "forwarding") or not is_enabled():
+        raise MailboxFormError(NOT_AVAILABLE if forwarding else ACCESS_NOT_AVAILABLE)
+    if not rows:
+        raise MailboxFormError(NO_ROWS)
+    if len(rows) > MAX_ROWS:
+        raise MailboxFormError(TOO_MANY_ROWS)
+    now = now or datetime.now(timezone.utc)  # one moment for every row, so rows that all start Now share a start and group together
+    people = []
+    for number, form in enumerate(rows, 1):
+        try:
+            people.append(_people_of_row(session, user, request_type, form, forwarding))
+        except MailboxFormError as error:
+            raise in_row(error, number, len(rows))
+    # Every mailbox the form touches is locked in one fixed order before any time or overlap is looked at: two forms for the same
+    # mailboxes (a double click, two tabs) take turns and cannot wait on each other (#325).
+    lock_rows(session, [m for p in people for m in ((p.owner or _myself(user)).mail, p.person.mail)])
+    specs = []
+    for number, (form, who) in enumerate(zip(rows, people), 1):
+        try:
+            specs.append(
+                _check_forwarding_row(session, user, form, who, now, number) if forwarding
+                else _check_access_row(session, user, form, who, now, number)
+            )
+        except MailboxFormError as error:
+            raise in_row(error, number, len(rows))
+    check_rows_together(session, specs)
+    zone = zone_for_user(session, user)
+    return Prepared(specs, group_rows(specs), zone, warnings_for(specs, zone))
+
+
+def submit_rows(
+    session: Session, user: User, request_type: RequestType, rows: list[ForwardingForm], now: Optional[datetime] = None,
+) -> list[Ticket]:
+    """Checks every row (`prepare`), insists on the confirmations (ConfirmNoCopy or ConfirmAccess, with every row's warning), and raises
+    one request for each group of rows (self-triaged; someone else's mailbox goes through approval, once for each request), linked to
+    each other as related tickets. Raises MailboxFormError with nothing written. Does not commit; on any refusal the caller rolls back."""
+    prepared = prepare(session, user, request_type, rows, now)
+    if prepared.warnings:
+        raise warning_error(prepared.warnings, len(rows))
+    try:
+        tickets = [_write_group(session, user, request_type, group, prepared.zone) for group in prepared.groups]
     except RaiseError as error:
         raise MailboxFormError(str(error))
     except MailboxChangeError as error:
         log.warning("mailbox change refused for %s: %s", user.email, error)  # the detail is for the log, not the requester
         raise MailboxFormError("This request could not be set up right now. Please contact IT Support.")
+    link_requests(session, tickets)
+    return tickets
+
+
+def link_requests(session: Session, tickets: list[Ticket]) -> None:
+    """The requests one form made are related tickets of each other (the plain link, `RelatedTicket`; the later ticket is the newer
+    one, as when a closed ticket is followed up), so each page shows the others."""
+    session.flush()
+    for later_index, later_ticket in enumerate(tickets):
+        for earlier in tickets[:later_index]:
+            session.add(RelatedTicket(ticket_id=later_ticket.id, related_ticket_id=earlier.id))
+    session.flush()
+
+
+def _names(people: list[str]) -> str:
+    unique = list(dict.fromkeys(people))
+    return unique[0] if len(unique) == 1 else ", ".join(unique[:-1]) + " and " + unique[-1]
+
+
+def _write_group(session: Session, user: User, request_type: RequestType, group: RequestGroup, zone: str) -> Ticket:
+    """One request for one group of rows: the ticket (raised like any portal request) and a change for each person and kind."""
+    forwarding = request_type.mailbox_action == "forwarding"
+    owner = None if group.own else group.owner
+    single = len(group.rows) == 1
+    first = group.rows[0]
+    names = _names([r.person.name for r in group.rows])
+    if forwarding:
+        if single:
+            subject = _subject(first.person, owner)
+        else:
+            subject = (f"Forward {owner.name}'s mail to {names}" if owner is not None else f"Forward my mail to {names}")[:MAX_SUBJECT_LENGTH]
+        description = "\n".join(_description(r.person, group.times, zone, r.keep_copy, owner) for r in group.rows)
+    else:
+        if single:
+            subject = _access_subject(first.person, owner, first.for_requester)
+        elif owner is not None:
+            asking = all(r.for_requester for r in group.rows)
+            subject = (f"Access to {owner.name}'s mailbox" if asking else f"Give {names} access to {owner.name}'s mailbox")[:MAX_SUBJECT_LENGTH]
+        else:
+            subject = f"Give {names} access to my mailbox"[:MAX_SUBJECT_LENGTH]
+        description = "\n".join(_access_description(r.person, r.kinds, group.times, zone, owner, r.for_requester) for r in group.rows)
+
+    def write_changes(ticket: Ticket) -> None:
+        for row in group.rows:
+            for kind in row.kinds:
+                create_mailbox_change(
+                    session, ticket, kind=kind, owner_address=group.owner.mail, target_address=row.person.mail,
+                    starts_at=group.times.starts_at, ends_at=group.times.ends_at, created_by=user.email,
+                    owner_object_id=group.owner.object_id, target_object_id=row.person.object_id,
+                    keep_copy=row.keep_copy if kind == "forwarding" else True, before_triage=owner is not None,
+                )
+
+    ticket = raise_ticket(
+        session, user, subject=subject, description=description, request_type=request_type,
+        after_create=write_changes if owner is not None else None,
+    )
+    session.flush()
+    if owner is not None:
+        finish_on_behalf(session, ticket)
+    else:
+        write_changes(ticket)
     return ticket
+
+
+def submit_forwarding(
+    session: Session, user: User, request_type: RequestType, form: ForwardingForm, now: Optional[datetime] = None,
+) -> Ticket:
+    """One row of forwarding: `submit_rows` for a form with a single row. Raises MailboxFormError (ConfirmNoCopy for the warning) with
+    nothing written. Does not commit."""
+    if request_type.mailbox_action != "forwarding":
+        raise MailboxFormError(NOT_AVAILABLE)
+    return submit_rows(session, user, request_type, [form], now)[0]
+
+
+def submit_access(
+    session: Session, user: User, request_type: RequestType, form: AccessForm, now: Optional[datetime] = None,
+) -> Ticket:
+    """One row of access (Full access, Send As, or both): `submit_rows` for a form with a single row. Raises MailboxFormError
+    (ConfirmAccess for the warning) with nothing written. Does not commit."""
+    if request_type.mailbox_action not in ACCESS_ACTIONS:
+        raise MailboxFormError(ACCESS_NOT_AVAILABLE)
+    return submit_rows(session, user, request_type, [form], now)[0]
+
+
+def _person_of_row(session: Session, user: User, owner: Optional[Person], form: ForwardingForm) -> Person:
+    """Who it goes to or is given to: the person picked, fetched again; for someone else's mailbox with none picked, the requester."""
+    if owner is not None and not form.target_object_id.strip():
+        return _myself(user)
+    try:
+        return resolve(session, user, form.target_object_id)
+    except DirectoryError as error:
+        raise TargetRefused(str(error))
+
+
+@dataclass
+class _People:
+    """A row's people, fetched again, before any time or lock: `owner` is None for the signed-in person's own mailbox."""
+
+    owner: Optional[Person]
+    person: Person
+    kinds: list[str]
+    for_requester: bool = True
+
+
+def _people_of_row(session: Session, user: User, request_type: RequestType, form: ForwardingForm, forwarding: bool) -> _People:
+    """The first of a row's checks, in the order they always had: whose mailbox, who it goes to, that it is not the owner, and (access)
+    which permissions. Nothing is locked or written."""
+    owner = _owner_of(session, user, request_type, form)
+    person = _person_of_row(session, user, owner, form)
+    if owner is not None and person.mail == owner.mail:
+        raise TargetRefused(
+            "The mail cannot go to the person whose mailbox it is. Choose someone else." if forwarding
+            else "The access cannot go to the person whose mailbox it is. Choose someone else."
+        )
+    if forwarding:
+        return _People(owner, person, ["forwarding"])
+    kinds = [kind for kind, chosen in (("full_access", form.full_access), ("send_as", form.send_as)) if chosen]
+    if not kinds:
+        raise MailboxFormError("Choose Full access, Send As, or both")
+    return _People(owner, person, kinds, for_requester=owner is None or person.mail in identity.requester_emails(user))
+
+
+def _check_forwarding_row(
+    session: Session, user: User, form: ForwardingForm, people: _People, now: datetime, number: int,
+) -> RowSpec:
+    """The rest of one row of forwarding, once the locks are held: the times, the loop and the overlap. The confirmation is the caller's."""
+    owner, person = people.owner, people.person
+    times = read_times(session, user, form, now)
+    owner_party = owner or _myself(user)
+    if _forwards_back(session, owner_party, identity.requester_emails(user) if owner is None else set(), person, times):
+        mine = owner is None
+        raise MailboxFormError(
+            f"{person.name}'s mail is already forwarded to {'you' if mine else owner_party.name} during that time, so this would create a loop."
+        )
+    if _overlapping(session, owner_party.mail, times, "forwarding"):
+        raise MailboxFormError(
+            (f"{owner.name}'s mail already has forwarding set up for some of that time. Choose times that do not overlap, or ask IT Support"
+             if owner is not None else
+             "You already have forwarding set up for some of that time. Cancel or stop it on its request page first, or choose times that do not overlap")
+        )
+    return RowSpec(
+        number=number, owner=owner_party, own=owner is None, person=person, kinds=["forwarding"], times=times, keep_copy=form.keep_copy,
+        confirmed=form.confirm_no_copy,
+    )
+
+
+def _check_access_row(
+    session: Session, user: User, form: AccessForm, people: _People, now: datetime, number: int,
+) -> RowSpec:
+    """The rest of one row of access, once the locks are held: the times and the overlap for each permission. The confirmation (always)
+    is the caller's."""
+    owner, person = people.owner, people.person
+    times = read_times(session, user, form, now, what="Access")
+    owner_party = owner or _myself(user)
+    for kind in people.kinds:
+        if _overlapping(session, owner_party.mail, times, kind, person.mail):
+            raise MailboxFormError(
+                (f"{'You already have' if people.for_requester else person.name + ' already has'} {ACCESS_LABELS[kind]} on {owner.name}'s mailbox for some "
+                 "of that time. Cancel or stop it on its request page first, or choose times that do not overlap")
+                if owner is not None else
+                f"{person.name} already has {ACCESS_LABELS[kind]} on your mailbox for some of that time. Cancel or stop it on its "
+                "request page first, or choose times that do not overlap"
+            )
+    return RowSpec(
+        number=number, owner=owner_party, own=owner is None, person=person, kinds=people.kinds, times=times,
+        for_requester=people.for_requester, confirmed=form.confirm_access,
+    )
 
 
 # ---- The request page ---------------------------------------------------------------------------------------------
@@ -636,3 +887,84 @@ def approval_summary(session: Session, ticket: Ticket) -> str:
         f"This is about {name}'s mailbox ({address}): {what}, from {format_moment(first.starts_at, zone)} until "
         f"{format_moment(first.ends_at, zone)}. {name} is told when it starts and ends, whoever approves it."
     )
+
+
+# ---- Reading the form, and the check page (#397) ---------------------------------------------------------------------------
+
+
+def _at(values: dict[str, list[str]], name: str, index: int, default: str = "") -> str:
+    found = values.get(name) or []
+    return found[index][:MAX_FIELD] if index < len(found) else default  # a field is never long
+
+
+def read_rows(access: bool, values: dict[str, list[str]]) -> list[ForwardingForm]:
+    """The rows of the form from the lists it posts (one entry for each row, in the same order for every field). A field that is
+    missing, or shorter than the others, reads as blank (never as another row's value). Whose mailbox is "other" only when it says
+    so; the copy is on only for "1" or "on"; the access is Full access, Send As or both. Strings as typed: the checks are `prepare`'s."""
+    count = min(max((len(v) for v in values.values()), default=0), MAX_ROWS + 1)  # one over, so the form says it is too many
+    rows: list[ForwardingForm] = []
+    for i in range(max(count, 1)):
+        common = dict(
+            target_object_id=_at(values, "target_object_id", i).strip(), target_name=_at(values, "target_name", i).strip(),
+            whose=OTHER if _at(values, "whose", i) == OTHER else MINE, owner_object_id=_at(values, "owner_object_id", i).strip(),
+            owner_name=_at(values, "owner_name", i).strip(), keep_copy=_at(values, "keep_copy", i) in ("1", "on"),
+            start_mode=LATER if _at(values, "start_mode", i) == LATER else NOW, start_date=_at(values, "start_date", i),
+            start_time=_at(values, "start_time", i), end_date=_at(values, "end_date", i), end_time=_at(values, "end_time", i),
+        )
+        if access:
+            chosen = _at(values, "access", i)
+            rows.append(AccessForm(**common, full_access=chosen in ("full_access", "both"), send_as=chosen in ("send_as", "both")))
+        else:
+            rows.append(ForwardingForm(**common))
+    return rows
+
+
+def confirmed_rows(rows: list[ForwardingForm]) -> list[ForwardingForm]:
+    """The rows as the person confirmed them on the check page: the warnings it showed (keep-a-copy off; access) are agreed to."""
+    for row in rows:
+        row.confirm_no_copy = True
+        if isinstance(row, AccessForm):
+            row.confirm_access = True
+    return rows
+
+
+def forget_person(rows: list[ForwardingForm], error: MailboxFormError) -> None:
+    """A refused person (or owner) is forgotten in their row, so the form asks for them again."""
+    index = (error.row or 1) - 1
+    if index >= len(rows):
+        return
+    if isinstance(error, TargetRefused):
+        rows[index].target_object_id = rows[index].target_name = ""
+    if isinstance(error, OwnerRefused):
+        rows[index].owner_object_id = rows[index].owner_name = ""
+
+
+def check_view(prepared: Prepared) -> dict:
+    """What the check page shows: for each request the form would make, whose mailbox and when, and for each change who gets what."""
+    zone = prepared.zone
+    groups = []
+    for group in prepared.groups:
+        groups.append({
+            "owner": group.owner, "own": group.own, "start": "now" if group.times.starts_now else format_moment(group.times.starts_at, zone),
+            "end": format_moment(group.times.ends_at, zone),
+            "rows": [
+                {"number": r.number, "person": r.person, "what": " and ".join(ACCESS_LABELS.get(k, "Forward mail") for k in r.kinds)}
+                for r in group.rows
+            ],
+        })
+    return {"groups": groups, "warnings": prepared.warnings}
+
+
+def set_up_together(session: Session, ticket: Ticket) -> int:
+    """How many requests the form that made this one made in all (itself included): the mailbox requests it is related to, raised by
+    the same person. 1 for a request on its own."""
+    related = session.exec(
+        select(Ticket).join(
+            RelatedTicket,
+            or_(
+                and_(RelatedTicket.ticket_id == ticket.id, RelatedTicket.related_ticket_id == Ticket.id),
+                and_(RelatedTicket.related_ticket_id == ticket.id, RelatedTicket.ticket_id == Ticket.id),
+            ),
+        ).where(Ticket.requester_email == ticket.requester_email, Ticket.id.in_(select(MailboxChange.ticket_id)))
+    ).all()
+    return 1 + len(related)

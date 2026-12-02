@@ -756,48 +756,28 @@ REGISTRY: dict[str, TemplateDef] = {
             sample={**_COMMON_SAMPLE, "kind": "Send As"},
         ),
         TemplateDef(
-            key="mailbox_started_owner",
-            label="Mailbox change: started, asked for by another person (to the mailbox owner)",
+            key="mailbox_setup_owner",
+            label="Mailbox changes: set up, asked for by another person (to the mailbox owner)",
             description=(
-                "Sent to the owner of a mailbox when a request made by SOMEONE ELSE for their mailbox (forwarding, Full access or Send "
-                "As) has been carried out, whoever approved it and whether or not they voted. {change} is the sentence for the kind "
-                "of change; {approved_by} says who approved it. Never sent for a request about the person's own mailbox."
+                "Sent ONCE to the owner of a mailbox when changes that SOMEONE ELSE asked for on their mailbox (forwarding, Full access "
+                "or Send As) are set up: after an approval, or when an agent sets them up from a ticket. {changes} lists every change "
+                "(the person, what they get and when it starts and ends); {approved_by} says who approved it. The owner gets no email "
+                "when each change starts or ends; the people given access do. Never sent for a request about the person's own mailbox."
             ),
-            subject_default="A change was made to your mailbox",
+            subject_default="Changes have been set up on your mailbox",
             subject_placeholders={},
             body_default=(
-                "{change}, until {until}.\n\n{copy_text}\n\n{requested_by} asked for this and {approved_by}.\n\n"
-                "If you were not expecting it, tell IT Support."
+                "These changes have been set up on your mailbox:\n\n{changes}\n\n{requested_by} asked for this and {approved_by}.\n\n"
+                "Each person is told by email when their change starts and ends. If you were not expecting this, tell IT Support."
             ),
             body_placeholders={
-                "change": "what is now in place, as a sentence", "until": "when it ends, in the mailbox owner's time zone",
-                "copy_text": "whether a copy of forwarded mail stays in their mailbox (empty for other kinds)",
+                "changes": "one line for each change: the person, what they get, and when it starts and ends, in the owner's time zone",
                 "requested_by": "the name of the person who asked", "approved_by": "who approved it, for example 'it was approved by Sam Lee (IT Support)'",
             },
-            required=("until",),
+            required=("changes",),
             sample={
-                "change": "Mail sent to you is now going to Jane Smith as well", "until": "12 Jan 2027 17:00 GMT",
-                "copy_text": "A copy stays in your mailbox.", "requested_by": "Jane Smith",
-                "approved_by": "it was approved by Sam Lee (IT Support)",
-            },
-        ),
-        TemplateDef(
-            key="mailbox_stopped_owner",
-            label="Mailbox change: stopped, asked for by another person (to the mailbox owner)",
-            description=(
-                "Sent to the owner of a mailbox when a change that someone else asked for on their mailbox has stopped. {change} is the "
-                "sentence for the kind of change; {approved_by} says who approved it. Never sent for a request about the person's own mailbox."
-            ),
-            subject_default="A change to your mailbox has ended",
-            subject_placeholders={},
-            body_default="{change}. Your mailbox is back to how it was.\n\n{requested_by} had asked for it and {approved_by}.",
-            body_placeholders={
-                "change": "what has stopped, as a sentence", "requested_by": "the name of the person who asked",
-                "approved_by": "who approved it, for example 'it was approved by Sam Lee (IT Support)'",
-            },
-            sample={
-                "change": "Forwarding your mail to Jane Smith has stopped", "requested_by": "Jane Smith",
-                "approved_by": "it was approved by Sam Lee (IT Support)",
+                "changes": "- Hodhan Ali: Full access, from 7 Dec 2026 09:00 until 8 Dec 2026 17:00 GMT\n- Andy Lee: Full access, from 9 Dec 2026 09:00 until 9 Dec 2026 17:00 GMT",
+                "requested_by": "Jane Smith", "approved_by": "it was approved by Sam Lee (IT Support)",
             },
         ),
         TemplateDef(
@@ -856,7 +836,7 @@ AUDIENCE_OF: dict[str, str] = {
     "mailbox_started_requester": "requester", "mailbox_started_target": "requester", "mailbox_stopped_requester": "requester",
     "mailbox_stopped_target": "requester", "mailbox_could_not_start_requester": "requester", "mailbox_cancelled_requester": "requester",
     "mailbox_full_access_started_target": "requester", "mailbox_part_could_not_start_requester": "requester",
-    "mailbox_part_cancelled_requester": "requester", "mailbox_started_owner": "requester", "mailbox_stopped_owner": "requester",
+    "mailbox_part_cancelled_requester": "requester", "mailbox_setup_owner": "requester",
     "mailbox_expired_requester": "requester",
     "header_agent": "requester", "header_automatic": "requester", "header_reply": "requester",
     "approval_request": "agent", "approval_reminder": "agent", "approval_withdrawn": "agent",

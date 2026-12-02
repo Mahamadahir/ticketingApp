@@ -250,15 +250,21 @@
     {
       "classes": [
         "AgentMailboxForm",
-        "ConfirmAccess"
+        "AgentRow",
+        "ConfirmAccess",
+        "Prepared"
       ],
       "file": "app/agent_mailbox.py",
       "functions": [
         "access_warning",
         "card_offered",
+        "check_view",
         "copy_off_warning",
         "fingerprint",
+        "form_from_lists",
         "live_change",
+        "prepare",
+        "read_rows",
         "requester_person",
         "submit"
       ],
@@ -275,6 +281,7 @@
         "app.models",
         "app.people_directory",
         "app.portal_mailbox",
+        "app.splitting",
         "app.ticket_service",
         "app.time_zones"
       ],
@@ -283,7 +290,8 @@
       "summary": "Set up a mailbox change from the agent ticket page (#364; tracker #305): for a request that arrived by email or Teams.",
       "tables": [],
       "tests": [
-        "tests/test_agent_mailbox.py"
+        "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_multi.py"
       ]
     },
     {
@@ -2468,6 +2476,7 @@
         "after_approval",
         "cancel",
         "cancel_by_requester",
+        "cancel_request_by_requester",
         "change_for_ticket",
         "changes_for_ticket",
         "create_mailbox_change",
@@ -2486,6 +2495,8 @@
         "run_mailbox_changes",
         "schedule_ticket",
         "stop_now",
+        "stop_request_now",
+        "tell_owners_set_up",
         "try_again",
         "utcnow",
         "was_declined"
@@ -2568,6 +2579,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
+        "tests/test_mailbox_multi.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_portal_mailbox.py"
       ]
@@ -3331,6 +3343,7 @@
         "tests/test_admin_system_log_pages.py",
         "tests/test_admin_users_page.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_multi.py",
         "tests/test_anonymisation.py",
         "tests/test_approval_bell.py",
         "tests/test_approval_groups.py",
@@ -3380,6 +3393,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
+        "tests/test_mailbox_multi.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_reply_notice.py",
@@ -4011,6 +4025,7 @@
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_multi.py",
         "tests/test_approval_reminders.py",
         "tests/test_auto_close_chase.py",
         "tests/test_bulk_resolve.py",
@@ -4104,6 +4119,7 @@
       "tables": [],
       "tests": [
         "tests/test_forward_mail.py",
+        "tests/test_mailbox_multi.py",
         "tests/test_requester_change.py",
         "tests/test_treat_as_empty.py"
       ]
@@ -4197,6 +4213,9 @@
         "ForwardingForm",
         "MailboxFormError",
         "OwnerRefused",
+        "Prepared",
+        "RequestGroup",
+        "RowSpec",
         "TargetRefused",
         "Times"
       ],
@@ -4205,14 +4224,28 @@
         "access_warning",
         "approval_note",
         "approval_summary",
+        "check_rows_together",
+        "check_view",
+        "confirmed_rows",
         "copy_off_warning",
         "ended_line",
         "filled_again",
+        "forget_person",
+        "group_rows",
+        "in_row",
+        "link_requests",
+        "lock_rows",
+        "prepare",
+        "read_rows",
         "read_times",
+        "set_up_together",
         "submit_access",
         "submit_forwarding",
+        "submit_rows",
         "view",
-        "views"
+        "views",
+        "warning_error",
+        "warnings_for"
       ],
       "imported_by": [
         "app.agent_mailbox",
@@ -4238,6 +4271,7 @@
       "tables": [],
       "tests": [
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_multi.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_portal_mailbox.py"
       ]
@@ -4776,6 +4810,7 @@
         "tests/test_agent_mailbox.py",
         "tests/test_approvals.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_multi.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_seed_types.py",
         "tests/test_portal_home.py",
@@ -6227,6 +6262,7 @@
         "decide_approval",
         "find_people",
         "list_my_tickets",
+        "mailbox_requests_made",
         "my_approvals",
         "new_ticket_form",
         "raise_new_ticket",
@@ -6296,6 +6332,11 @@
           "handler": "request_mailbox_change",
           "method": "POST",
           "path": "/portal/mailbox-change"
+        },
+        {
+          "handler": "mailbox_requests_made",
+          "method": "GET",
+          "path": "/portal/mailbox-requests"
         },
         {
           "handler": "new_ticket_form",
@@ -7364,6 +7405,7 @@
         "unfinished_sub_ticket_count"
       ],
       "imported_by": [
+        "app.agent_mailbox",
         "app.auto_close_chase",
         "app.bulk_resolve",
         "app.closing",
@@ -9326,6 +9368,7 @@
   ],
   "tests": [
     "tests/conftest.py",
+    "tests/mailbox_forms.py",
     "tests/test_access_context.py",
     "tests/test_acknowledged_backstop.py",
     "tests/test_acknowledgement.py",
@@ -9340,6 +9383,7 @@
     "tests/test_admin_system_log_pages.py",
     "tests/test_admin_users_page.py",
     "tests/test_agent_mailbox.py",
+    "tests/test_agent_mailbox_multi.py",
     "tests/test_anonymisation.py",
     "tests/test_approval_bell.py",
     "tests/test_approval_groups.py",
@@ -9393,6 +9437,7 @@
     "tests/test_mailbox_access.py",
     "tests/test_mailbox_changes.py",
     "tests/test_mailbox_executor_azure.py",
+    "tests/test_mailbox_multi.py",
     "tests/test_mailbox_on_behalf.py",
     "tests/test_mailbox_reopen.py",
     "tests/test_mailbox_reply_notice.py",

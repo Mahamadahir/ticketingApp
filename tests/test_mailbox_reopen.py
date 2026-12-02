@@ -103,7 +103,7 @@ def test_the_new_request_form_is_filled_in_with_the_same_person_and_no_times(cli
     page = client.get(f"/portal/new?request_type_id={world.type.id}&again={ticket.number}").text
 
     assert f'value="{FRIEND_OID}"' in page and "jane@example.com" in page
-    assert re.search(r'name="keep_copy"(?![^>]*checked)', page)  # the copy setting is the old one: off
+    assert '<option value="0" selected>' in page  # the copy setting is the old one: off
     assert re.search(r'name="end_date"[^>]*value=""|name="end_date"(?![^>]*value="\d)', page)
     assert 'value="now"' in page
 
@@ -113,7 +113,7 @@ def test_the_prefilled_copy_is_on_when_the_old_request_kept_one(client, db_sessi
 
     page = client.get(f"/portal/new?again={ticket.number}").text  # the kind comes from the request, not the address
 
-    assert re.search(r'name="keep_copy"[^>]*checked', page)
+    assert '<option value="1" selected>' in page
     assert f'value="{FRIEND_OID}"' in page
 
 

@@ -24,6 +24,7 @@ from app.request_types import TypeDefaults, create_request_type
 from app.settings_store import DEFAULT_TIME_ZONE, set_setting
 from app.storage import get_storage
 from app.subject_access import build_export
+from tests.mailbox_forms import card_post
 from tests.conftest import create_category, create_team, login_as
 from tests.test_mailbox_changes import audit, mails, notes, request_ticket, reload, run, team_with_agent
 from tests.test_portal_mailbox import later
@@ -93,7 +94,7 @@ def setup(client, world, **extra):
     data = form(world, **extra)
     if data.get("confirmed") and "confirm_token" not in data:
         data["confirm_token"] = token_for(data)  # as the confirm button posts it
-    return client.post(f"/tickets/{world.ticket.number}/mailbox/set-up", data=data)
+    return card_post(client, f"/tickets/{world.ticket.number}/mailbox/set-up", data)
 
 
 def changes_of(db_session, ticket):
@@ -273,8 +274,8 @@ def test_a_forward_back_to_the_owner_is_a_loop(client, db_session, world):
 
 def test_turning_the_copy_off_needs_the_red_confirmation_checked_by_the_server(client, db_session, world):
     first = setup(client, world, keep_copy=None)
-    assert first.status_code == 400 and "mb-confirm-block" in first.text and "will go only to Jane Friend" in first.text
-    assert "Turn off the copy" in first.text and nothing_made(db_session, world.ticket)
+    assert first.status_code == 200 and 'class="mb-warnings"' in first.text and "will go only to Jane Friend" in first.text
+    assert "confirm and set up" in first.text and nothing_made(db_session, world.ticket)
     assert setup(client, world, keep_copy=None, confirmed="1").status_code == 200
     (change,) = changes_of(db_session, world.ticket)
     assert change.keep_copy is False
@@ -282,7 +283,7 @@ def test_turning_the_copy_off_needs_the_red_confirmation_checked_by_the_server(c
 
 def test_the_access_warning_is_always_required_and_one_change_is_made_for_each_permission(client, db_session, world):
     first = setup(client, world, kind="both")
-    assert first.status_code == 400 and "mb-confirm-block" in first.text
+    assert first.status_code == 200 and 'class="mb-warnings"' in first.text
     text = html.unescape(first.text)
     assert "read all mail already in Alex Owner's mailbox" in text and "appears to come from Alex Owner" in text
     assert nothing_made(db_session, world.ticket)
@@ -332,11 +333,12 @@ def test_the_owner_the_other_person_and_the_requester_are_told_when_it_starts_an
     for mail in mails(db_session, MAILBOX_CHANGE):
         by_address.setdefault(mail.to_address, []).append(mail)
     assert sorted(by_address) == sorted([BEE, JANE])  # the requester is told by the ticket's own notes, below
-    assert all(len(rows) == 2 for rows in by_address.values())  # one on the start, one on the end
-    started = by_address[BEE][0].body
-    assert "Alex Owner asked for this and it was set up and checked by Agent Smith (IT Support)" in started
-    assert NOTE not in started and NOTE not in by_address[BEE][1].body  # who the agent checked with is for the team
-    assert "set up and checked by Agent Smith" in by_address[BEE][1].body
+    # The owner gets ONE summary when it is set up (#397), not an email on the start and another on the end; the other person gets both.
+    assert len(by_address[BEE]) == 1 and len(by_address[JANE]) == 2
+    summary = by_address[BEE][0]
+    assert summary.subject == "Changes have been set up on your mailbox"
+    assert "Alex Owner asked for this and it was set up and checked by Agent Smith (IT Support)" in summary.body
+    assert "Jane Friend: mail forwarding" in summary.body and NOTE not in summary.body  # who the agent checked with is for the team
     assert any("now going to Jane Friend" in m.body for m in notes(db_session, other, visible=True))  # the requester's own note
 
 
@@ -401,12 +403,13 @@ def test_the_export_names_nobody_else_for_the_agent_the_owner_the_target_or_the_
 
 def test_a_confirmation_counts_only_for_the_values_it_was_shown_for(client, db_session, world):
     warned = setup(client, world, keep_copy=None)  # the copy-off warning
-    assert warned.status_code == 400 and "mb-confirm-block" in warned.text
+    assert warned.status_code == 200 and 'class="mb-warnings"' in warned.text
     copy_off = form(world, keep_copy=None)
     token = token_for(copy_off)
     assert token in warned.text  # the confirm button carries it
     # the agent switches to access and presses the confirm button: the access warning has not been shown, so it is shown now
     again = setup(client, world, kind="both", keep_copy=None, confirmed="1", confirm_token=token)
-    assert again.status_code == 400 and "read all mail already in" in html.unescape(again.text)
-    assert setup(client, world, keep_copy=None, confirmed="1", confirm_token="forged").status_code == 400
+    assert again.status_code == 200 and "read all mail already in" in html.unescape(again.text) and nothing_made(db_session, world.ticket)
+    forged = setup(client, world, keep_copy=None, confirmed="1", confirm_token="forged")
+    assert forged.status_code == 200 and 'id="mb-check"' in forged.text  # a token that does not fit these values is the check page again
     assert nothing_made(db_session, world.ticket)

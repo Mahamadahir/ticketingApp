@@ -1083,16 +1083,6 @@ html.act-open { overflow: hidden; }
 .mb-person:hover, .mb-person:focus-visible { background: var(--accent-soft); border-color: var(--accent); }
 .mb-person-name { font-weight: 600; }
 .mb-person-detail { color: var(--muted); font-size: 14px; }
-.mb-confirm { border: 1px solid var(--red); border-radius: var(--radius); overflow: hidden; }
-.mb-confirm-head, .mb-dialog-head { margin: 0; padding: 10px 16px; background: var(--red-bg); color: var(--red); font-size: 16px; font-weight: 700; }
-.mb-confirm-body { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
-.mb-confirm-body p { margin: 0; }
-.mb-dialog { padding: 0; border: 1px solid var(--red); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); width: min(480px, calc(100vw - 32px)); overflow: hidden; }
-.mb-dialog::backdrop { background: var(--scrim); }
-.mb-dialog-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-.mb-dialog-body p { margin: 0; }
-.mb-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
-.mb-countdown { color: var(--muted); font-size: 14px; }
 .mb-stop { display: block; }
 .mb-stop > summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; color: var(--accent); }
 .mb-stop form { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
@@ -1270,3 +1260,32 @@ html.act-open { overflow: hidden; }
 .rq-merged-link { display: grid; gap: 2px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; color: var(--text); }
 .rq-merged-link:hover { border-color: var(--accent); }
 .rq-merged-link b { color: var(--accent); }
+
+/* The table of changes on the mailbox form and the agent's Set up mailbox change card (#397). */
+.mb-table { width: 100%; border-collapse: collapse; table-layout: auto; }
+.mb-table th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.mb-caption { text-align: left; color: var(--muted); font-size: 14px; padding-bottom: 8px; caption-side: top; }
+.mb-cell { vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--border); min-width: 0; }
+.mb-cell > * + * { margin-top: 6px; }
+.mb-cell-n { width: 2.5em; font-weight: 600; }
+.mb-cell-x { width: 1%; white-space: nowrap; }
+.mb-copy { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; }
+.mb-add { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0; }
+.mb-add .nr-hint { margin: 0; }
+.mb-check { border: 1px solid var(--accent); border-radius: var(--radius); overflow: hidden; }
+.mb-check-head { margin: 0; padding: 10px 16px; background: var(--accent-soft); font-size: 16px; font-weight: 700; }
+.mb-check-body { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.mb-check-body p { margin: 0; }
+.mb-groups { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 10px; }
+.mb-groups ul { margin: 4px 0 0; padding-left: 1.2em; }
+.mb-warnings { border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-bg); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+.mb-warnings p { margin: 0; }
+.mb-check[hidden] { display: none; }
+@media (max-width: 760px) {
+  .mb-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .mb-table, .mb-table tbody, .mb-trow, .mb-trow > .mb-cell { display: block; }
+  .mb-trow { border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin-bottom: 12px; }
+  .mb-cell { border-bottom: 0; padding: 6px 0; }
+  .mb-cell[data-label]::before { content: attr(data-label); display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .mb-cell-n, .mb-cell-x { width: auto; }
+}

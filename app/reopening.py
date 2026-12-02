@@ -270,14 +270,19 @@ def latest_follow_on(session: Session, ticket: Ticket) -> Ticket:
     ticket opened by a reply after closure (the newest, if there were several), and so on down the chain,
     so a conversation id or Message-ID that matches the old ticket does not open another ticket for each
     further reply. Any other ticket is returned as it is."""
+    from app.models import MailboxChange  # the requests one mailbox form made are related to each other, which is not a follow-on (#397)
+
     seen = {ticket.id}
     for _ in range(MAX_CHAIN):
         if ticket.status != TicketStatus.CLOSED:
             break
-        newer = session.exec(
+        query = (
             select(Ticket).join(RelatedTicket, RelatedTicket.ticket_id == Ticket.id)
             .where(RelatedTicket.related_ticket_id == ticket.id).order_by(Ticket.id.desc()).limit(1)
-        ).first()
+        )
+        if session.exec(select(MailboxChange.id).where(MailboxChange.ticket_id == ticket.id).limit(1)).first() is not None:
+            query = query.where(Ticket.id.not_in(select(MailboxChange.ticket_id)))
+        newer = session.exec(query).first()
         if newer is None or newer.id in seen:
             break
         seen.add(newer.id)
