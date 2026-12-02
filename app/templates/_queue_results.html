@@ -25,8 +25,8 @@
             {{ sort_header("Status", "updated", sort, direction, header_link, results_id, sorts["updated"][1]) }}
             {{ sort_header("Reported", "reported", sort, direction, header_link, results_id, sorts["reported"][1]) }}
             {{ sort_header("Time to breach", "breach", sort, direction, header_link, results_id, sorts["breach"][1]) }}
-            <th scope="col">Requester</th>
-            <th scope="col">Assignee</th>
+            {{ sort_header("Requester", "requester", sort, direction, header_link, results_id, sorts["requester"][1]) }}
+            {{ sort_header("Assignee", "assignee", sort, direction, header_link, results_id, sorts["assignee"][1]) }}
           </tr>
         </thead>
         <tbody>
