@@ -215,6 +215,12 @@ def may_triage(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     return is_untriaged(ticket) and ticket_access(user, ticket, levels) >= Access.READ
 
 
+def may_delete_tickets(user: User) -> bool:
+    """Who may delete tickets permanently (#395, app/ticket_deletion.py): super admins only, never an agent, whatever their
+    team or extra permissions. Which tickets may go is decided in app/ticket_deletion.py."""
+    return user.role == UserRole.SUPER_ADMIN and user.is_active
+
+
 def may_set_required_by(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Who may set or change a service request's Required by date (app/required_by.py).
     The requester, at any time while the request is open; agents who work the ticket (or can still

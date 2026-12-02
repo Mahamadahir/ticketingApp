@@ -329,6 +329,7 @@
       "imported_by": [
         "app.note_purge",
         "app.routers.data_protection",
+        "app.routers.ticket_deletion",
         "app.scheduled_jobs"
       ],
       "imports": [
@@ -354,7 +355,8 @@
         "tests/test_merging.py",
         "tests/test_reactions.py",
         "tests/test_requester_change.py",
-        "tests/test_teams_followups.py"
+        "tests/test_teams_followups.py",
+        "tests/test_ticket_deletion.py"
       ]
     },
     {
@@ -619,7 +621,8 @@
         "app.routers.tickets",
         "app.subject_access",
         "app.teams_intake",
-        "app.teams_pending"
+        "app.teams_pending",
+        "app.ticket_deletion"
       ],
       "imports": [
         "app.config",
@@ -639,6 +642,7 @@
         "tests/test_msp_mail.py",
         "tests/test_reply_files.py",
         "tests/test_subject_access.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py"
@@ -692,6 +696,7 @@
         "app.subrequests",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.ticket_deletion",
         "app.ticket_emails"
       ],
       "imports": [
@@ -739,6 +744,7 @@
         "app.routers.notifications",
         "app.routers.portal",
         "app.routers.reports",
+        "app.routers.ticket_deletion",
         "app.routers.tickets"
       ],
       "imports": [
@@ -1328,6 +1334,7 @@
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.teams_bot",
+        "app.routers.ticket_deletion",
         "app.routers.tickets",
         "app.routers.webhooks",
         "app.scheduled_jobs",
@@ -1380,6 +1387,7 @@
         "tests/test_teams_copy_sending.py",
         "tests/test_teams_intake.py",
         "tests/test_ticket_core.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_withdraw.py",
         "tests/test_worker.py"
@@ -2240,7 +2248,8 @@
       ],
       "imported_by": [
         "app.msp_actions",
-        "app.routers.tickets"
+        "app.routers.tickets",
+        "app.ticket_deletion"
       ],
       "imports": [
         "app.models",
@@ -2653,6 +2662,7 @@
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.teams_bot",
+        "app.routers.ticket_deletion",
         "app.routers.tickets",
         "app.routers.webhooks",
         "app.sessions",
@@ -2685,6 +2695,7 @@
         "tests/test_subject_access.py",
         "tests/test_teams_bot.py",
         "tests/test_teams_hold.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_emails.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_presence.py",
@@ -3053,6 +3064,7 @@
         "app.routers.notifications",
         "app.routers.portal",
         "app.routers.reports",
+        "app.routers.ticket_deletion",
         "app.routers.tickets",
         "app.routers.webhooks",
         "app.scheduled_jobs",
@@ -3076,6 +3088,7 @@
         "app.thanks_rules",
         "app.theme",
         "app.thread",
+        "app.ticket_deletion",
         "app.ticket_emails",
         "app.ticket_presence",
         "app.ticket_service",
@@ -3470,6 +3483,7 @@
         "tests/test_teams_intake.py",
         "tests/test_thanks_rules.py",
         "tests/test_ticket_core.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_emails.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_page_queries.py",
@@ -4573,7 +4587,8 @@
         "app.anonymisation",
         "app.routers.portal",
         "app.routers.tickets",
-        "app.scheduled_jobs"
+        "app.scheduled_jobs",
+        "app.ticket_deletion"
       ],
       "imports": [
         "app.attachments",
@@ -6464,6 +6479,46 @@
     },
     {
       "classes": [],
+      "file": "app/routers/ticket_deletion.py",
+      "functions": [
+        "check",
+        "confirm",
+        "require_deleter"
+      ],
+      "imported_by": [
+        "app.main"
+      ],
+      "imports": [
+        "app.anonymisation",
+        "app.auth",
+        "app.database",
+        "app.models",
+        "app.storage",
+        "app.templating",
+        "app.ticket_deletion",
+        "app.visibility"
+      ],
+      "module": "app.routers.ticket_deletion",
+      "routes": [
+        {
+          "handler": "check",
+          "method": "GET",
+          "path": "/delete-tickets"
+        },
+        {
+          "handler": "confirm",
+          "method": "POST",
+          "path": "/delete-tickets"
+        }
+      ],
+      "summary": "Deleting tickets permanently (#395). The rules are in app/ticket_deletion.py; these routes only read the form and draw the pages.",
+      "tables": [],
+      "tests": [
+        "tests/test_ticket_deletion.py"
+      ]
+    },
+    {
+      "classes": [],
       "file": "app/routers/tickets.py",
       "functions": [
         "add_ticket_follower",
@@ -7498,6 +7553,7 @@
         "app.routers.attachments",
         "app.routers.data_protection",
         "app.routers.portal",
+        "app.routers.ticket_deletion",
         "app.routers.tickets",
         "app.subject_access",
         "app.teams_intake",
@@ -7528,6 +7584,7 @@
         "tests/test_subject_access.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
@@ -8027,7 +8084,8 @@
       "imported_by": [
         "app.anonymisation",
         "app.scheduled_jobs",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.ticket_deletion"
       ],
       "imports": [
         "app.attachments",
@@ -8115,6 +8173,7 @@
         "app.routers.notifications",
         "app.routers.portal",
         "app.routers.reports",
+        "app.routers.ticket_deletion",
         "app.routers.tickets",
         "app.subject_access"
       ],
@@ -8271,6 +8330,41 @@
     },
     {
       "classes": [
+        "DeletionError",
+        "Item",
+        "Plan",
+        "Refusal",
+        "Result"
+      ],
+      "file": "app/ticket_deletion.py",
+      "functions": [
+        "build_plan",
+        "delete_tickets",
+        "own_refusal",
+        "sane_numbers"
+      ],
+      "imported_by": [
+        "app.routers.ticket_deletion"
+      ],
+      "imports": [
+        "app.attachments",
+        "app.audit",
+        "app.linking",
+        "app.models",
+        "app.reply_files",
+        "app.teams_pending",
+        "app.ticket_service"
+      ],
+      "module": "app.ticket_deletion",
+      "routes": [],
+      "summary": "Deleting tickets permanently (#395). Super admins only (`visibility.may_delete_tickets`); nothing here commits, the route does.",
+      "tables": [],
+      "tests": [
+        "tests/test_ticket_deletion.py"
+      ]
+    },
+    {
+      "classes": [
         "Delivery",
         "SendAnywayError"
       ],
@@ -8395,6 +8489,7 @@
         "app.splitting",
         "app.subrequests",
         "app.teams_intake",
+        "app.ticket_deletion",
         "app.ticket_emails",
         "app.triage"
       ],
@@ -8441,6 +8536,7 @@
         "tests/test_teams.py",
         "tests/test_thanks_rules.py",
         "tests/test_ticket_core.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_thread.py",
         "tests/test_ticket_types.py",
         "tests/test_triage.py"
@@ -8668,6 +8764,7 @@
         "is_untriaged",
         "may_add_note",
         "may_change_requester",
+        "may_delete_tickets",
         "may_edit_answers",
         "may_manage_note",
         "may_self_assign",
@@ -8701,6 +8798,7 @@
         "app.routers.msp_mail",
         "app.routers.portal",
         "app.routers.reports",
+        "app.routers.ticket_deletion",
         "app.routers.tickets",
         "app.subrequests",
         "app.team_activity",
@@ -8734,6 +8832,7 @@
         "tests/test_reports.py",
         "tests/test_requester_change.py",
         "tests/test_super_admin_assignee.py",
+        "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_thread.py",
         "tests/test_visibility.py"
@@ -8996,6 +9095,12 @@
         "detail": "select() on Message",
         "file": "app/thanks_rules.py",
         "in": "_reply_that_reopened",
+        "rule": "messages-via-messages-module"
+      },
+      {
+        "detail": "select() on Message",
+        "file": "app/ticket_deletion.py",
+        "in": "delete_tickets",
         "rule": "messages-via-messages-module"
       },
       {
@@ -9499,6 +9604,7 @@
     "tests/test_test_db_cleanup.py",
     "tests/test_thanks_rules.py",
     "tests/test_ticket_core.py",
+    "tests/test_ticket_deletion.py",
     "tests/test_ticket_emails.py",
     "tests/test_ticket_page.py",
     "tests/test_ticket_page_queries.py",
