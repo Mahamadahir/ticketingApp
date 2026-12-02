@@ -19,7 +19,7 @@
   <ul class="merge-list">
     {% for number, reference, subject in result.deleted %}<li><b>{{ reference or ("#" ~ number) }}</b> {{ subject }}</li>{% endfor %}
   </ul>
-  <p class="note">The tickets and everything that belonged to them are gone for good. Their numbers will not be used again. {{ result.blob_keys|length }} stored file{{ "" if result.blob_keys|length == 1 else "s" }} no other ticket used {{ "was" if result.blob_keys|length == 1 else "were" }} removed{% if files_failed %}; {{ files_failed }} could not be removed yet and will be retried by the clean-up job{% endif %}.{% if result.shared_files_kept %} {{ result.shared_files_kept }} stored file{{ "" if result.shared_files_kept == 1 else "s" }} also used by another ticket {{ "was" if result.shared_files_kept == 1 else "were" }} kept.{% endif %} The audit log has an entry for each ticket.</p>
+  <p class="note">The tickets and the records that belonged to them are gone from this app for good, and their numbers will not be used again. Cards already posted in Teams and emails already sent are not recalled. {{ files_deleted }} stored file{{ "" if files_deleted == 1 else "s" }} no other ticket used {{ "was" if files_deleted == 1 else "were" }} removed from storage{% if files_failed %}; {{ files_failed }} could not be removed yet and will be retried by the clean-up job{% endif %}.{% if result.shared_files_kept %} {{ result.shared_files_kept }} stored file{{ "" if result.shared_files_kept == 1 else "s" }} also used by another ticket {{ "was" if result.shared_files_kept == 1 else "were" }} kept.{% endif %} The audit log has an entry for each ticket.</p>
 </section>
 {% else %}
 <p class="note">Nothing was deleted.</p>

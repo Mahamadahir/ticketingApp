@@ -7,6 +7,7 @@ Super admins only, decided by `visibility.may_delete_tickets`: an agent gets 403
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app import anonymisation
@@ -43,7 +44,7 @@ def check(
     user: User = Depends(require_deleter),
     session: Session = Depends(get_session),
 ):
-    numbers = sane_numbers(number)[: MAX_TICKETS + 1]
+    numbers = sane_numbers(number)
     return _check_page(request, session, user, numbers)
 
 
@@ -72,6 +73,13 @@ def confirm(
     except DeletionError as error:
         session.rollback()
         return _check_page(request, session, user, numbers, error=str(error), status_code=409)
+    except IntegrityError:
+        # Something now points at a ticket that was to go (linked, split or merged in the meantime): nothing was changed.
+        session.rollback()
+        return _check_page(
+            request, session, user, numbers, status_code=409,
+            error="Nothing was deleted. A ticket changed while you were reading this page. Check the list again.",
+        )
     except BaseException:
         session.rollback()
         raise

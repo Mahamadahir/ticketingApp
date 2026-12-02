@@ -737,3 +737,26 @@ def test_the_database_part_is_committed_before_any_stored_file_is_touched(client
         post(client, doomed)
     assert gone(db_session, *doomed)  # already committed
     assert db_session.exec(select(PendingBlobDelete)).all()  # and the files wait for the blob-cleanup job
+
+
+def test_a_foreign_key_failure_shows_the_check_page_and_changes_nothing(client, db_session, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.routers import ticket_deletion as route
+
+    def boom(*args, **kwargs):
+        raise IntegrityError("delete", {}, Exception("still referenced"))
+
+    monkeypatch.setattr(route, "delete_tickets", boom)
+    ticket = mk(db_session, "Racing")
+    super_admin(client, db_session)
+    response = post(client, [ticket])
+    assert response.status_code == 409 and "changed while you were reading" in response.text
+    assert fresh(db_session, ticket) is not None
+
+
+def test_the_page_counts_every_ticked_ticket_when_there_are_too_many(client, db_session):
+    tickets = [mk(db_session, f"T{i}") for i in range(MAX_TICKETS + 5)]
+    super_admin(client, db_session)
+    page = client.get(URL, params={"number": [t.number for t in tickets]})
+    assert f"You ticked {MAX_TICKETS + 5}" in page.text
