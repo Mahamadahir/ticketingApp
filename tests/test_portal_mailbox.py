@@ -404,7 +404,7 @@ def test_after_a_refusal_the_form_comes_back_filled_in_but_forgets_a_refused_per
     signed_in(client, db_session)
     directory["oid-off"] = raw_user("oid-off", "Dee Off", "dee@example.com", enabled=False)
     page = post(client, world, target_object_id="oid-off", target_name="Dee Off", keep_copy=None).text
-    assert "switched off" in page and 'name="target_object_id" id="mb-oid" value=""' in page
+    assert "switched off" in page and 'value="oid-off"' not in page  # the refused person's chip is gone: the form asks again
     keep_copy_input = page[page.index('name="keep_copy"'):].split("/>")[0]
     assert "checked" not in keep_copy_input  # the copy was off in what was sent, and the form says so again
 

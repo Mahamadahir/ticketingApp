@@ -618,11 +618,11 @@ def card_errors(card: str):
                     else:
                         values.pop("draft")
                 response = _render_ticket_detail(
-                    request, ticket, user, session, action=card, card_error=str(error.detail), card_values=values, card_must_open=error,
+                    request, ticket, user, session, action=card, card_error="" if getattr(error, "mailbox_check", None) else str(error.detail), card_values=values, card_must_open=error,
                     card_confirm=bool(getattr(error, "needs_confirmation", False)),
                 )
                 if not is_htmx(request):
-                    response.status_code = error.status_code
+                    response.status_code = getattr(error, "render_status", error.status_code)
                 return response
 
         return run
@@ -2477,26 +2477,32 @@ def mailbox_cancel(
     return _render_ticket_detail(request, ticket, user, session)
 
 
-def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional[dict]) -> dict:
-    """What the Set up mailbox change card draws (#364): the form (what was typed when a refusal brings it back, else the first
-    display with the requester as the mailbox owner when they resolve to a person), the agent's zone and the choices. The
-    picker, times and script partials are the portal's (`_mailbox_picker.html`, `_mailbox_times.html`, static/mailbox-form.js)."""
+def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional[dict], check: Optional[dict] = None, chosen_family: str = "") -> dict:
+    """What the Set up mailbox change card draws (#364, #397): the rows (what was typed when a refusal or the check page brings it back,
+    else one row with the requester as the mailbox owner when they resolve to a person), the agent's zone and the choices. The table,
+    picker and script are the portal's (`_mailbox_rows.html`, static/mailbox-form.js). `check` is the check page's content: the requests
+    the rows would make, with the warnings."""
     form = agent_mailbox.AgentMailboxForm()
-    if values:  # a refusal: keep what was typed (a ticked box that is not sent is not ticked)
-        for field in (
-            "kind", "owner_object_id", "owner_name", "target_object_id", "target_name", "start_mode", "start_date", "start_time",
-            "end_date", "end_time", "note",
-        ):
-            setattr(form, field, values.get(field, getattr(form, field)))
-        form.keep_copy = "keep_copy" in values
-    else:
-        requester = agent_mailbox.requester_person(session, user, ticket)
-        if requester is not None:
-            form.owner_object_id, form.owner_name = requester.object_id, f"{requester.name} ({requester.mail})"
+    requester = agent_mailbox.requester_person(session, user, ticket)
+    if values:  # a refusal or the check page: keep what was typed, row by row
+        rows = agent_mailbox.read_rows(values)
+        first, form.more = rows[0], rows[1:]
+        for field in ("kind", "target_object_id", "target_name", "keep_copy", "start_mode", "start_date", "start_time", "end_date", "end_time"):
+            setattr(form, field, getattr(first, field))
+        form.note = values.get("note", "")
+    # One kind on the card: the ticket's kind of request decides; else what the agent chose (`?kind=`), or what the rows already say.
+    family = agent_mailbox.ticket_family(session, ticket)
+    if family is None and values:
+        family = "forwarding" if form.kind == agent_mailbox.FORWARDING else "access"
+    if family is None and chosen_family in ("forwarding", "access"):
+        family = chosen_family
+    if family == "access" and form.kind == agent_mailbox.FORWARDING:
+        form.kind = agent_mailbox.FULL_ACCESS
+    blank = agent_mailbox.AgentRow(kind=agent_mailbox.FULL_ACCESS if family == "access" else agent_mailbox.FORWARDING)
     return {
-        "form": form, "kinds": agent_mailbox.KIND_CHOICES, "zone": zone_for_user(session, user),
+        "form": form, "rows": form.rows(), "blank": blank, "family": family, "requester": requester, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
         "quarter_times": portal_mailbox.QUARTER_TIMES, "max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
-        "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form),
+        "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": agent_mailbox.NO_MAILBOX, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
     }
 
 
@@ -2505,40 +2511,44 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
 def mailbox_set_up(
     number: int,
     request: Request,
-    kind: str = Form(agent_mailbox.FORWARDING, max_length=20),
-    owner_object_id: str = Form("", max_length=100),
-    owner_name: str = Form("", max_length=200),
-    target_object_id: str = Form("", max_length=100),
-    target_name: str = Form("", max_length=200),
-    keep_copy: Optional[str] = Form(None, max_length=10),
-    start_mode: str = Form(portal_mailbox.NOW, max_length=10),
-    start_date: str = Form("", max_length=20),
-    start_time: str = Form("", max_length=10),
-    end_date: str = Form("", max_length=20),
-    end_time: str = Form("", max_length=10),
+    kind: list[str] = Form([]),
+    owner_object_id: list[str] = Form([]),
+    owner_name: list[str] = Form([]),
+    target_object_id: list[str] = Form([]),
+    target_name: list[str] = Form([]),
+    keep_copy: list[str] = Form([]),
+    start_mode: list[str] = Form([]),
+    start_date: list[str] = Form([]),
+    start_time: list[str] = Form([]),
+    end_date: list[str] = Form([]),
+    end_time: list[str] = Form([]),
     note: str = Form("", max_length=MAX_APPROVAL_COMMENT + 500),
     confirmed: Optional[str] = Form(None, max_length=10),
     confirm_token: str = Form("", max_length=100),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
-    """Sets up a scheduled mailbox change on a request that arrived by email or Teams (app/agent_mailbox.py, #364): the agent's
-    required note is the approval, so no approval round starts. The checks are the portal's. Only an agent who works the ticket."""
+    """Sets up scheduled mailbox changes on a request that arrived by email or Teams (app/agent_mailbox.py, #364, #397): the card is a
+    table of rows; the agent's required note is the approval, so no approval round starts. The checks are the portal's. The first send
+    only CHECKS (every row; the page lists the requests the rows make and the warnings); the changes are written only when the check's
+    Confirm is sent with its token. Several requests split the ticket. Only an agent who works the ticket."""
     ticket = _get_ticket(session, number, user)
-    form = agent_mailbox.AgentMailboxForm(
-        kind=kind, owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(), target_object_id=target_object_id.strip(),
-        target_name=target_name.strip(), keep_copy=keep_copy == "on",
-        start_mode=portal_mailbox.LATER if start_mode == portal_mailbox.LATER else portal_mailbox.NOW,
-        start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time, note=note, confirmed=confirmed == "1", confirm_token=confirm_token,
-    )
+    form = agent_mailbox.form_from_lists({
+        "kind": kind, "owner_object_id": owner_object_id, "owner_name": owner_name, "target_object_id": target_object_id,
+        "target_name": target_name, "keep_copy": keep_copy, "start_mode": start_mode, "start_date": start_date, "start_time": start_time,
+        "end_date": end_date, "end_time": end_time,
+    }, note=note, confirmed=confirmed == "1", confirm_token=confirm_token)
     try:
+        if not (form.confirmed and form.confirm_token == agent_mailbox.fingerprint(form)):
+            prepared = agent_mailbox.prepare(session, user, ticket, form)
+            refusal = HTTPException(status_code=400, detail="Check the requests below, then confirm.")
+            refusal.render_status = 200  # the check is an answer, not a refusal
+            refusal.mailbox_check = {**agent_mailbox.check_view(prepared), "token": agent_mailbox.fingerprint(form)}
+            raise refusal
         agent_mailbox.submit(session, user, ticket, form)
-    except (portal_mailbox.ConfirmNoCopy, agent_mailbox.ConfirmAccess) as warning:
-        refusal = HTTPException(status_code=400, detail=str(warning))
-        refusal.needs_confirmation = True  # card_errors draws the red confirmation in place of a plain error
-        raise refusal
     except portal_mailbox.MailboxFormError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        refusal = HTTPException(status_code=400, detail=str(error))
+        raise refusal
     ticket.updated_at = datetime.now(timezone.utc)
     session.add(ticket)
     session.commit()
@@ -2808,7 +2818,13 @@ def _render_ticket_detail(
             split_shown = PREFILLED_PARTS
         split_parts += [("", "")] * (max(split_room, split_shown) - len(split_parts))
     card_title, card_doing = CARDS.get(card, ("", ""))
-    mailbox_card = _mailbox_card(session, user, ticket, card_values if card_error else None) if card == "mailbox" else None
+    mailbox_card = (
+        _mailbox_card(
+            session, user, ticket, card_values if (card_error or getattr(card_must_open, "mailbox_check", None)) else None, getattr(card_must_open, "mailbox_check", None),
+            request.query_params.get("kind", ""),
+        )
+        if card == "mailbox" else None
+    )
     kept = {}
     if card == "triage" and card_error:
         try:

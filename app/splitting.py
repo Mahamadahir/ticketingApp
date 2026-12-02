@@ -289,7 +289,8 @@ def make_sub_ticket(
 
 
 def split_ticket(
-    session: Session, original: Ticket, actor: User, parts: list[tuple[str, str]]
+    session: Session, original: Ticket, actor: User, parts: list[tuple[str, str]], request_type: Optional[RequestType] = None,
+    approval_covered: bool = False, answers_required: bool = True,
 ) -> list[Ticket]:
     """Makes one sub-ticket per (subject, details) part. Blank-subject parts are the
     caller's to drop; here every subject must be filled in."""
@@ -331,6 +332,7 @@ def split_ticket(
                 session, original, actor, subject=subject, details=details, category=category,
                 impact=Level(original.impact) if original.impact else None,
                 urgency=Level(original.urgency) if original.urgency else None,
+                request_type=request_type, approval_covered=approval_covered, answers_required=answers_required,
                 event_detail=UNTRIAGED_SPLIT_DETAIL if untriaged else None,
             ))
         except TriageError as error:

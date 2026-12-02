@@ -45,28 +45,33 @@
       {% for label, value in mailbox.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     </dl>
     <p class="rq-hint">{{ mailbox.line }}</p>
-    {% if mailbox.can_cancel %}
+  </section>
+  {% endfor %}
+  {% set can_cancel_any = mailboxes|selectattr("can_cancel")|list %}
+  {% set can_stop_any = mailboxes|selectattr("can_stop")|list %}
+  {# Cancel and Stop act on the whole request (#397): every change that has not started is cancelled, or every change that is on is stopped, as one action. #}
+  {% if can_cancel_any %}
+  <section class="card rq-card" id="mailbox-cancel">
     <details class="mb-stop">
-      <summary>{{ mailbox.cancel_summary }}</summary>
+      <summary>{{ can_cancel_any[0].cancel_summary if mailboxes|length == 1 else "Cancel this request" }}</summary>
       <form method="post" action="/portal/{{ ticket.number }}/mailbox/cancel">
-        <input type="hidden" name="change_id" value="{{ mailbox.change_id }}" />
-        <p>{{ mailbox.cancel_text }}</p>
+        <p>{{ can_cancel_any[0].cancel_text }}</p>
         <div class="rq-actions"><button type="submit" class="btn btn-danger">Yes, cancel it</button></div>
       </form>
     </details>
-    {% endif %}
-    {% if mailbox.can_stop %}
+  </section>
+  {% endif %}
+  {% if can_stop_any %}
+  <section class="card rq-card" id="mailbox-stop">
     <details class="mb-stop">
-      <summary>{{ mailbox.stop_summary }}</summary>
+      <summary>{{ can_stop_any[0].stop_summary if mailboxes|length == 1 else "Stop this request now" }}</summary>
       <form method="post" action="/portal/{{ ticket.number }}/mailbox/stop">
-        <input type="hidden" name="change_id" value="{{ mailbox.change_id }}" />
-        <p>{{ mailbox.stop_text }}</p>
-        <div class="rq-actions"><button type="submit" class="btn btn-danger">{{ mailbox.stop_button }}</button></div>
+        <p>{{ can_stop_any[0].stop_text if mailboxes|length == 1 else "Stop now? Everything this request has switched on is removed, for everyone on it. IT Support will confirm by email when it has stopped." }}</p>
+        <div class="rq-actions"><button type="submit" class="btn btn-danger">{{ can_stop_any[0].stop_button if mailboxes|length == 1 else "Yes, stop it all" }}</button></div>
       </form>
     </details>
-    {% endif %}
   </section>
-  {% endfor %}
+  {% endif %}
   {% if merged_target and merged_readable %}
   {# The conversation goes on the ticket this was merged into (#381). #}
   {% elif can_comment %}

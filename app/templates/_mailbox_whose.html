@@ -7,10 +7,10 @@
     <legend>Whose mailbox?</legend>
     <label class="mb-choice"><input type="radio" name="whose" value="mine" {{ "checked" if f.whose != "other" else "" }} /> Mine</label>
     <label class="mb-choice"><input type="radio" name="whose" value="other" {{ "checked" if f.whose == "other" else "" }} /> Someone else's</label>
-    <p class="nr-hint">A request for someone else's mailbox needs approval from the mailbox owner or IT Support. The owner is told when it starts and when it ends.</p>
+    <p class="nr-hint">A request for someone else's mailbox needs approval from the mailbox owner or IT Support. The owner is told once, when it is set up.</p>
   </fieldset>
   <div id="mb-owner-block"{% if f.whose != "other" %} hidden{% endif %}>
-    {% set picker_legend = "Their mailbox" %}{% set picker_prefix = "mo" %}{% set picker_field = "owner" %}{% set picker_oid = f.owner_object_id %}{% set picker_name = f.owner_name %}
+    {% set picker_multi = false %}{% set picker_legend = "Their mailbox" %}{% set picker_prefix = "mo" %}{% set picker_field = "owner" %}{% set picker_oid = f.owner_object_id %}{% set picker_name = f.owner_name %}
     {% include "_mailbox_picker.html" %}
   </div>
 {% endif %}

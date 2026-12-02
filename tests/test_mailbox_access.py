@@ -412,15 +412,15 @@ def test_both_are_removed_at_the_end_with_emails_to_both_people(client, db_sessi
 # ---- The request page -----------------------------------------------------------------------------------------------
 
 
-def test_the_request_page_shows_each_change_with_its_own_buttons(client, db_session, world, friend, fake_exchange, dev_mail):
+def test_the_request_page_shows_each_change_and_one_stop_for_the_whole_request(client, db_session, world, friend, fake_exchange, dev_mail):
     ticket, full, send = both(client, db_session, world, friend)
     page = client.get(f"/portal/{ticket.number}").text
     assert "Full access to my mailbox" in page and "Send As on my mailbox" in page and page.count("Given to") == 2
-    assert f'name="change_id" value="{full.id}"' not in page  # still starting: nothing to cancel or stop yet
+    assert f'/portal/{ticket.number}/mailbox/stop' not in page  # still starting: nothing to stop yet
     run(db_session, full.starts_at + timedelta(minutes=1))
     page = client.get(f"/portal/{ticket.number}").text
-    assert f'name="change_id" value="{full.id}"' in page and f'name="change_id" value="{send.id}"' in page
-    assert "Remove Full access now" in page and "Remove Send As now" in page
+    assert page.count(f'action="/portal/{ticket.number}/mailbox/stop"') == 1 and 'name="change_id"' not in page  # one action for the request (#397)
+    assert "Stop this request now" in page
 
 
 def test_stopping_one_removes_only_that_one(client, db_session, world, friend, fake_exchange, dev_mail):
@@ -432,12 +432,15 @@ def test_stopping_one_removes_only_that_one(client, db_session, world, friend, f
     assert send.state == "ended" and full.state == "active" and fake_exchange.holds(full)
 
 
-def test_stopping_needs_to_say_which_change_when_there_are_two(client, db_session, world, friend, fake_exchange, dev_mail):
+def test_stopping_the_request_without_a_change_id_stops_every_change_as_one_action(client, db_session, world, friend, fake_exchange, dev_mail):
     ticket, full, send = both(client, db_session, world, friend)
     run(db_session, full.starts_at + timedelta(minutes=1))
-    assert client.post(f"/portal/{ticket.number}/mailbox/stop", follow_redirects=False).status_code == 404
     assert client.post(f"/portal/{ticket.number}/mailbox/stop", data={"change_id": "999999"}, follow_redirects=False).status_code == 404
     assert reload(db_session, full).state == "active"
+    assert client.post(f"/portal/{ticket.number}/mailbox/stop", follow_redirects=False).status_code == 303
+    assert run(db_session, now() + timedelta(minutes=2)) == 2
+    full, send = reload(db_session, full, send)
+    assert full.state == "ended" and send.state == "ended" and not fake_exchange.holds(full) and not fake_exchange.holds(send)
 
 
 def test_nobody_else_can_stop_a_change(client, db_session, world, friend, fake_exchange, dev_mail):

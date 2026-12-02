@@ -46,8 +46,8 @@ def test_access_to_someone_elses_mailbox_can_be_given_to_a_third_person_and_the_
     to_jane = mail_to(db_session, JANE)
     assert len(to_jane) == 2 and any("You now have Full access to Bee Owner's mailbox" in m.body for m in to_jane)
     owner_mail = mail_to(db_session, BEE)
-    assert len(owner_mail) == 2 and any("Jane Friend now has Full access to your mailbox" in m.body for m in owner_mail)
-    assert any("Jane Friend can now send email as you" in m.body for m in owner_mail)
+    assert len(owner_mail) == 1  # one summary when it is set up (#397), not an email on each start and end
+    assert "Jane Friend: Full access" in owner_mail[0].body and "Jane Friend: Send As" in owner_mail[0].body
     assert not mail_to(db_session, OWNER)
     assert any("Jane Friend now has Full access to Bee Owner's mailbox" in body for body in outbound_notes(db_session, ticket))
 
@@ -106,7 +106,7 @@ def test_a_second_request_for_the_same_third_person_is_refused_and_the_owner_loc
     assert ask(client, world.access, target_object_id=FRIEND_OID, target_name="Jane Friend").status_code == 303
     again = ask(client, world.access, target_object_id=FRIEND_OID, target_name="Jane Friend")
     assert again.status_code == 400 and "Jane Friend already has Full access on Bee Owner's mailbox" in html.unescape(again.text)
-    assert taken == [BEE, BEE]
+    assert BEE in taken and set(taken) <= {BEE, JANE}  # the mailboxes the form touches are locked for every check, before the overlap is looked for
     assert ask(client, world.access).status_code == 303  # the same permission for the requester is a different change
 
 

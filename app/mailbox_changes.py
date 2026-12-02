@@ -36,7 +36,8 @@ triage (`create_mailbox_change(before_triage=True)`) so the approval knows whose
 ticket in Awaiting approval). `after_approval` then schedules the ticket once, starts the SLA at the later of the start time and the
 approval, and cancels a change whose end time has already passed (the requester is told); `drop_unstarted` cancels the rows of a
 declined or withdrawn request. A change that is approved after its start time begins at the next run of the job. Whoever asked,
-the OWNER is told when it starts and when it ends, with who approved it (`_tell_owner`); the requester's own emails and notes use
+the OWNER gets one summary email when the request is set up, with who approved it (`tell_owners_set_up`, #397; no email per change
+starting or ending); the requester's own emails and notes use
 the owner's name in place of "your mailbox".
 
 Anonymisation refuses a person who owns or is the other person of a change that has not ended, because removing it needs their
@@ -65,11 +66,11 @@ from app.messages import record_notice, record_system_note
 from app.run_summary import RunSummary
 from app.models import (
     FINISHED_STATUSES, MAILBOX_ACTIVE, MAILBOX_APPLYING, MAILBOX_CANCELLED, MAILBOX_ENDED, MAILBOX_FAILED, MAILBOX_KINDS,
-    MAILBOX_REMOVING, MAILBOX_SCHEDULED, MailboxChange, RelatedTicket, Ticket, TicketEvent, TicketSource, TicketStatus, TicketType,
+    MAILBOX_REMOVING, MAILBOX_SCHEDULED, MailboxChange, OutboundEmail, RelatedTicket, Ticket, TicketEvent, TicketSource, TicketStatus, TicketType,
     User,
 )
 from app.notifications import REF, notify_mailbox_change_failed
-from app.outbox import queue_mailbox_change_mail
+from app.outbox import MAILBOX_CHANGE, queue_mailbox_change_mail
 from app.resolution import ResolveError, resolve_ticket
 from app.settings_store import (
     MAILBOX_CHANGE_LEASE_MINUTES, MAILBOX_CHANGE_MAX_ATTEMPTS, MAILBOX_CHANGE_RETRY_MINUTES, REGISTRY, count_setting, get_int_setting,
@@ -361,8 +362,10 @@ def finish_on_behalf(session: Session, ticket: Ticket) -> None:
         raise MailboxChangeError("The request has not been triaged: its request type needs defaults so that it triages itself")
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
         return
-    for change in changes_for_ticket(session, ticket):
+    changes = changes_for_ticket(session, ticket)
+    for change in changes:
         schedule_ticket(session, ticket, change)
+    tell_owners_set_up(session, ticket, changes)
 
 
 def after_approval(session: Session, ticket: Ticket, now: Optional[datetime] = None) -> None:
@@ -385,6 +388,7 @@ def after_approval(session: Session, ticket: Ticket, now: Optional[datetime] = N
             live.append(change)
     for change in live:
         schedule_ticket(session, ticket, change, not_before=now)
+    tell_owners_set_up(session, ticket, live)
     if not live:
         _resolve(session, ticket, "This request was approved after the end time you chose, so nothing was changed.", None, _others(session, ticket, waiting[0]))
         record_notice(session, ticket, render_template(session, "mailbox_expired_requester", ticket_values(ticket)).body)
@@ -537,19 +541,45 @@ def _approved_by(session: Session, ticket: Ticket) -> str:
     return "it was approved"
 
 
-def _tell_owner(session: Session, change: MailboxChange, ticket: Ticket, key: str, table: dict[str, str], values: dict[str, str]) -> None:
-    """The owner of the mailbox is always told when a change THEY did not ask for starts or ends (#311), whoever approved it and
-    whether or not they voted. Nothing for a request about the person's own mailbox (the requester is told, as before)."""
-    if not _on_behalf(session, change, ticket):
-        return
-    rendered = render_template(
-        session, key,
-        {
-            "change": _sentence(table, change, values), "until": values["until_owner"], "copy_text": values["copy_text_owner"],
-            "requested_by": values["requester"], "approved_by": _approved_by(session, ticket),
-        },
-    )
-    queue_mailbox_change_mail(session, ticket, change.owner_address, rendered.subject or "", rendered.body)
+def _summary_line(session: Session, change: MailboxChange, zone: str) -> str:
+    """One line of the owner's summary: the person, what they get and when it starts and ends, in the owner's own time zone."""
+    what = KIND_WORDS.get(change.kind, change.kind)
+    if change.kind == "forwarding":
+        what += " (a copy stays in your mailbox)" if change.keep_copy else " (no copy stays in your mailbox)"
+    return f"- {_name(session, change.target_address)}: {what}, from {format_moment(change.starts_at, zone)} until {format_moment(change.ends_at, zone)}"
+
+
+def tell_owners_set_up(session: Session, ticket: Ticket, changes: list[MailboxChange]) -> int:
+    """The owner of a mailbox is told ONCE when changes asked for on it are set up (#397): one email listing every change (person,
+    access, window), instead of a "started" and an "ended" email for each one. Only for a mailbox that is not the requester's (#311;
+    the requester is told by their own notices). `ticket` is the request (or the first of the parts an agent split it into: the
+    requester and the way it was approved are the same). One email for each owner among `changes`, a cancelled change left out.
+    Returns how many emails were queued. Does not commit."""
+    by_owner: dict[str, list[MailboxChange]] = {}
+    for change in changes:
+        if change.state != MAILBOX_CANCELLED and _on_behalf(session, change, ticket):
+            by_owner.setdefault(change.owner_address.strip().lower(), []).append(change)
+    sent = 0
+    for address, items in by_owner.items():
+        zone = zone_for_email(session, address)
+        rendered = render_template(
+            session, "mailbox_setup_owner",
+            {
+                "changes": "\n".join(_summary_line(session, c, zone) for c in sorted(items, key=lambda c: c.id or 0)),
+                "requested_by": _name(session, ticket.requester_email), "approved_by": _approved_by(session, ticket),
+            },
+        )
+        already = session.exec(
+            select(OutboundEmail.id).where(
+                OutboundEmail.ticket_id == ticket.id, OutboundEmail.kind == MAILBOX_CHANGE, OutboundEmail.to_address == address,
+                OutboundEmail.subject == (rendered.subject or ""), OutboundEmail.body == rendered.body,
+            ).limit(1)
+        ).first()
+        if already is not None:
+            continue  # the request was set up by two routes in one go (an approval that settled while it was raised): one summary
+        if queue_mailbox_change_mail(session, ticket, address, rendered.subject or "", rendered.body) is not None:
+            sent += 1
+    return sent
 
 
 def _on_applied(session: Session, change: MailboxChange, ticket: Ticket, now: datetime, actor: Optional[User] = None) -> None:
@@ -573,7 +603,6 @@ def _on_applied(session: Session, change: MailboxChange, ticket: Ticket, now: da
     ).body
     record_notice(session, ticket, body)
     _tell_target(session, change, ticket, STARTED_TARGET_KEY.get(change.kind, "mailbox_started_target"), STARTED_TARGET, values)
-    _tell_owner(session, change, ticket, "mailbox_started_owner", STARTED_OWNER, values)
 
 
 def _on_removed(session: Session, change: MailboxChange, ticket: Ticket, now: datetime, actor: Optional[User] = None) -> None:
@@ -595,7 +624,6 @@ def _on_removed(session: Session, change: MailboxChange, ticket: Ticket, now: da
     ).body
     record_notice(session, ticket, body)
     _tell_target(session, change, ticket, "mailbox_stopped_target", STOPPED_TARGET, values)
-    _tell_owner(session, change, ticket, "mailbox_stopped_owner", STOPPED_OWNER, values)
     _settle_incident(session, change, now, actor)
 
 
@@ -1072,3 +1100,44 @@ def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Opt
     session.add(change)
     _audit(session, actor_email, change, "stop_now", "the end time was brought forward to now")
     record_event(session, ticket, EVENT_STOPPED_EARLY, actor_email, to_value=change.kind)
+
+
+# ---- The requester acts on the whole request (#397) ----------------------------------------------------------------------
+
+
+def cancel_request_by_requester(session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None) -> int:
+    """The requester cancels the request before it starts (#397): every change on it that has not started is dropped as one action,
+    and the request is resolved with one note. Refused (nothing changed) when no change can be cancelled, or when the request is
+    waiting for approval (withdraw it instead). Returns how many were cancelled. A change that is already on is left for Stop now.
+    The caller has checked that the actor is the requester. Does not commit."""
+    now = now or utcnow()
+    changes = [_locked(session, c) for c in changes_for_ticket(session, ticket)]
+    waiting = [c for c in changes if c.state == MAILBOX_SCHEDULED and _aware(c.starts_at) > now]
+    if not waiting:
+        raise MailboxChangeError("This request has already started or is about to: stop it once it is on instead")
+    if ticket.status == TicketStatus.AWAITING_APPROVAL:
+        raise MailboxChangeError("This request is waiting for approval: withdraw the request instead (#311)")
+    for change in waiting:
+        change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
+        session.add(change)
+        _audit(session, actor_email, change, "cancelled", "by the requester before the start")
+        record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail="by the requester")
+    session.flush()
+    remaining = [c for c in changes if c.state != MAILBOX_CANCELLED]
+    note = "You cancelled this request before it started, so nothing was changed."
+    made = [c for c in remaining if c.applied_at is not None]
+    if made:
+        note = "The part of this request that had not started was cancelled. " + _applied_note(session, made[0], made[1:]) + "."
+    _resolve(session, ticket, note, None, remaining)
+    return len(waiting)
+
+
+def stop_request_now(session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None) -> int:
+    """The requester stops the request while it is on (#397): every change on it that is on has its end brought forward to now, as one
+    action (`stop_now` for each), and the worker's next run removes them. Refused when none is on. Returns how many. Does not commit."""
+    active = [c for c in changes_for_ticket(session, ticket) if c.state == MAILBOX_ACTIVE]
+    if not active:
+        raise MailboxChangeError("This change is not on, so there is nothing to stop")
+    for change in active:
+        stop_now(session, change, actor_email, now)
+    return len(active)

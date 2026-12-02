@@ -25,12 +25,58 @@
       box: document.getElementById(prefix + "-picker")
     };
   }
-  var target = picker("mb");
+  var target = picker("mb");  // null when the people are chips (#397)
   var owner = picker("mo");
 
+  // ---- The people (#397): each person chosen is a chip holding their own hidden fields, at most data-max of them. The search stays
+  // open so another can be added; a chip's Remove button takes one away. Without scripts a person cannot be chosen at all.
+  var chips = document.getElementById("mb-chips");
+  var chipBox = document.getElementById("mb-picker");
+  var maxPeople = chipBox ? parseInt(chipBox.getAttribute("data-max"), 10) || 10 : 10;
+  function chipNames() {
+    return chips ? Array.prototype.map.call(chips.querySelectorAll("input[name=target_name]"), function (i) { return i.value; }) : [];
+  }
+  function chipIds() {
+    return chips ? Array.prototype.map.call(chips.querySelectorAll("input[name=target_object_id]"), function (i) { return i.value; }) : [];
+  }
+  function joinNames(names) {
+    if (names.length <= 1) { return names[0] || ""; }
+    return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  }
+  function addChip(oid, name) {
+    if (!chips || !oid || chipIds().indexOf(oid) !== -1 || chipIds().length >= maxPeople) { return; }
+    var item = document.createElement("li");
+    item.className = "mb-chip";
+    var a = document.createElement("input"); a.type = "hidden"; a.name = "target_object_id"; a.value = oid;
+    var b = document.createElement("input"); b.type = "hidden"; b.name = "target_name"; b.value = name;
+    var label = document.createElement("span"); label.textContent = name;
+    var remove = document.createElement("button"); remove.type = "button"; remove.className = "mb-chip-x";
+    remove.setAttribute("aria-label", "Remove " + name); remove.textContent = "\u00d7";
+    item.appendChild(a); item.appendChild(b); item.appendChild(label); item.appendChild(remove);
+    chips.appendChild(item);
+    var hint = document.getElementById("mb-chips-full");
+    if (hint) { hint.hidden = chipIds().length < maxPeople; }
+  }
+
   form.addEventListener("click", function (event) {
+    var gone = event.target.closest ? event.target.closest(".mb-chip-x") : null;
+    if (gone) {
+      var li = gone.closest("li");
+      if (li) { li.parentNode.removeChild(li); }
+      var full = document.getElementById("mb-chips-full");
+      if (full) { full.hidden = chipIds().length < maxPeople; }
+      return;
+    }
     var button = event.target.closest ? event.target.closest(".mb-person") : null;
     if (!button) { return; }
+    if (chipBox && chipBox.contains(button)) {
+      addChip(button.getAttribute("data-oid"), button.getAttribute("data-name"));
+      var results = document.getElementById("mb-results");
+      if (results) { results.innerHTML = ""; }
+      var q = document.getElementById("mb-q");
+      if (q) { q.value = ""; q.focus(); }
+      return;
+    }
     var which = [target, owner].filter(function (p) { return p && p.box && p.box.contains(button); })[0];
     if (!which) { return; }
     which.oid.value = button.getAttribute("data-oid");
@@ -63,6 +109,13 @@
       });
     }
   });
+
+  var chipQuery = document.getElementById("mb-q");
+  if (chips && chipQuery) {
+    chipQuery.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); }
+    });
+  }
 
   // ---- Whose mailbox: "Someone else's" shows the owner's picker. The other-person picker ("Forward to", "Give access to") stays:
   // left blank, the mail or the access goes to the person asking, else to the person chosen (#325).
@@ -129,7 +182,7 @@
     }
     var parts = [];
     if (other) {
-      var grantee = target && target.oid.value && target.nameField.value ? target.nameField.value : "You";
+      var grantee = chipIds().length ? joinNames(chipNames()) : "You";
       if (form.elements.full_access.checked) { parts.push(grantee + " will be able to read all mail already in " + ownerName + "'s mailbox."); }
       if (form.elements.send_as.checked) { parts.push(grantee + " will be able to send email that appears to come from " + ownerName + "."); }
       return parts.join(" ") + " This lasts until " + endText() + ", if the request is approved.";
@@ -145,12 +198,12 @@
     // Nothing chosen is the server's refusal to word, not a warning about nothing.
     if (access && !form.elements.full_access.checked && !form.elements.send_as.checked) { return; }
     // Likewise no person or no end yet: the server says so first, and the warning comes once the rest is in order.
-    var chosenOid = isOther() ? (owner ? owner.oid.value : "") : (target ? target.oid.value : "");
+    var chosenOid = isOther() ? (owner ? owner.oid.value : "") : (chips ? chipIds().join(",") : (target ? target.oid.value : ""));
     if (access && (!chosenOid || !form.elements.end_date.value)) { return; }
     if (!access && isOther() && !chosenOid) { return; }
     if (event.submitter && /^confirm_/.test(event.submitter.name)) { return; }
     event.preventDefault();
-    var name = (target && target.nameField.value) || (isOther() ? (form.getAttribute("data-me") || "you") : "the person you chose");
+    var name = (chips ? joinNames(chipNames()) : (target && target.nameField.value)) || (isOther() ? (form.getAttribute("data-me") || "you") : "the person you chose");
     text.textContent = warningText(name);
     var left = WAIT_SECONDS;
     confirm.disabled = true;

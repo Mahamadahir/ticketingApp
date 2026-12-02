@@ -149,7 +149,7 @@ def _upload_hint(session: Session, user: User) -> dict:
 
 def _render_new_form(
     request: Request, user: User, session: Session, chosen_type_id: Optional[int] = None,
-    mailbox_form: Optional[ForwardingForm] = None, form_error: str = "", confirm_text: str = "", status_code: int = 200,
+    mailbox_rows: Optional[list[ForwardingForm]] = None, form_error: str = "", confirm_text: str = "", status_code: int = 200,
 ) -> HTMLResponse:
     types = active_request_types(session)
     chosen = next((t for t in types if t.id == chosen_type_id), None)  # a card's kind; one no longer offered is ignored
@@ -160,16 +160,22 @@ def _render_new_form(
             mailbox_mode = "unavailable"
         else:
             mailbox_mode = "access" if chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS else "forwarding"
-        if mailbox_mode == "access" and mailbox_form is None:
-            # The box the kind is named for starts ticked; the person can tick the other as well.
-            mailbox_form = AccessForm(full_access=chosen.mailbox_action == "full_access", send_as=chosen.mailbox_action == "send_as")
+    if not mailbox_rows:
+        # The box the kind is named for starts ticked; the person can tick the other as well.
+        mailbox_rows = [
+            AccessForm(full_access=chosen.mailbox_action == "full_access", send_as=chosen.mailbox_action == "send_as")
+            if mailbox_mode == "access" and chosen is not None else ForwardingForm()
+        ]
     return templates.TemplateResponse(
         request,
         "portal_new_ticket.html",
         {
             "mailbox_mode": mailbox_mode,
             "mailbox_can_other": chosen is not None and offers_someone_elses(chosen),
-            "mailbox_form": mailbox_form or ForwardingForm(),
+            "mailbox_form": mailbox_rows[0],  # the one window; the people are the rows' targets
+            "mailbox_targets": [(r.target_object_id, r.target_name) for r in mailbox_rows if r.target_object_id],
+            # A mailbox has one forwarding setting, so forwarding is to one person; access can be given to several (#397).
+            "mailbox_max_people": 1 if mailbox_mode == "forwarding" else portal_mailbox.MAX_PEOPLE,
             "mailbox_error": form_error,
             "mailbox_confirm_text": confirm_text,
             "mailbox_zone": zone_for_user(session, user),
@@ -413,7 +419,7 @@ def new_ticket_form(
     filled = portal_mailbox.filled_again(session, user, ticket) if ticket is not None else None
     if filled is not None:
         chosen = ticket.request_type_id or chosen
-    return _render_new_form(request, user, session, chosen, mailbox_form=filled)
+    return _render_new_form(request, user, session, chosen, mailbox_rows=[filled] if filled is not None else None)
 
 
 @router.get("/questions", response_class=HTMLResponse)
@@ -457,8 +463,8 @@ def find_people(
 def request_mailbox_change(
     request: Request,
     request_type_id: str = Form(..., max_length=20),
-    target_object_id: str = Form("", max_length=100),
-    target_name: str = Form("", max_length=200),
+    target_object_id: list[str] = Form([]),
+    target_name: list[str] = Form([]),
     whose: str = Form(portal_mailbox.MINE, max_length=10),
     owner_object_id: str = Form("", max_length=100),
     owner_name: str = Form("", max_length=200),
@@ -475,44 +481,43 @@ def request_mailbox_change(
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Ask for the signed-in person's OWN mail to be forwarded (#309), or for someone to be given Full access and/or Send As on it
-    (#310). The mailbox is never a field: it is whoever is signed in, and a posted mailbox is ignored. The other person is only ever
-    the object id the people picker stored, fetched again here. The kind of request decides which form this is."""
+    """Ask for the signed-in person's OWN mail to be forwarded (#309), or for people to be given Full access and/or Send As on it
+    (#310), or the same for someone else's mailbox with approval (#311). The mailbox is never a field for someone's own mail: it is
+    whoever is signed in. The people are only ever the object ids the people picker stored (one hidden field for each person chosen,
+    at most `portal_mailbox.MAX_PEOPLE`, #397), fetched again here. One window, so one request with one change for each person and
+    kind (`portal_mailbox.submit_rows`). The kind of request decides which form this is."""
     type_id = optional_int(request_type_id)
     chosen = session.get(RequestType, type_id) if type_id is not None else None
     access = chosen is not None and chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS
     if chosen is None or not chosen.is_active or not (access or chosen.mailbox_action == "forwarding"):
         raise HTTPException(status_code=400, detail="Choose a kind of request from the list")
+    people = [(oid.strip()[:100], (target_name[i] if i < len(target_name) else "").strip()[:200]) for i, oid in enumerate(target_object_id)]
+    people = [p for p in people if p[0]][: portal_mailbox.MAX_PEOPLE + 1]  # one over, so the form says it is too many
     common = dict(
-        target_object_id=target_object_id.strip(), target_name=target_name.strip(), keep_copy=keep_copy == "on",
-        whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
+        keep_copy=keep_copy == "on", whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
         owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(),
         start_mode=portal_mailbox.LATER if start_mode == portal_mailbox.LATER else portal_mailbox.NOW,
         start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time, confirm_no_copy=confirm_no_copy == "1",
     )
-    form = (
-        AccessForm(**common, full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1")
-        if access else ForwardingForm(**common)
-    )
+    rows = [
+        (AccessForm(**common, target_object_id=oid, target_name=name, full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1")
+         if access else ForwardingForm(**common, target_object_id=oid, target_name=name))
+        for oid, name in (people or [("", "")])
+    ]
     try:
-        if access:
-            ticket = portal_mailbox.submit_access(session, user, chosen, form)
-        else:
-            ticket = portal_mailbox.submit_forwarding(session, user, chosen, form)
-        log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
+        tickets = portal_mailbox.submit_rows(session, user, chosen, rows)
+        for ticket in tickets:
+            log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
         session.flush()
     except (ConfirmNoCopy, ConfirmAccess) as warning:
         session.rollback()
-        return _render_new_form(request, user, session, chosen.id, form, confirm_text=str(warning), status_code=200)
+        return _render_new_form(request, user, session, chosen.id, rows, confirm_text=str(warning), status_code=200)
     except MailboxFormError as error:
         session.rollback()
-        if isinstance(error, TargetRefused):
-            form.target_object_id = form.target_name = ""  # asked to choose again
-        if isinstance(error, OwnerRefused):
-            form.owner_object_id = form.owner_name = ""
-        return _render_new_form(request, user, session, chosen.id, form, form_error=str(error), status_code=400)
+        rows = portal_mailbox.forget_person(rows, error)
+        return _render_new_form(request, user, session, chosen.id, rows, form_error=str(error), status_code=400)
     session.commit()
-    return RedirectResponse(f"/portal/{ticket.number}", status_code=303)
+    return RedirectResponse(f"/portal/{tickets[0].number}", status_code=303)
 
 
 @router.post("/new")
@@ -813,9 +818,15 @@ def cancel_my_mailbox_change(
     session: Session = Depends(get_session),
 ):
     """Cancel the change before it starts (#309). The page asked first (a confirm step); once the start has come it is refused."""
-    ticket, change = _own_mailbox_change(session, number, user, change_id)
+    ticket = _get_own_ticket(session, number, user)
     try:
-        cancel_by_requester(session, change, user.email)
+        if (change_id or "").strip():  # one change by its id (older pages); junk is a 404 in `_own_mailbox_change`
+            _, change = _own_mailbox_change(session, number, user, change_id)
+            cancel_by_requester(session, change, user.email)
+        else:  # the whole request, as one action (#397)
+            if not changes_for_ticket(session, ticket):
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            mailbox_changes.cancel_request_by_requester(session, ticket, user.email)
     except MailboxChangeError:
         session.rollback()  # started since the page was drawn: show it as it is now
         return RedirectResponse(f"/portal/{ticket.number}", status_code=303)
@@ -831,9 +842,15 @@ def stop_my_mailbox_change(
     session: Session = Depends(get_session),
 ):
     """Stop forwarding now (#309): the end becomes now and the worker's next run removes it."""
-    ticket, change = _own_mailbox_change(session, number, user, change_id)
+    ticket = _get_own_ticket(session, number, user)
     try:
-        stop_now(session, change, user.email)
+        if (change_id or "").strip():  # one change by its id (older pages); junk is a 404 in `_own_mailbox_change`
+            _, change = _own_mailbox_change(session, number, user, change_id)
+            stop_now(session, change, user.email)
+        else:  # the whole request, as one action (#397)
+            if not changes_for_ticket(session, ticket):
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            mailbox_changes.stop_request_now(session, ticket, user.email)
     except MailboxChangeError:
         session.rollback()
         return RedirectResponse(f"/portal/{ticket.number}", status_code=303)
