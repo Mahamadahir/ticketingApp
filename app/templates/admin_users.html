@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Admin: Users{% endblock %}
 {% block content %}
-{# Admin > Users (#322): a full-width people table. A person opens on their own page (/admin/users/<id>, admin_user_person.html). #}
+{% from "_list_macros.html" import filter_bar, results %}
+{# Admin > Users (#322): a full-width people table. A person opens on their own page (/admin/users/<id>, admin_user_person.html).
+   The filters apply as they change and the table (_users_results.html) is swapped alone; the Person header sorts. #}
 {% set tab = "people" %}
 {% include "_users_head.html" %}
 
-<form method="get" action="/admin/users" class="pp-filters" role="search" aria-label="Filter users">
+{% call filter_bar("/admin/users", results_id, "Filter users", cls="pp-filters", id="users-filters") %}
   {% if only_stranded %}<input type="hidden" name="inactive" value="open_tickets" />{% endif %}
   <label class="field pp-q">Search <input type="search" name="q" value="{{ filters.q }}" placeholder="Name or email" /></label>
   <label class="field">Role
@@ -27,10 +29,9 @@
     </select>
   </label>
   <div class="pp-filter-actions">
-    <button type="submit" class="btn btn-primary">Filter</button>
     <a class="btn" href="/admin/users">Clear filters</a>
   </div>
-</form>
+{% endcall %}
 <p class="note pp-filters-note">
   {% if only_stranded %}
   Showing inactive agents who still hold open tickets (re-assign those tickets). <a href="/admin/users">Show everyone</a>
@@ -39,43 +40,5 @@
   {% endif %}
 </p>
 
-<div class="table-box">
-  <table class="table pp-table">
-    <caption class="sr-only">Users</caption>
-    <thead>
-      <tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Teams</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      {% set u = row.user %}
-      <tr{% if row.stranded %} class="pp-stranded"{% endif %}>
-        <td data-l="Person">
-          <div class="pp-person">
-            <span class="pp-avatar-sm" aria-hidden="true">{{ (u.display_name or u.email)[:1]|upper }}</span>
-            <a href="/admin/users/{{ u.id }}"><span class="pp-name">{{ u.display_name }}</span><span class="pp-em">{{ u.email }}</span></a>
-          </div>
-          {% if row.merged_into_id %}<span class="pp-merged-note">merged into {{ row.merged_into_email }}</span>{% endif %}
-        </td>
-        <td data-l="Role"><span class="chip {{ role_tone[u.role.value] }}">{{ u.role.value|replace("_", " ")|capitalize }}</span></td>
-        <td data-l="Teams">
-          <div class="pp-chiprow">{% for level, name in row.teams %}<span class="chip t-gray">{{ name }} &middot; {{ level.value }}</span>{% else %}<span class="note">No teams</span>{% endfor %}</div>
-        </td>
-        <td data-l="Status">
-          <div class="pp-chiprow">
-            <span class="chip {{ 't-green' if u.is_active else 't-gray' }}">{{ "Active" if u.is_active else "Inactive" }}</span>
-            {% if u.is_break_glass %}<span class="chip t-amber">Break-glass</span>{% endif %}
-            {% if u.password_hash and not u.is_break_glass %}<span class="chip t-blue">Local account</span>{% endif %}
-            {% if row.merged_into_id %}<span class="chip t-amber">Merged</span>{% endif %}
-            {% if row.locked %}<span class="chip t-red">Locked</span>{% endif %}
-          </div>
-        </td>
-        <td class="pp-open"><a class="btn" href="/admin/users/{{ u.id }}">Open<span class="sr-only"> {{ u.display_name }}</span> &rarr;</a></td>
-      </tr>
-      {% else %}
-      <tr><td colspan="5"><div class="empty-state"><strong>No one matches.</strong><span>Change or clear the filters.</span></div></td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% include "_pagination.html" %}
+{% call results(results_id) %}{% include "_users_results.html" %}{% endcall %}
 {% endblock %}

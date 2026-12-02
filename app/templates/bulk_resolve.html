@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Resolve several tickets{% endblock %}
 {% block content %}
+{% from "_list_macros.html" import status_chip %}
 <h2>Resolve several tickets</h2>
 <p class="note">One resolution note goes to every ticket ticked below. Each requester gets their own resolution email for their own ticket. You see a single preview before anything is sent.</p>
 {% if omitted %}<p class="note">At most {{ limit }} tickets can be resolved at once, so {{ omitted }} more are not listed. Resolve these first, then come back for the rest.</p>{% endif %}
@@ -15,7 +16,7 @@
       <td>{{ row.ticket.reference }}</td>
       <td><a href="/tickets/{{ row.ticket.number }}">{{ row.ticket.subject }}</a></td>
       <td>{{ row.ticket.requester_email }}</td>
-      <td><span class="chip t-{{ row.ticket.status|status_tone }}">{{ row.ticket.status|status_label }}</span>{% if row.problem %} <span class="note">(will be skipped: {{ row.problem }})</span>{% endif %}</td>
+      <td>{{ status_chip(row.ticket) }}{% if row.problem %} <span class="note">(will be skipped: {{ row.problem }})</span>{% endif %}</td>
       {% else %}
       <td></td><td>#{{ row.number }}</td><td colspan="3" class="note">{{ row.problem }}</td>
       {% endif %}

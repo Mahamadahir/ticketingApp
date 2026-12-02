@@ -1,7 +1,8 @@
 {# The queue's results (#389): swapped alone into #queue-results by the live filters, header sorts and paging, and
    included by tickets_list.html, so the full page and the partial are one markup. #}
-{% from "_queue_parts.html" import sort_field, sort_state, sort_th with context %}
-{% set hx_results = true %}
+{% from "_queue_parts.html" import sort_field, sort_state with context %}
+{% from "_list_macros.html" import sort_header, status_chip, priority_chip %}
+{% set list_path = "/tickets" %}
 {% if results_only %}
   {# A results-only swap also redraws the intro line, and the Sort select when a header (not the select) changed it. #}
   <p class="muted" id="queue-intro" hx-swap-oob="true">{{ sort_intro }}</p>
@@ -19,11 +20,11 @@
         <thead>
           <tr>
             <th scope="col"><span class="sr-only">Select</span></th>
-            {{ sort_th("number", "Ticket") }}
-            {{ sort_th("priority", "Priority") }}
-            {{ sort_th("updated", "Status") }}
-            {{ sort_th("reported", "Reported") }}
-            {{ sort_th("breach", "Time to breach") }}
+            {{ sort_header("Ticket", "number", sort, direction, header_link, results_id, sorts["number"][1]) }}
+            {{ sort_header("Priority", "priority", sort, direction, header_link, results_id, sorts["priority"][1]) }}
+            {{ sort_header("Status", "updated", sort, direction, header_link, results_id, sorts["updated"][1]) }}
+            {{ sort_header("Reported", "reported", sort, direction, header_link, results_id, sorts["reported"][1]) }}
+            {{ sort_header("Time to breach", "breach", sort, direction, header_link, results_id, sorts["breach"][1]) }}
             <th scope="col">Requester</th>
             <th scope="col">Assignee</th>
           </tr>
@@ -48,10 +49,9 @@
                 <span class="muted small">{{ teams_by_id[ticket.team_id].name if ticket.team_id and ticket.team_id in teams_by_id else "No team" }} &middot; {{ categories_by_id[ticket.category_id] if ticket.category_id in categories_by_id else ("Not triaged" if not ticket.triaged_at else "No category") }}</span>
               </div>
             </td>
-            <td><span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "None") }}</span></td>
+            <td>{{ priority_chip(ticket) }}</td>
             <td>
-              {% if ticket.merged_into_id %}<span class="chip t-gray">Merged into {{ merged_refs.get(ticket.merged_into_id, "another ticket") }}</span>
-              {% else %}<span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>{% endif %}
+              {{ status_chip(ticket, merged_refs) }}
               <div class="muted small">Updated {{ ticket.updated_at|local_time }}</div>
             </td>
             <td>{{ ticket.reported_at|local_time }}</td>

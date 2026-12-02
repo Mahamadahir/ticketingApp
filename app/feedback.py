@@ -14,14 +14,29 @@ from app.pagination import Page, paginate
 from app.visibility import feedback_condition
 
 
-def feedback_query(user: User, agent_id: Optional[int] = None, rating: Optional[int] = None):
-    """Newest first, rows (feedback, ticket), restricted to what `user` may read. The agent filter
-    can only narrow what the person could already see."""
+# Admin > Feedback's sortable columns (#390): key -> (label, the direction a first click gives). Blank is newest first.
+SORTS = {"time": ("Time", "desc"), "rating": ("Rating", "asc")}
+
+
+def _order(sort: str, direction: str):
+    """ORDER BY terms for a header sort; every one ends on the id, so paging is stable (a rating sort breaks ties by
+    newest first)."""
+    pick = (lambda column: column.desc()) if direction == "desc" else (lambda column: column.asc())
+    if sort == "rating":
+        return [pick(TicketFeedback.rating), TicketFeedback.created_at.desc(), pick(TicketFeedback.id)]
+    if sort == "time" and direction == "asc":
+        return [TicketFeedback.created_at.asc(), TicketFeedback.id.asc()]
+    return [TicketFeedback.created_at.desc(), TicketFeedback.id.desc()]
+
+
+def feedback_query(user: User, agent_id: Optional[int] = None, rating: Optional[int] = None, sort: str = "", direction: str = ""):
+    """Newest first (or by `sort`, one of SORTS), rows (feedback, ticket), restricted to what `user` may read. The agent
+    filter can only narrow what the person could already see."""
     query = (
         select(TicketFeedback, Ticket)
         .join(Ticket, Ticket.id == TicketFeedback.ticket_id)
         .where(feedback_condition(user))
-        .order_by(TicketFeedback.created_at.desc(), TicketFeedback.id.desc())
+        .order_by(*_order(sort, direction))
     )
     if agent_id is not None:
         query = query.where(TicketFeedback.resolved_by_id == agent_id)
@@ -32,9 +47,9 @@ def feedback_query(user: User, agent_id: Optional[int] = None, rating: Optional[
 
 def feedback_page(
     session: Session, user: User, page_number: int, query_params: Mapping[str, str],
-    agent_id: Optional[int] = None, rating: Optional[int] = None,
+    agent_id: Optional[int] = None, rating: Optional[int] = None, sort: str = "", direction: str = "",
 ) -> Page:
-    return paginate(session, feedback_query(user, agent_id, rating), page_number, query_params)
+    return paginate(session, feedback_query(user, agent_id, rating, sort, direction), page_number, query_params)
 
 
 def resolvers_with_feedback(session: Session) -> list[User]:

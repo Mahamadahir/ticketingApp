@@ -636,7 +636,7 @@ def test_a_link_error_does_not_break_the_list(client, db_session):
 def test_filtering_keeps_the_stranded_view(client, db_session):
     boss(client, db_session)
     html = client.get("/admin/users?inactive=open_tickets").text
-    form = re.search(r'<form method="get" action="/admin/users" class="pp-filters".*?</form>', html, re.S).group(0)
+    form = re.search(r'<form class="pp-filters" method="get" action="/admin/users".*?</form>', html, re.S).group(0)
     assert 'name="inactive" value="open_tickets"' in form
     assert 'name="inactive"' not in client.get("/admin/users").text.split('class="pp-filters"')[1].split("</form>")[0]
 
@@ -678,7 +678,7 @@ def test_the_header_button_opens_the_new_account_view(client, db_session):
 def test_the_filters_are_a_plain_get_form(client, db_session):
     boss(client, db_session)
     html = client.get("/admin/users").text
-    form = re.search(r'<form method="get" action="/admin/users" class="pp-filters".*?</form>', html, re.S).group(0)
+    form = re.search(r'<form class="pp-filters" method="get" action="/admin/users".*?</form>', html, re.S).group(0)
     for name in ("q", "role", "team", "status"):
         assert f'name="{name}"' in form
     for status in ("active", "inactive", "local", "break_glass"):

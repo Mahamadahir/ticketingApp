@@ -1,13 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Admin: Feedback{% endblock %}
 {% block content %}
-{# 9L: filters and a table. Who may open the page and what is shown are unchanged (app/feedback.py). #}
+{% from "_list_macros.html" import filter_bar, results %}
+{# 9L: filters and a table. Who may open the page and what is shown are unchanged (app/feedback.py). From the list macros the filters
+   apply as they change and the table (_feedback_results.html) is swapped alone; the Time and Rating headers sort. #}
 <header class="admin-head">
   <h1>Feedback</h1>
   <p>Ratings and comments from requesters, kept with the agent who resolved the ticket. Comments are personal data.</p>
 </header>
 
-<form class="filter-bar" method="get" action="/admin/feedback" role="search" aria-label="Filter feedback">
+{% call filter_bar("/admin/feedback", results_id, "Filter feedback", id="feedback-filters") %}
   <label class="field">Agent
     <select name="agent">
       <option value="">Any agent</option>
@@ -24,32 +26,8 @@
       {% endfor %}
     </select>
   </label>
-  <button type="submit" class="btn btn-primary">Filter</button>
   <a class="btn" href="/admin/feedback">Clear</a>
-</form>
+{% endcall %}
 
-{% if page.items %}
-<div class="table-box">
-  <table class="table log-table">
-    <thead>
-      <tr><th>Time</th><th>Ticket</th><th>Resolved by</th><th>Rating</th><th>Comment</th></tr>
-    </thead>
-    <tbody>
-      {% for f, t in page.items %}
-      <tr>
-        <td>{{ f.created_at|local_time }}</td>
-        <td><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }}</td>
-        <td>{% if f.resolved_by_id %}{% set a = names.get(f.resolved_by_id) %}{{ (a.display_name or a.email) if a else "Unknown" }}{% else %}Resolved automatically{% endif %}</td>
-        <td><span class="chip {{ 't-green' if f.rating >= 4 else ('t-amber' if f.rating == 3 else 't-red') }}">{{ f.rating }} / 5</span>{% if f.from_reaction %} <span class="chip t-gray">from a reaction</span>{% endif %}</td>
-        <td>{{ f.comment }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% else %}
-<div class="empty-state"><strong>No feedback yet.</strong><span>Ratings appear here when requesters rate a resolved ticket.</span></div>
-{% endif %}
-
-{% include "_pagination.html" %}
+{% call results(results_id) %}{% include "_feedback_results.html" %}{% endcall %}
 {% endblock %}

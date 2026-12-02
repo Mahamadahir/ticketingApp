@@ -1,0 +1,31 @@
+{# The activity log's results: swapped alone into the results wrapper by the live filters, the When header and the paging,
+   and included by admin_activity_log.html, so the full page and the partial are one markup. #}
+{% from "_list_macros.html" import sort_header, sort_inputs %}
+{{ sort_inputs("activity-filters", sort, direction) }}
+{% if page.items %}
+<div class="table-box">
+  <table class="table log-table">
+    <thead>
+      <tr>{{ sort_header("When", "when", sort, direction, header_link, results_id, sorts["when"][1]) }}<th>Event</th><th>Who</th><th>Request</th><th>Result</th><th>From</th><th>Browser</th><th>Detail</th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.items %}
+      <tr>
+        <td>{{ row.created_at|local_time(seconds=True) }}</td>
+        <td>{{ row.event_type.replace("_", " ") }}</td>
+        <td>{{ row.actor_email or "(not signed in)" }}</td>
+        <td>{% if row.path %}{{ row.method }} {{ row.path }}{% endif %}</td>
+        <td>{% if row.status_code %}<span class="chip {{ 't-red' if row.status_code >= 500 else ('t-amber' if row.status_code >= 400 else ('t-gray' if row.status_code >= 300 else 't-green')) }}">{{ row.status_code }}</span>{% endif %}</td>
+        <td>{{ row.ip or "" }}</td>
+        <td title="{{ row.user_agent or '' }}">{{ (row.user_agent or "")[:40] }}</td>
+        <td>{{ row.detail or "" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><strong>Nothing matches.</strong><span>Widen the dates or clear the filters.</span></div>
+{% endif %}
+
+{% include "_pagination.html" %}

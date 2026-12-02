@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Merge tickets{% endblock %}
 {% block content %}
+{% from "_list_macros.html" import status_chip %}
 {# Check before merging (#381). From the queue's ticks, or from a ticket's Merge into... card. It changes nothing: Confirm posts to /merge, which checks every rule again. #}
 {% macro refusals(items) %}
 <ul class="merge-refusals">
@@ -84,7 +85,7 @@
           <span class="muted small">{{ t.requester_email }} &middot; created {{ t.created_at|local_time }}</span>
           {% if cannot_keep %}<span class="small">{{ plan.locked.reference }} is in a split, so it is the ticket that is kept: a ticket in a split cannot be merged away.</span>{% endif %}
         </span>
-        <span class="cand-side"><span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span>
+        <span class="cand-side">{{ status_chip(t) }}
           <span class="chip {{ 't-red' if t.priority == 'p1' else ('t-amber' if t.priority == 'p2' else 't-gray') }}">{{ t.priority.upper() if t.priority else "No priority" }}</span></span>
       </label>
       {% endfor %}

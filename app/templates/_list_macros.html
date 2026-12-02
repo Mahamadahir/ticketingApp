@@ -1,0 +1,49 @@
+{# Shared pieces of a list page (#390): the live filter bar, sortable headers, status and priority chips and the results
+   wrapper htmx swaps. See "List pages" in docs/ui.md. Import with: {% from "_list_macros.html" import ... %} #}
+
+{# The filter form. Still a plain GET form (works without scripts: a <noscript> button applies it); with htmx a change in
+   any field fetches `action` and swaps only #target, pushing the address. The page's fields are the call body:
+   {% call filter_bar("/admin/feedback", "feedback-results", "Filter feedback") %} ...fields... {% endcall %}
+   `cls` is the form's class (the default is the 9G filter bar); `id` names the form (htmx puts it in HX-Trigger). #}
+{% macro filter_bar(action, target, label, cls="filter-bar", id=none) %}
+<form class="{{ cls }}" method="get" action="{{ action }}"{% if id %} id="{{ id }}"{% endif %} role="search" aria-label="{{ label }}"
+      hx-get="{{ action }}" hx-trigger="change" hx-target="#{{ target }}" hx-swap="innerHTML" hx-push-url="true">
+  {{ caller() }}
+  <noscript><button type="submit" class="btn">Apply filters</button></noscript>
+</form>
+{% endmacro %}
+
+{# A sortable column header: a real link (works without scripts) that htmx swaps into #target. `link(key, direction)` builds
+   the address (app/list_views.sort_link keeps the other filters); a click on the current column flips the direction, any
+   other column starts at `default_dir`. aria-sort and the arrow are on the current column only. #}
+{% macro sort_header(label, key, current_sort, current_dir, link, target, default_dir="asc") %}
+{% set current = key == current_sort %}
+{% set href = link(key, (("asc" if current_dir == "desc" else "desc") if current else default_dir)) %}
+<th scope="col"{% if current %} aria-sort="{{ 'ascending' if current_dir == 'asc' else 'descending' }}"{% endif %}>
+  <a class="th-sort" href="{{ href }}" hx-get="{{ href }}" hx-target="#{{ target }}" hx-swap="innerHTML" hx-push-url="true">{{ label }}{% if current %} <span aria-hidden="true">{{ '&uarr;'|safe if current_dir == 'asc' else '&darr;'|safe }}</span>{% endif %}</a>
+</th>
+{% endmacro %}
+
+{# The sort in force, as hidden inputs tied to the filter form (`form=` ties them from outside it), so a filter change keeps
+   it. Put it inside the results partial: a header click swaps the results, so the inputs follow the swap and never go stale. #}
+{% macro sort_inputs(form_id, sort, direction) %}
+{% if sort %}<input type="hidden" form="{{ form_id }}" name="sort" value="{{ sort }}" /><input type="hidden" form="{{ form_id }}" name="dir" value="{{ direction }}" />{% endif %}
+{% endmacro %}
+
+{# An agent's status chip: the one label and tone per status (app/status_display.py). `merged_refs` (id -> reference), when the
+   page has it, turns a merged ticket's chip into "Merged into INC-8". #}
+{% macro status_chip(ticket, merged_refs=none) %}
+{%- if ticket.merged_into_id and merged_refs is not none -%}
+<span class="chip t-gray">Merged into {{ merged_refs.get(ticket.merged_into_id, "another ticket") }}</span>
+{%- else -%}
+<span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
+{%- endif -%}
+{% endmacro %}
+
+{# The priority chip: red P1, amber P2, gray otherwise; a ticket with none says Untriaged or None. #}
+{% macro priority_chip(ticket) %}
+<span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "None") }}</span>
+{%- endmacro %}
+
+{# The wrapper htmx swaps. The body is the results template, which the full page and the results-only response share. #}
+{% macro results(id) %}<div id="{{ id }}">{{ caller() }}</div>{% endmacro %}

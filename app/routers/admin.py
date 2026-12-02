@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from app.list_views import checked_sort, list_context, wants_results_only
 from app.templating import templates
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -109,7 +110,7 @@ from app.email_templates import (
     save_template,
 )
 from app.database import get_session
-from app.feedback import feedback_page, resolvers_with_feedback
+from app.feedback import SORTS as feedback_sorts, feedback_page, resolvers_with_feedback
 from app.forms import MAX_MESSAGE_LENGTH, optional_int
 from app.followers import InvalidEmail, normalise_email
 from app import treat_as_empty
@@ -230,6 +231,10 @@ def _pending_link_count(session: Session) -> int:
     return session.exec(select(func.count()).select_from(LinkedIdentity).where(LinkedIdentity.status == links.PENDING)).one()
 
 
+USERS_RESULTS = "users-results"  # the id of the wrapper the live filters swap
+USERS_SORTS = {"person": ("Person", "asc")}  # the sortable columns: key -> (label, the direction a first click gives); by email
+
+
 @router.get("/users", response_class=HTMLResponse)
 def list_users(
     request: Request,
@@ -244,6 +249,8 @@ def list_users(
     selected_id: str = Query("", alias="user"),
     new: str = "",
     tab: str = "",
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
@@ -272,7 +279,8 @@ def list_users(
             },
         )
 
-    query = select(User).order_by(User.email)
+    sort, direction = checked_sort(sort, dir, USERS_SORTS, "person")
+    query = select(User).order_by(*((User.email.desc(), User.id.desc()) if direction == "desc" else (User.email.asc(), User.id.asc())))
     # Inactive agents who still hold open tickets: the tickets need a new assignee (#158).
     only_stranded = inactive == "open_tickets"
     if only_stranded:
@@ -286,8 +294,9 @@ def list_users(
     users_page = paginate(session, query, page, request.query_params)
     return templates.TemplateResponse(
         request,
-        "admin_users.html",
+        "_users_results.html" if wants_results_only(request, USERS_RESULTS) else "admin_users.html",
         {
+            **list_context(request, "/admin/users", USERS_RESULTS, USERS_SORTS, sort, direction),
             "only_stranded": only_stranded,
             "page": users_page,
             "rows": list_rows(session, users_page.items),
@@ -782,27 +791,39 @@ def create_team(
     return RedirectResponse(f"/admin/teams?team={team.id}", status_code=303)
 
 
+FEEDBACK_RESULTS = "feedback-results"  # the id of the wrapper the live filters swap
+FEEDBACK_SORTS = feedback_sorts  # Time and Rating (app/feedback.py)
+
+
 @router.get("/feedback", response_class=HTMLResponse)
 def view_feedback(
     request: Request,
     agent: Optional[str] = None,
     rating: Optional[str] = None,
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
     agent_id, chosen_rating = optional_int(agent), optional_int(rating)
-    entries = feedback_page(session, user, page, request.query_params, agent_id=agent_id, rating=chosen_rating)
+    sort, direction = checked_sort(sort, dir, FEEDBACK_SORTS, "time")
+    entries = feedback_page(session, user, page, request.query_params, agent_id=agent_id, rating=chosen_rating, sort=sort, direction=direction)
     # Current agents plus anyone who has feedback (a resolver since demoted still has to be filterable).
     agents = resolvers_with_feedback(session)
     names = {u.id: u for u in agents}
     return templates.TemplateResponse(
         request,
-        "admin_feedback.html",
-        {"page": entries, "agents": agents, "names": names, "agent": agent_id, "rating": chosen_rating, "user": user},
+        "_feedback_results.html" if wants_results_only(request, FEEDBACK_RESULTS) else "admin_feedback.html",
+        {
+            **list_context(request, "/admin/feedback", FEEDBACK_RESULTS, FEEDBACK_SORTS, sort, direction),
+            "page": entries, "agents": agents, "names": names, "agent": agent_id, "rating": chosen_rating, "user": user,
+        },
     )
 
 
+AUDIT_RESULTS = "audit-results"  # the id of the wrapper the live filters swap
+AUDIT_SORTS = {"time": ("Time", "desc")}  # the sortable columns: key -> (label, the direction a first click gives)
 AUDIT_ENTITY_TYPES = ["ticket", "user", "team", "category", "setting", "email_template", "report", "subject_access"]
 
 
@@ -812,13 +833,17 @@ def view_audit_log(
     entity_type: Optional[str] = None,
     actor: Optional[str] = None,
     subject_user_id: Optional[str] = None,
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
     parsed_subject_user_id = optional_int(subject_user_id)
+    sort, direction = checked_sort(sort, dir, AUDIT_SORTS, "time")
 
-    query = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    newest_first = direction != "asc"  # the default, and what a blank sort means
+    query = select(AuditLog).order_by(*((AuditLog.created_at.desc(), AuditLog.id.desc()) if newest_first else (AuditLog.created_at.asc(), AuditLog.id.asc())))
     if entity_type:
         query = query.where(AuditLog.entity_type == entity_type)
     if actor:
@@ -830,10 +855,12 @@ def view_audit_log(
     actors = session.exec(select(AuditLog.actor_email).distinct().order_by(AuditLog.actor_email)).all()
     users = session.exec(select(User).order_by(User.email)).all()
 
+    results_only = wants_results_only(request, AUDIT_RESULTS)
     return templates.TemplateResponse(
         request,
-        "admin_audit_log.html",
+        "_audit_log_results.html" if results_only else "admin_audit_log.html",
         {
+            **list_context(request, "/admin/audit-log", AUDIT_RESULTS, AUDIT_SORTS, sort, direction),
             "page": entries_page,
             "entity_types": AUDIT_ENTITY_TYPES,
             "actors": actors,
@@ -2411,6 +2438,10 @@ def _parse_day(value: Optional[str]) -> Optional[datetime]:
         raise HTTPException(status_code=400, detail="Dates look like 2026-10-31")
 
 
+ACTIVITY_RESULTS = "activity-results"  # the id of the wrapper the live filters swap
+ACTIVITY_SORTS = {"when": ("When", "desc")}  # the sortable columns: key -> (label, the direction a first click gives)
+
+
 @router.get("/activity-log", response_class=HTMLResponse)
 def view_activity_log(
     request: Request,
@@ -2419,14 +2450,18 @@ def view_activity_log(
     problems: bool = False,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    sort: Optional[str] = None,
+    dir: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
     """Sign-ins, failed sign-ins, lockouts, refused access and every state-changing
-    request, newest first. 'Problems only' shows failures, lockouts, refusals and
+    request, newest first (the When header flips it). 'Problems only' shows failures, lockouts, refusals and
     any request that came back as an error."""
-    query = select(ActivityLog).order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
+    sort, direction = checked_sort(sort, dir, ACTIVITY_SORTS, "when")
+    newest_first = direction != "asc"
+    query = select(ActivityLog).order_by(*((ActivityLog.created_at.desc(), ActivityLog.id.desc()) if newest_first else (ActivityLog.created_at.asc(), ActivityLog.id.asc())))
     if event_type:
         query = query.where(ActivityLog.event_type == event_type)
     if actor and actor.strip():
@@ -2444,10 +2479,12 @@ def view_activity_log(
         query = query.where(ActivityLog.created_at < end + timedelta(days=1))
 
     rows_page = paginate(session, query, page, request.query_params)
+    results_only = wants_results_only(request, ACTIVITY_RESULTS)
     return templates.TemplateResponse(
         request,
-        "admin_activity_log.html",
+        "_activity_log_results.html" if results_only else "admin_activity_log.html",
         {
+            **list_context(request, "/admin/activity-log", ACTIVITY_RESULTS, ACTIVITY_SORTS, sort, direction),
             "page": rows_page,
             "event_types": ACTIVITY_EVENT_TYPES,
             "event_type": event_type,

@@ -9,7 +9,8 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from app.rate_limit import PEOPLE_SEARCH, rate_limited
-from app.templating import is_boosted, is_htmx, templates
+from app.list_views import checked_sort, sort_link, wants_results_only
+from app.templating import is_htmx, templates
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
@@ -205,7 +206,6 @@ SORTS = {
     SORT_BREACH: ("Time to breach", "asc"),  # soonest first
     "reported": ("Reported", "desc"),  # newest first; reported_at, which backdating can set earlier than created_at
 }
-DIRECTIONS = ("asc", "desc")
 RESULTS_TARGET = "queue-results"  # the id of the wrapper the live filters swap
 FILTERS_ID = "queue-filters"  # the id of the filter form: htmx names it in HX-Trigger when a select changed
 
@@ -239,21 +239,6 @@ def _sort_intro(sort: str, direction: str) -> str:
     if not sort:
         return "Sorted by time to breach. Untriaged tickets stay at the top."
     return f"Sorted by {SORT_WORDS[(sort, direction)]}."
-
-
-def _header_sorts(params, sort: str, direction: str) -> dict:
-    """For each sortable header: the link (the current query with sort and dir replaced, page dropped) and its aria-sort.
-    A click on the current column flips the direction; another column starts at its own default."""
-    kept = {k: v for k, v in params.items() if k not in ("sort", "dir", "sorted_by", "page") and v}
-    headers = {}
-    for column, (_label, default) in SORTS.items():
-        current = column == sort
-        next_dir = ("asc" if direction == "desc" else "desc") if current else default
-        headers[column] = {
-            "href": "/tickets?" + urlencode({**kept, "sort": column, "dir": next_dir}),
-            "aria_sort": ({"asc": "ascending", "desc": "descending"}[direction]) if current else None,
-        }
-    return headers
 
 
 def _list_link(q: str, source: str = "", status: str = "", sort: str = "", direction: str = ""):
@@ -324,22 +309,19 @@ def list_tickets(
 ):
     # The filter form sends a blank value for "any", which is no filter, not an error.
     status = (status or "").strip()
-    sort = (sort or "").strip()
-    direction = (dir or "").strip()
     try:
         team_id = optional_int(team_id)
         source = TicketSource(source) if source and source.strip() else None
         status_choice = None if not status else (status if status in (NOT_FINISHED, AWAITING_ACKNOWLEDGED) else TicketStatus(status))
-        if sort and sort not in SORTS or direction not in ("", *DIRECTIONS):
-            raise ValueError(sort)
     except ValueError:
-        raise HTTPException(status_code=422, detail="Unknown team, channel, status or sort")
+        raise HTTPException(status_code=422, detail="Unknown team, channel or status")
+    # An unknown sort or dir is a 422 (list_views.checked_sort); a blank dir is the column's default.
+    sort, direction = checked_sort(sort, dir, SORTS)
+    if sorted_by is not None and sorted_by.strip() != sort:
+        direction = SORTS[sort][1] if sort else ""  # the Sort select moved to another column: its direction starts afresh
     lead_days = count_setting(session, REQUIRED_BY_LEAD_DAYS)
     # Default: untriaged first, then by time to breach, then priority (see sla.queue_order); a header sort (SORTS) puts
-    # one column first with no pinning ("breach" is sla.breach_order). A blank or missing dir is the column's default.
-    if sorted_by is not None and sorted_by.strip() != sort:
-        direction = ""  # the Sort select moved to another column: a direction belongs to the column it was chosen for
-    direction = direction or (SORTS[sort][1] if sort else "")
+    # one column first with no pinning ("breach" is sla.breach_order).
     query = select(Ticket).order_by(*(_sort_order(sort, direction, lead_days) if sort else queue_order(lead_days)))
 
     # Search only narrows what the agent can already see, so visibility is applied first.
@@ -386,10 +368,7 @@ def list_tickets(
     now = datetime.now(timezone.utc)
     threshold = at_risk_percent(session)
     views = {t.id: sla_view(t, now, threshold) for t in tickets_page.items}
-    results_only = (
-        is_htmx(request) and not is_boosted(request) and request.headers.get("HX-Target") == RESULTS_TARGET
-        and "HX-History-Restore-Request" not in request.headers
-    )
+    results_only = wants_results_only(request, RESULTS_TARGET)
     # The header figures and tab counts ignore the filters, so a results-only swap leaves them alone (and skips the queries).
     figures = None if results_only else _queue_figures(session, user, visible, now, threshold)
     category_ids = {t.category_id for t in tickets_page.items if t.category_id}
@@ -412,7 +391,8 @@ def list_tickets(
             "sorts": SORTS,
             "sort_intro": _sort_intro(sort, direction),
             "direction": direction,
-            "header_sorts": _header_sorts(request.query_params, sort, direction),
+            "header_link": sort_link("/tickets", request.query_params),
+            "results_id": RESULTS_TARGET,
             "merged_refs": merged_refs,
             "page": tickets_page,
             "negative_ids": open_negative_ids(session, [t.id for t in tickets_page.items]),
