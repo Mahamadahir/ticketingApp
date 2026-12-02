@@ -608,7 +608,7 @@ def test_a_refused_ticket_is_listed_with_its_reason_and_left_out_of_the_delete(c
     super_admin(client, db_session)
     page = client.get(URL, params={"number": [fine.number, at_msp.number]})
     assert "1 of the 2 ticked tickets cannot be deleted" in page.text and "sent to the MSP" in page.text
-    assert "Type <b>1</b>" in page.text
+    assert "type <b>1</b> below" in page.text
     response = post(client, [fine, at_msp], count=2)  # a forged form that names the refused ticket too
     assert response.status_code == 200
     assert gone(db_session, fine) and not gone(db_session, at_msp)
@@ -620,7 +620,7 @@ def test_a_rule_that_changed_since_the_page_was_drawn_leaves_that_ticket_out(cli
     page = None
     super_admin(client, db_session)
     page = client.get(URL, params={"number": [one.number, two.number]})
-    assert "Type <b>2</b>" in page.text
+    assert "type <b>2</b> below" in page.text
     two.status = TicketStatus.WITH_MSP  # sent to the MSP meanwhile
     db_session.add(two)
     db_session.commit()
