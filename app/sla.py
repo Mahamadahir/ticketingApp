@@ -379,7 +379,7 @@ def _date_label(ticket: Ticket) -> str:
 def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int) -> SlaView:
     """The SLA position of a ticket, for display. The next deadline is the first
     response until an agent has emailed, then the resolution."""
-    if not has_sla(ticket) or ticket.is_backdated:
+    if not (has_sla(ticket) or ticket.due_on is not None) or ticket.is_backdated:
         return SlaView("none", "")
     if ticket.status in FINISHED_STATUSES:
         due = ticket.resolution_due_at
@@ -494,7 +494,7 @@ def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime],
 def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int) -> list[SlaRow]:
     """The first response and resolution rows of the ticket page's Service level card, in the same words as the
     queue. Empty when the ticket has no clock (untriaged, or backdated: those are out of SLA figures)."""
-    if ticket.is_backdated or not has_sla(ticket):
+    if ticket.is_backdated or not (has_sla(ticket) or due_date_is_target(ticket)):
         return []
     dated = due_date_is_target(ticket)
     unanswered = ticket.status in FINISHED_STATUSES and ticket.first_responded_at is None  # nothing left to measure
