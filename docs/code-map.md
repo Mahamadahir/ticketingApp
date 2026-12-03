@@ -525,7 +525,7 @@ File: `app/approval_groups.py`
 - Functions: `add_member`, `all_groups`, `create_group`, `group_is_used_by_active_type`, `is_member`, `members_of`, `remove_member`, `rename_group`, `set_notice`, `set_pauses_sla`, `types_using`
 - Imports: `app.followers`, `app.models`
 - Imported by: `app.approvals`, `app.request_types`, `app.routers.admin`
-- Tests: `test_admin_org_pages.py`, `test_approval_groups.py`, `test_approval_reminders.py`, `test_approvals.py`, `test_entra_check.py`, `test_mailbox_on_behalf.py`, `test_outbound_mail.py`, `test_portal_home.py`, `test_portal_mailbox.py`, `test_portal_new.py`, `test_request_types.py`, `test_teams_approvals.py`
+- Tests: `test_admin_org_pages.py`, `test_approval_groups.py`, `test_approval_pauses_sla.py`, `test_approval_reminders.py`, `test_approvals.py`, `test_entra_check.py`, `test_mailbox_on_behalf.py`, `test_outbound_mail.py`, `test_portal_home.py`, `test_portal_mailbox.py`, `test_portal_new.py`, `test_request_types.py`, `test_teams_approvals.py`
 
 ### `app.approval_links`
 

@@ -192,3 +192,24 @@ def test_the_reports_leave_the_approval_wait_out_of_a_resolution_time(client, db
 def test_entering_awaiting_approval_records_no_event(client, db_session):
     ticket = waiting(client, db_session)  # only the migration records "SLA paused" for requests already waiting
     assert db_session.exec(select(TicketEvent).where(TicketEvent.ticket_id == ticket.id, TicketEvent.event_type == "sla_paused")).all() == []
+
+
+def test_a_request_waiting_for_approvers_pauses_on_the_groups_switch_and_starts_its_round_paused(client, db_session):
+    from app.approval_groups import add_member
+    from app.approvals import start_waiting_rounds
+    from app.models import User
+
+    kind = request_type(db_session, [])  # an empty group: nobody to ask yet
+    ticket = raised_and_triaged(client, db_session, kind)
+    assert ticket.status == TicketStatus.AWAITING_APPROVAL and current_approval(db_session, ticket) is None
+    assert ticket.sla_paused_at is not None  # the group's switch, as there is no round yet
+    paused_since = ticket.sla_paused_at
+
+    db_session.add(User(email="late@example.com", display_name="Late"))
+    db_session.flush()
+    add_member(db_session, db_session.get(ApprovalGroup, kind.approval_group_id), "late@example.com")
+    start_waiting_rounds(db_session)
+    db_session.commit()
+    db_session.expire_all()
+    ticket = db_session.get(Ticket, ticket.id)
+    assert current_approval(db_session, ticket).status == "pending" and ticket.sla_paused_at == paused_since  # one pause, not two

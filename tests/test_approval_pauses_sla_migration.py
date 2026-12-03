@@ -36,4 +36,5 @@ def test_requests_waiting_now_start_pausing_when_the_migration_runs(scratch):  #
     assert rows(connect, "SELECT pauses_sla FROM approvalgroup") == [(True,)]
 
     alembic("downgrade", "-1")
+    assert rows(connect, "SELECT sla_paused_at IS NULL FROM ticket WHERE id = 1") == [(True,)]
     assert rows(connect, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'pauses_sla'") == [(0,)]

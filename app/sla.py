@@ -345,7 +345,8 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int) -> SlaView:
             text += f" ({_date_label(ticket)})"
         return SlaView("breached" if late else "met", text, due, _date_which(ticket))
     if ticket.sla_paused_at is not None:  # the wait is shown, but a Due date does not move for it
-        return SlaView("paused", f"paused ({paused_text(ticket)})")
+        awaiting_user = ticket.status not in (TicketStatus.SCHEDULED, TicketStatus.AWAITING_APPROVAL)
+        return SlaView("paused", "paused (awaiting user)" if awaiting_user else f"paused ({paused_text(ticket)})")
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None:
         due, which = ticket.first_response_due_at, "first response"
     elif ticket.resolution_due_at is not None:

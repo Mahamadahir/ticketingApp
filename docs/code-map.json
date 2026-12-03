@@ -402,6 +402,7 @@
       "tests": [
         "tests/test_admin_org_pages.py",
         "tests/test_approval_groups.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",

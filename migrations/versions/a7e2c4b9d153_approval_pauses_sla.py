@@ -41,5 +41,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # The old code never pauses in Awaiting approval: the clock runs again for requests waiting now.
+    op.execute("DELETE FROM ticketevent WHERE event_type = 'sla_paused' AND detail = 'awaiting approval'")
+    op.execute("UPDATE ticket SET sla_paused_at = NULL WHERE status = 'AWAITING_APPROVAL'")
     op.drop_column('ticketapproval', 'pauses_sla')
     op.drop_column('approvalgroup', 'pauses_sla')
