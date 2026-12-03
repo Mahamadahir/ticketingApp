@@ -1,0 +1,11 @@
+  {% if escalation_is_msp %}
+  <p class="note">The escalation target for this category is the MSP: use Send to MSP above.</p>
+  {% elif escalation_team %}
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/escalate" hx-post="/tickets/{{ ticket.number }}/escalate" hx-target="main" hx-swap="innerHTML">
+    <p class="note">Goes to {{ escalation_team.name }}, unassigned. You keep access to this ticket. To hand it to a different team, use Re-assign.</p>
+    <textarea name="reason" maxlength="{{ max_message_length }}" placeholder="Why does this need escalating?" required>{{ card_values.get('reason', '') }}</textarea>
+    <button type="submit" class="btn btn-danger">Escalate to {{ escalation_team.name }}</button>
+  </form>
+  {% else %}
+  <p class="note">Cannot escalate: {{ escalation_blocked }}</p>
+  {% endif %}
