@@ -139,7 +139,7 @@ def raise_ticket(
             raise RaiseError("Classifying, assigning or backdating is only for a ticket raised for someone else")
         requester, source = creator.email.lower(), TicketSource.PORTAL
 
-    if category is not None and (impact is None or urgency is None):
+    if category is not None and (impact is None or urgency is None) and ticket_type != TicketType.MAJOR_INCIDENT:  # a major incident is always P1
         raise RaiseError("Choose the impact and urgency to classify the ticket")
     if (impact is not None or urgency is not None) and category is None:
         raise RaiseError("Choose a category to classify the ticket")
@@ -202,7 +202,7 @@ def raise_ticket(
     if category is not None:
         triage_ticket(
             session, ticket, creator, ticket_type=ticket_type, category=category,
-            impact=impact, urgency=urgency, assignee=assignee,
+            impact=impact or Level.HIGH, urgency=urgency or Level.HIGH, assignee=assignee,  # blank only for a major incident, which is always P1
         )
         if resolved_at is None:
             # No list is shown to the agent here, so everything the rules produce is made (now, or once approved);

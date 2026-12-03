@@ -146,6 +146,8 @@ from app.sla import (
     header_sla,
     queue_sla,
     sla_rows,
+    MAJOR_INCIDENT_LOCKED,
+    PriorityLocked,
     set_impact_urgency,
     sla_view,
 )
@@ -827,8 +829,8 @@ def triage(
     number: int,
     request: Request,
     ticket_type: TicketType = Form(...),
-    impact: Level = Form(...),
-    urgency: Level = Form(...),
+    impact: Optional[Level] = Form(None),
+    urgency: Optional[Level] = Form(None),
     category_id: Optional[str] = Form(None),
     agent_id: Optional[str] = Form(None),
     new_category_name: Optional[str] = Form(None, max_length=200),
@@ -845,7 +847,10 @@ def triage(
     session: Session = Depends(get_session),
 ):
     """Classifies a New ticket: type and category (which picks the team), and
-    optionally assigns it. Assignment is not required; the team can pick it up."""
+    optionally assigns it. Assignment is not required; the team can pick it up. A major incident is always P1 (#420): its
+    impact and urgency are not asked for, and are ignored when sent; any other type needs both."""
+    if ticket_type != TicketType.MAJOR_INCIDENT and (impact is None or urgency is None):
+        raise HTTPException(status_code=422, detail="Choose the impact and urgency")
     ticket = _get_ticket(session, number, user, Access.READ)
     # Lock the row and re-read it, so two people triaging at once cannot both pass
     # the check below: the second waits, then sees it is already triaged.
@@ -880,7 +885,7 @@ def triage(
             raise HTTPException(status_code=400, detail="Choose a kind of request from the list")
         triage_ticket(
             session, ticket, user, ticket_type=ticket_type, category=category,
-            impact=impact, urgency=urgency, assignee=assignee, request_type=request_type, answers=answers,
+            impact=impact or Level.HIGH, urgency=urgency or Level.HIGH, assignee=assignee, request_type=request_type, answers=answers,
         )
         # The dates after triage, as it may have changed the kind of request; the boxes are optional.
         apply_form_dates(session, ticket, user.email, required_by, due_on, due_reason)
@@ -914,6 +919,8 @@ def change_priority(
     ticket = _get_ticket(session, number, user)
     if ticket.triaged_at is None:
         raise HTTPException(status_code=400, detail="Triage the ticket first; triage sets its priority")
+    if ticket.type == TicketType.MAJOR_INCIDENT:
+        raise HTTPException(status_code=400, detail=MAJOR_INCIDENT_LOCKED)
     if ticket.status in FINISHED_STATUSES:
         # A finished ticket's SLA result must not be rewritable after the fact.
         raise HTTPException(status_code=400, detail="A resolved or closed ticket's priority can no longer be changed")
@@ -921,7 +928,11 @@ def change_priority(
         reason = clean_reason(reason, "priority")
     except TriageError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    if set_impact_urgency(session, ticket, impact, urgency, user.email, reason):
+    try:
+        changed = set_impact_urgency(session, ticket, impact, urgency, user.email, reason)
+    except PriorityLocked as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    if changed:
         ticket.updated_at = datetime.now(timezone.utc)
         log_action(session, user.email, "ticket", ticket.id, "priority_changed", f"{describe_priority(ticket)}: {reason}")
         session.commit()
@@ -2787,7 +2798,7 @@ def _fill_edit_state(ctx: dict, session: Session, ticket: Ticket, user: User, le
     )
     can_set_due = may_set_due(user, ticket, levels)
     editable = {
-        "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage, "status": can_edit_status,
+        "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage and ticket.type != TicketType.MAJOR_INCIDENT, "status": can_edit_status,
         "due": can_set_due, "required_by": can_set_required_by, "requester": may_change_requester(user, ticket, levels),
     }
     shown_files = ticket_files(session, user, levels, ticket) if files else []

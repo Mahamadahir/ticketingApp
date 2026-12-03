@@ -25,7 +25,7 @@ from app.models import (
     TicketType,
     User,
 )
-from app.sla import Level, apply_impact_urgency, describe_priority, follow_type_change, recalculate_deadlines
+from app.sla import Level, apply_impact_urgency, describe_priority, follow_type_change, make_major_incident_p1, recalculate_deadlines
 from app.ticket_service import (
     EVENT_ASSIGNED,
     EVENT_CATEGORY_CHANGED,
@@ -68,6 +68,9 @@ def change_type(session: Session, ticket: Ticket, new_type: TicketType, actor_em
     session.add(ticket)
     record_event(session, ticket, EVENT_TYPE_CHANGED, actor_email, old_type.value, new_type.value)
     _follow_type_dates(session, ticket, old_type, actor_email)
+    if new_type == TicketType.MAJOR_INCIDENT:
+        # Always P1 (#420), with an event unless it is being triaged; retyping away later keeps High/High and unlocks it.
+        make_major_incident_p1(session, ticket, actor_email)
     if new_type != TicketType.SERVICE_REQUEST and ticket.request_type_id is not None:
         # No longer a service request, so no longer one of the catalogue's kinds (and its
         # approvers have nothing to approve).
@@ -213,6 +216,8 @@ def triage_ticket(
     assignee = _assignee_for(session, team_id, assignee)
 
     now = datetime.now(timezone.utc)
+    if ticket_type == TicketType.MAJOR_INCIDENT:
+        impact = urgency = Level.HIGH  # a major incident is always P1: what was chosen is ignored
     change_type(session, ticket, ticket_type, actor_email)
     if request_type is not None and request_type.id != ticket.request_type_id:
         if ticket.type != TicketType.SERVICE_REQUEST:
@@ -245,6 +250,7 @@ def triage_ticket(
     session.add(ticket)
     # No priority event: the triaged event below carries the first priority.
     apply_impact_urgency(session, ticket, impact, urgency)
+    recalculate_deadlines(session, ticket)  # a service request's targets come from its kind of request, not the priority
 
     record_event(
         session, ticket, EVENT_TRIAGED, actor_email,

@@ -16,7 +16,7 @@ from app.models import Setting
 class SettingDef:
     key: str
     label: str
-    kind: str  # "team": a team id, empty for none; "minutes": a whole number; "percent": 1 to 99; "vote_percent": 1 to 100; "flag": on or off; "count": a whole number, 1 to 1000; "hour": a whole number, 0 to 23; "clock": a time of day written 09:00 or 17:30; "time_zone": an IANA time zone name, blank for the default; "email": one email address, blank for none; "domains": email domains separated by commas or spaces, blank for none; "emails": a list of email addresses separated by commas or spaces, blank for none; "region": one of england-and-wales, scotland, northern-ireland; "dates": a list of dates (2026-12-25, separated by commas or spaces), blank for none; "off_minutes": a whole number of minutes, 0 is off; "off_days": a whole number of days, 0 to 3650, 0 is off; "regex": a regular expression with the named groups the setting says; "reaction_map": reaction=positive|negative|neutral pairs separated by commas; "words": words or short phrases separated by commas, blank for none; "ticket_type": incident, service_request or problem; "level": low, medium or high; "note": a line of text that cannot be blank
+    kind: str  # "team": a team id, empty for none; "minutes": a whole number; "percent": 1 to 99; "vote_percent": 1 to 100; "flag": on or off; "count": a whole number, 1 to 1000; "hour": a whole number, 0 to 23; "clock": a time of day written 09:00 or 17:30; "time_zone": an IANA time zone name, blank for the default; "email": one email address, blank for none; "domains": email domains separated by commas or spaces, blank for none; "emails": a list of email addresses separated by commas or spaces, blank for none; "region": one of england-and-wales, scotland, northern-ireland; "dates": a list of dates (2026-12-25, separated by commas or spaces), blank for none; "off_minutes": a whole number of minutes, 0 is off; "off_days": a whole number of days, 0 to 3650, 0 is off; "days": a whole number of days, 1 to 3650, blank for not tracked; "regex": a regular expression with the named groups the setting says; "reaction_map": reaction=positive|negative|neutral pairs separated by commas; "words": words or short phrases separated by commas, blank for none; "ticket_type": incident, service_request or problem; "level": low, medium or high; "note": a line of text that cannot be blank
     description: str
     default: str = ""
     group: str = ""  # one of GROUP_KEYS: the group of the Settings page this belongs to, declared with the setting (a test fails if it is missing)
@@ -32,7 +32,7 @@ class SettingDef:
         match = _TRAILING_UNIT.search(self.label)
         if match:
             return "%" if match.group(1) == "percent" else match.group(1)
-        return {"minutes": "minutes", "off_minutes": "minutes", "off_days": "days", "percent": "%", "vote_percent": "%"}.get(self.kind, "")
+        return {"minutes": "minutes", "off_minutes": "minutes", "off_days": "days", "days": "days", "percent": "%", "vote_percent": "%"}.get(self.kind, "")
 
     @property
     def display_label(self) -> str:
@@ -105,6 +105,8 @@ REPLY_ATTACH_MAX_MB = "reply_attach_max_mb"
 REQUESTER_UPLOAD_TOTAL_MB = "requester_upload_total_mb"
 REPLY_HELD_FILE_HOURS = "reply_held_file_hours"
 SLA_AT_RISK_PERCENT = "sla_at_risk_percent"
+SR_FIRST_RESPONSE_MINUTES = "sr_first_response_minutes"  # service request targets (#420): what a kind of request falls back to
+SR_FULFILMENT_DAYS = "sr_fulfilment_days"
 REPORT_MAX_DAYS = "report_max_days"
 SUBJECT_ACCESS_MAX_MB = "subject_access_max_mb"
 GRAPH_SUBSCRIPTION_MINUTES = "graph_subscription_minutes"
@@ -1203,6 +1205,30 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description="The most tickets an agent can resolve together with one note. Placeholder.",
         default="50",
+    ),
+    SR_FIRST_RESPONSE_MINUTES: SettingDef(
+        key=SR_FIRST_RESPONSE_MINUTES,
+        group=GROUP_SERVICE,
+        label="Service request first response target (minutes)",
+        kind="minutes",
+        description=(
+            "How long a service request may wait for its first response when its kind of request has no target of its own "
+            "(or it has no kind: an Other request). The clock runs 24/7 and stops while the ticket is Awaiting user. "
+            "Placeholder value until the real target is agreed; blank means not tracked."
+        ),
+        default="480",
+    ),
+    SR_FULFILMENT_DAYS: SettingDef(
+        key=SR_FULFILMENT_DAYS,
+        group=GROUP_SERVICE,
+        label="Service request fulfilment target (days)",
+        kind="days",
+        description=(
+            "How many days a service request may take to fulfil when its kind of request has no target of its own (or it has "
+            "no kind: an Other request) and it has no Due date. The clock runs 24/7 and stops while the ticket is Awaiting user. "
+            "Placeholder value until the real target is agreed; blank means not tracked."
+        ),
+        default="5",
     ),
     SLA_AT_RISK_PERCENT: SettingDef(
         key=SLA_AT_RISK_PERCENT,
