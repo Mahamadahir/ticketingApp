@@ -8,7 +8,7 @@
 #     "error_category": "" | "throttled" | "timeout" | "not_found" | "access_denied" | "invalid_parameter"
 #                          | "changed_elsewhere" | "loop" | "unknown",
 #     "error": "" | the raw message }
-# Nothing here takes a script or a command from the caller: parameters are addresses and flags, checked again below.
+# Nothing here takes a script or a command from the caller: parameters are addresses and a change number, checked again below.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -45,15 +45,6 @@ function Assert-Parameter {
 function Assert-Address {
     param([string]$Value, [string]$Name)
     Assert-Parameter (($Value.Length -le 254) -and ($Value -match $AddressPattern)) "$Name is not a well-formed mail address."
-}
-
-function ConvertTo-Flag {
-    param([string]$Value, [string]$Name)
-    switch ($Value.Trim().ToLowerInvariant()) {
-        'true' { return $true }
-        'false' { return $false }
-        default { throw [System.ArgumentException]::new("$Name must be true or false.") }
-    }
 }
 
 # Throttling and timeouts are worth another try; a missing object or a refused call is not.
@@ -98,6 +89,7 @@ function Connect-Exchange {
     param([string]$Organization)
     $commands = @(
         'Get-Mailbox', 'Set-Mailbox', 'Get-Recipient',
+        'New-InboxRule', 'Get-InboxRule', 'Remove-InboxRule',
         'Get-MailboxPermission', 'Add-MailboxPermission', 'Remove-MailboxPermission',
         'Get-RecipientPermission', 'Add-RecipientPermission', 'Remove-RecipientPermission'
     )
@@ -138,6 +130,74 @@ function Get-ExistingMailbox {
     return $mailbox
 }
 
+# ---- forwarding as one inbox rule per change ----------------------------------------------------------------------------------------
+# Each change owns one rule on the owner's mailbox, found by name, so removing one never touches another or the person's own rules.
+# The name is fixed text plus the change number (checked to be digits), never anything the caller wrote.
+$ChangeIdPattern = '^[0-9]{1,18}$'
+$RuleNamePrefix = 'IT Support forwarding #'
+
+function Get-ForwardingRuleName {
+    param([string]$ChangeId)
+    Assert-Parameter ($ChangeId -match $ChangeIdPattern) 'ChangeId must be the change number (digits only).'
+    return "$RuleNamePrefix$ChangeId"
+}
+
+# Exchange reads a rule's recipients back as legacy DNs: "Name" [EX:/o=ExchangeLabs/...]. Get-Recipient takes the part inside the brackets.
+# Returns the primary address of each recipient, with $null for one that no longer exists (any other error is thrown).
+function Resolve-RuleRecipients {
+    param($Recipients)
+    $addresses = @()
+    foreach ($item in @($Recipients)) {
+        if ($null -eq $item) { continue }
+        $text = [string]$item
+        if ($text -match '\[EX:(.+)\]\s*$') { $text = $Matches[1] }
+        $addresses += , (Find-RecipientAddress $text)
+    }
+    return $addresses   # callers wrap the call in @() so one or none still reads as a list
+}
+
+# What the change's rule holds. rule_exists false means no rule of that name. redirect_count and redirect_to say who it redirects to
+# (redirect_to is the first; resolved is false when any recipient has left, so cannot be turned into an address).
+function Get-ForwardingRuleState {
+    param([string]$Mailbox, [string]$ChangeId)
+    $name = Get-ForwardingRuleName $ChangeId
+    $rule = @(Get-InboxRule -Mailbox $Mailbox -ErrorAction Stop) | Where-Object { $_.Name -ceq $name } | Select-Object -First 1
+    $state = @{ kind = 'forwarding'; rule_name = $name; rule_exists = [bool]$rule; enabled = $false; redirect_count = 0; redirect_to = ''; resolved = $true; present = $false; forwarding_to = '' }
+    if (-not $rule) { return $state }
+    $addresses = @(Resolve-RuleRecipients $rule.RedirectTo)
+    $state.enabled = [bool]$rule.Enabled
+    $state.redirect_count = $addresses.Count
+    $state.resolved = -not (@($addresses | Where-Object { -not $_ }).Count)
+    $first = $addresses | Where-Object { $_ } | Select-Object -First 1
+    if ($first) { $state.redirect_to = [string]$first; $state.forwarding_to = [string]$first }
+    return $state
+}
+
+# Is this the rule as we made it: enabled, redirecting to exactly the target? A target that has left ($Wanted is $null) is matched by a
+# rule whose one recipient no longer resolves.
+function Test-RuleRedirectsTo {
+    param($State, $Wanted)
+    if ((-not $State.rule_exists) -or ($State.redirect_count -ne 1)) { return $false }
+    if ($Wanted) { return $State.resolved -and ($State.redirect_to -ieq $Wanted) }
+    return -not $State.resolved
+}
+
+# Does this mailbox already send its mail to $Address, through ForwardingAddress or through ANY enabled inbox rule (ours or the person's own)?
+function Test-SendsMailTo {
+    param([string]$Mailbox, [string]$Address)
+    $state = Get-ForwardingState $Mailbox
+    if ($state.present -and ($state.forwarding_to -ieq $Address)) { return $true }
+    foreach ($rule in @(Get-InboxRule -Mailbox $Mailbox -ErrorAction Stop)) {
+        if (-not $rule.Enabled) { continue }
+        foreach ($list in @($rule.RedirectTo, $rule.ForwardTo, $rule.ForwardAsAttachmentTo)) {
+            if (@(Resolve-RuleRecipients $list) -contains $Address) { return $true }
+        }
+    }
+    return $false
+}
+
+# Forwarding set the old way (ForwardingAddress / ForwardingSmtpAddress): by hand on the mailbox, or by this app before it moved to inbox
+# rules. Read for the loop check and for clearing a change made the old way.
 function Get-ForwardingState {
     param([string]$Mailbox)
     $mb = Get-ExistingMailbox $Mailbox
@@ -155,7 +215,6 @@ function Get-ForwardingState {
         kind          = 'forwarding'
         present       = [bool]$to
         forwarding_to = $to
-        keep_copy     = [bool]$mb.DeliverToMailboxAndForward
         resolved      = $resolved
     }
 }

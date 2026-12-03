@@ -83,7 +83,6 @@ class ChangeRequest:
     kind: str
     owner: str
     target: str
-    keep_copy: bool = True
 
 
 def request_from_change(change: MailboxChange) -> ChangeRequest:
@@ -93,7 +92,6 @@ def request_from_change(change: MailboxChange) -> ChangeRequest:
         kind=str(change.kind),
         owner=str(change.owner_address),
         target=str(change.target_address),
-        keep_copy=bool(change.keep_copy),
     )
 
 
@@ -112,15 +110,13 @@ def job_request(request: ChangeRequest, action: str, organization: str) -> JobRe
         raise ValueError(f"Unknown kind {request.kind!r}")
     if action == "read":
         parameters = {"Organization": organization, "Kind": request.kind, "Mailbox": request.owner, "Target": request.target}
-        if request.kind == "forwarding":  # "in place" for forwarding includes the keep-a-copy setting
-            parameters["KeepCopy"] = "true" if request.keep_copy else "false"
+        if request.kind == "forwarding":  # the change's own inbox rule is found by its number
+            parameters["ChangeId"] = request.change_id
         return JobRequest(READ_RUNBOOK, parameters)
     runbook = RUNBOOKS[(request.kind, action)]
     if request.kind == "forwarding":
-        parameters = {"Organization": organization, "Mailbox": request.owner, "Target": request.target}
-        if action == "apply":
-            parameters["KeepCopy"] = "true" if request.keep_copy else "false"
-        return JobRequest(runbook, parameters)
+        # One inbox rule per change, named from the change number. The person always keeps a copy: nothing here deletes mail.
+        return JobRequest(runbook, {"Organization": organization, "Mailbox": request.owner, "Target": request.target, "ChangeId": request.change_id})
     return JobRequest(runbook, {"Organization": organization, "Mailbox": request.owner, "Trustee": request.target})
 
 

@@ -48,7 +48,7 @@ def test_the_bicep_creates_exactly_these_runbooks():
 
 @pytest.mark.parametrize(("kind", "action"), sorted(azure.RUNBOOKS))
 def test_the_job_parameters_are_the_runbooks_parameters(kind, action):
-    request = azure.ChangeRequest("7", kind, "owner@contoso.com", "target@contoso.com", keep_copy=True)
+    request = azure.ChangeRequest("7", kind, "owner@contoso.com", "target@contoso.com")
     job = azure.job_request(request, action, ORG)
     text = (RUNBOOK_DIR / f"{job.runbook}.ps1").read_text(encoding="utf-8")
     assert set(job.parameters) == set(param_names(text))
@@ -60,7 +60,8 @@ def test_the_read_job_parameters_are_the_read_runbooks_parameters(kind):
     job = azure.job_request(request, "read", ORG)
     text = (RUNBOOK_DIR / f"{job.runbook}.ps1").read_text(encoding="utf-8")
     assert set(job.parameters) <= set(param_names(text))
-    assert ("KeepCopy" in job.parameters) == (kind == "forwarding")
+    assert ("ChangeId" in job.parameters) == (kind == "forwarding")
+    assert "KeepCopy" not in job.parameters and "KeepCopy" not in text
 
 
 @pytest.mark.parametrize("path", build_runbooks.runbook_files(), ids=lambda p: p.stem)
@@ -117,40 +118,82 @@ def run(built, tmp_path, runbook, params, **scenario):
 
 
 OWNER, TARGET = "a@contoso.com", "b@contoso.com"
-FWD = {"Mailbox": OWNER, "Target": TARGET}
+THIRD = "c@contoso.com"
+FWD = {"Mailbox": OWNER, "Target": TARGET, "ChangeId": "42"}
 BOXES = {OWNER: {"forwarding": "", "keep_copy": False}}
 
 
+def rule(name, *to, enabled=True):
+    return {"name": name, "redirect_to": list(to), "enabled": enabled}
+
+
+def rules_of(state, mailbox=OWNER):
+    return [(r["name"], r["redirect_to"], r["enabled"]) for r in state["mailboxes"][mailbox]["rules"]]
+
+
+def with_rules(state, mailbox=OWNER):
+    return {mailbox: {"forwarding": "", "keep_copy": False, "rules": state["mailboxes"][mailbox]["rules"]}}
+
+
+RULE42 = rule("IT Support forwarding #42", TARGET)
+
+
 @needs_pwsh
-def test_set_forwarding_connects_as_the_managed_identity_changes_and_reads_back(built, tmp_path):
-    result, state = run(built, tmp_path, "Set-MailForwarding", {**FWD, "KeepCopy": "false"}, mailboxes=BOXES, recipients=[TARGET])
+def test_set_forwarding_makes_one_inbox_rule_connects_as_the_managed_identity_and_reads_back(built, tmp_path):
+    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET])
     assert result["outcome"] == "succeeded"
     assert result["found"]["present"] is True and result["found"]["forwarding_to"] == TARGET
-    assert result["found"]["keep_copy"] is False
-    assert state["mailboxes"][OWNER] == {"forwarding": TARGET, "keep_copy": False}
+    assert result["found"]["rule_name"] == "IT Support forwarding #42"
+    assert rules_of(state) == [("IT Support forwarding #42", [TARGET], True)]
+    assert state["mailboxes"][OWNER]["forwarding"] == ""  # Set-Mailbox is never called to forward
+    assert "Set-Mailbox" not in state["called"] and "keep_copy" not in result["found"]
     assert state["connect"] == {"managed_identity": True, "organization": ORG}
     assert state["called"][-1] == "Disconnect-ExchangeOnline"
 
 
 @needs_pwsh
-def test_set_forwarding_already_set_is_success_without_a_write(built, tmp_path):
-    boxes = {OWNER: {"forwarding": TARGET, "keep_copy": True}}
-    result, state = run(built, tmp_path, "Set-MailForwarding", {**FWD, "KeepCopy": "true"}, mailboxes=boxes, recipients=[TARGET])
-    assert result["outcome"] == "succeeded"
-    assert "Set-Mailbox" not in state["called"]
+def test_two_changes_on_one_mailbox_make_two_rules_and_removing_one_leaves_the_other(built, tmp_path):
+    first, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET, THIRD])
+    assert first["outcome"] == "succeeded"
+    second, state = run(built, tmp_path, "Set-MailForwarding", {**FWD, "Target": THIRD, "ChangeId": "43"}, mailboxes=with_rules(state), recipients=[TARGET, THIRD])
+    assert second["outcome"] == "succeeded"
+    # The newest rule goes in at the top (priority 1).
+    assert rules_of(state) == [("IT Support forwarding #43", [THIRD], True), ("IT Support forwarding #42", [TARGET], True)]
+    gone, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=with_rules(state), recipients=[TARGET, THIRD])
+    assert gone["outcome"] == "succeeded" and gone["found"]["rule_exists"] is False
+    assert rules_of(state) == [("IT Support forwarding #43", [THIRD], True)]
 
 
 @needs_pwsh
-def test_set_forwarding_keep_copy_off_is_written_as_off(built, tmp_path):
-    boxes = {OWNER: {"forwarding": TARGET, "keep_copy": True}}
-    result, state = run(built, tmp_path, "Set-MailForwarding", {**FWD, "KeepCopy": "false"}, mailboxes=boxes, recipients=[TARGET])
-    assert result["outcome"] == "succeeded" and result["found"]["keep_copy"] is False
-    assert "Set-Mailbox" in state["called"]
+def test_set_forwarding_already_set_is_success_without_a_write(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [RULE42]}}
+    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET])
+    assert result["outcome"] == "succeeded"
+    assert "New-InboxRule" not in state["called"] and "Remove-InboxRule" not in state["called"]
+    assert rules_of(state) == [("IT Support forwarding #42", [TARGET], True)]
+
+
+@needs_pwsh
+@pytest.mark.parametrize("existing", [rule("IT Support forwarding #42", TARGET, enabled=False), rule("IT Support forwarding #42", THIRD)])
+def test_set_forwarding_replaces_a_disabled_or_retargeted_rule_of_the_same_change(built, tmp_path, existing):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [existing]}}
+    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET, THIRD])
+    assert result["outcome"] == "succeeded"
+    assert rules_of(state) == [("IT Support forwarding #42", [TARGET], True)]
+
+
+@needs_pwsh
+def test_set_forwarding_leaves_the_persons_own_rules_and_other_changes_alone(built, tmp_path):
+    mine = rule("Newsletters to a folder", "someone@contoso.com")
+    other = rule("IT Support forwarding #7", THIRD)
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [mine, other]}}
+    _, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET, THIRD, "someone@contoso.com"])
+    assert [r[0] for r in rules_of(state)] == ["IT Support forwarding #42", "Newsletters to a folder", "IT Support forwarding #7"]
 
 
 @needs_pwsh
 def test_set_forwarding_that_exchange_does_not_show_is_a_mismatch(built, tmp_path):
-    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], ignore=["Set-Mailbox"])
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], ignore=["New-InboxRule"])
     assert result["outcome"] == "mismatch" and result["error_category"] == "mismatch"
     assert result["found"]["present"] is False
 
@@ -159,18 +202,20 @@ def test_set_forwarding_that_exchange_does_not_show_is_a_mismatch(built, tmp_pat
 @pytest.mark.parametrize(
     ("params", "category"),
     [
-        ({"Mailbox": "not-an-address", "Target": TARGET}, "invalid_parameter"),
-        ({"Mailbox": OWNER, "Target": "x@y.com; Remove-Mailbox -Identity z"}, "invalid_parameter"),
-        ({"Mailbox": OWNER, "Target": OWNER}, "invalid_parameter"),
-        ({"Mailbox": OWNER, "Target": TARGET, "KeepCopy": "maybe"}, "invalid_parameter"),
-        ({"Mailbox": OWNER, "Target": "ghost@contoso.com"}, "not_found"),
+        ({**FWD, "Mailbox": "not-an-address"}, "invalid_parameter"),
+        ({**FWD, "Target": "x@y.com; Remove-Mailbox -Identity z"}, "invalid_parameter"),
+        ({**FWD, "Target": OWNER}, "invalid_parameter"),
+        ({**FWD, "ChangeId": "maybe"}, "invalid_parameter"),
+        ({**FWD, "ChangeId": "42; Remove-Mailbox"}, "invalid_parameter"),
+        ({**FWD, "ChangeId": "-1"}, "invalid_parameter"),
+        ({**FWD, "Target": "ghost@contoso.com"}, "not_found"),
     ],
 )
 def test_bad_parameters_and_unknown_recipients_are_permanent_and_change_nothing(built, tmp_path, params, category):
     result, state = run(built, tmp_path, "Set-MailForwarding", params, mailboxes=BOXES, recipients=[TARGET])
     assert result["outcome"] == "permanent" and result["error_category"] == category
-    assert state["mailboxes"][OWNER] == BOXES[OWNER]
-    assert "Set-Mailbox" not in state["called"]
+    assert state["mailboxes"][OWNER] == {**BOXES[OWNER], "rules": []}
+    assert not [c for c in state["called"] if c in ("Set-Mailbox", "New-InboxRule", "Remove-InboxRule")]
 
 
 @needs_pwsh
@@ -195,7 +240,7 @@ def test_an_organization_that_is_not_an_onmicrosoft_name_is_refused_before_conne
     ],
 )
 def test_errors_are_classified_in_the_runbook(built, tmp_path, message, outcome, category):
-    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], fail={"Set-Mailbox": message})
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], fail={"New-InboxRule": message})
     assert result["outcome"] == outcome and result["error_category"] == category
     assert result["error"] == message
 
@@ -214,34 +259,89 @@ def test_an_unknown_mailbox_is_permanent_not_found(built, tmp_path):
 
 
 @needs_pwsh
-def test_clear_forwarding_removes_what_points_at_the_target(built, tmp_path):
-    boxes = {OWNER: {"forwarding": TARGET, "keep_copy": True}}
+def test_clear_forwarding_removes_the_rule_of_that_change_by_name_with_the_mailbox(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [RULE42]}}
     result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET])
-    assert result["outcome"] == "succeeded" and result["found"]["present"] is False
-    assert state["mailboxes"][OWNER] == {"forwarding": "", "keep_copy": False}
+    assert result["outcome"] == "succeeded" and result["found"]["rule_exists"] is False
+    assert rules_of(state) == [] and "Set-Mailbox" not in state["called"]
 
 
 @needs_pwsh
 def test_clear_forwarding_already_removed_is_success_without_a_write(built, tmp_path):
     result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET])
     assert result["outcome"] == "succeeded"
-    assert "Set-Mailbox" not in state["called"]
+    assert not [c for c in state["called"] if c in ("Set-Mailbox", "Remove-InboxRule")]
 
 
 @needs_pwsh
-def test_clear_forwarding_leaves_forwarding_changed_by_hand_alone(built, tmp_path):
-    boxes = {OWNER: {"forwarding": "other@contoso.com", "keep_copy": False}}
-    result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET, "other@contoso.com"])
+def test_a_repeated_apply_then_remove_is_a_no_op_the_second_time(built, tmp_path):
+    _, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET])
+    again, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=with_rules(state), recipients=[TARGET])
+    assert again["outcome"] == "succeeded" and "New-InboxRule" not in state["called"] and len(rules_of(state)) == 1
+    _, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=with_rules(state), recipients=[TARGET])
+    again, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=with_rules(state), recipients=[TARGET])
+    assert again["outcome"] == "succeeded" and "Remove-InboxRule" not in state["called"]
+
+
+@needs_pwsh
+@pytest.mark.parametrize("changed", [rule("IT Support forwarding #42", THIRD), rule("IT Support forwarding #42", TARGET, THIRD)])
+def test_clear_forwarding_leaves_a_rule_retargeted_by_hand_alone(built, tmp_path, changed):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [changed]}}
+    result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET, THIRD])
     assert result["outcome"] == "mismatch" and result["error_category"] == "changed_elsewhere"
-    assert state["mailboxes"][OWNER]["forwarding"] == "other@contoso.com"
-    assert "Set-Mailbox" not in state["called"]
+    assert rules_of(state) == [("IT Support forwarding #42", changed["redirect_to"], True)]
+    assert "Remove-InboxRule" not in state["called"]
+
+
+@needs_pwsh
+def test_a_renamed_rule_is_not_found_by_the_change_so_the_change_counts_as_removed_and_the_rule_stays(built, tmp_path):
+    renamed = rule("My own forwarding", TARGET)
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [renamed]}}
+    result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET])
+    assert result["outcome"] == "succeeded" and rules_of(state) == [("My own forwarding", [TARGET], True)]
+
+
+@needs_pwsh
+def test_clear_forwarding_never_calls_remove_with_a_full_rule_identity(built, tmp_path):
+    # The fake refuses -Mailbox together with a full identity (a backslash), as Exchange does; a name alone works.
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [RULE42]}}
+    result, _ = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET])
+    assert result["outcome"] == "succeeded"
+    text = (RUNBOOK_DIR / "Clear-MailForwarding.ps1").read_text(encoding="utf-8")
+    assert "Remove-InboxRule -Mailbox $Mailbox -Identity $ruleName" in text and "\\" not in text.split("Remove-InboxRule", 1)[1].split("\n", 1)[0]
 
 
 @needs_pwsh
 def test_clear_forwarding_that_stays_is_a_mismatch(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [RULE42]}}
+    result, _ = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET], ignore=["Remove-InboxRule"])
+    assert result["outcome"] == "mismatch"
+
+
+# A change made before the switch to inbox rules was made with ForwardingAddress; clearing it still works (remove with the LEGACY block).
+@needs_pwsh
+def test_clear_forwarding_clears_an_old_change_made_with_forwarding_address(built, tmp_path):
+    boxes = {OWNER: {"forwarding": TARGET, "keep_copy": True}}
+    result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET])
+    assert result["outcome"] == "succeeded"
+    assert state["mailboxes"][OWNER]["forwarding"] == "" and state["mailboxes"][OWNER]["keep_copy"] is False
+    assert "Set-Mailbox" in state["called"]
+
+
+@needs_pwsh
+def test_an_old_change_that_stays_after_clear_is_a_mismatch(built, tmp_path):
     boxes = {OWNER: {"forwarding": TARGET, "keep_copy": True}}
     result, _ = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET], ignore=["Set-Mailbox"])
     assert result["outcome"] == "mismatch"
+
+
+@needs_pwsh
+def test_clear_forwarding_leaves_forwarding_set_by_hand_to_someone_else_alone(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "other@contoso.com", "keep_copy": False}}
+    result, state = run(built, tmp_path, "Clear-MailForwarding", FWD, mailboxes=boxes, recipients=[TARGET, "other@contoso.com"])
+    assert result["outcome"] == "succeeded"  # not this change's forward: nothing of ours is there
+    assert state["mailboxes"][OWNER]["forwarding"] == "other@contoso.com"
+    assert "Set-Mailbox" not in state["called"]
 
 
 ACCESS = [
@@ -296,7 +396,7 @@ def test_access_runbooks_check_their_parameters(built, tmp_path, grant, remove, 
 @pytest.mark.parametrize(
     ("kind", "mailboxes", "extra", "present"),
     [
-        ("forwarding", {OWNER: {"forwarding": TARGET, "keep_copy": True}}, {}, True),
+        ("forwarding", {OWNER: {"forwarding": "", "keep_copy": False, "rules": [RULE42]}}, {}, True),
         ("forwarding", {OWNER: {"forwarding": "", "keep_copy": False}}, {}, False),
         ("full_access", BOXES, {"full_access": [[OWNER, TARGET]]}, True),
         ("full_access", BOXES, {}, False),
@@ -306,7 +406,7 @@ def test_access_runbooks_check_their_parameters(built, tmp_path, grant, remove, 
 )
 def test_read_says_what_exchange_holds_and_changes_nothing(built, tmp_path, kind, mailboxes, extra, present):
     result, state = run(
-        built, tmp_path, "Read-MailboxChange", {"Kind": kind, "Mailbox": OWNER, "Target": TARGET}, mailboxes=mailboxes, recipients=[TARGET], **extra
+        built, tmp_path, "Read-MailboxChange", {"Kind": kind, "Mailbox": OWNER, "Target": TARGET, "ChangeId": "42"}, mailboxes=mailboxes, recipients=[TARGET], **extra
     )
     assert result["outcome"] == "succeeded" and result["found"]["present"] is present
     assert not [c for c in state["called"] if c.startswith(("Set-", "Add-", "Remove-"))]
@@ -326,12 +426,14 @@ def test_read_refuses_an_unknown_kind(built, tmp_path):
 @pytest.mark.parametrize("kind", ["MailContact", "MailUser", "MailUniversalDistributionGroup"])
 def test_only_mailboxes_of_the_organisation_can_be_targeted(built, tmp_path, runbook, kind):
     params = {"Mailbox": OWNER, "Target" if runbook == "Set-MailForwarding" else "Trustee": "c@outside.example.com"}
+    if runbook == "Set-MailForwarding":
+        params["ChangeId"] = "42"
     result, state = run(
         built, tmp_path, runbook, params, mailboxes=BOXES, recipients=["c@outside.example.com"],
         recipient_types={"c@outside.example.com": kind},
     )
     assert result["outcome"] == "permanent" and result["error_category"] == "invalid_parameter"
-    assert not [c for c in state["called"] if c.startswith(("Set-", "Add-"))]
+    assert not [c for c in state["called"] if c.startswith(("Set-", "Add-", "New-"))]
 
 
 @needs_pwsh
@@ -340,23 +442,31 @@ def test_a_shared_mailbox_can_be_a_forwarding_target(built, tmp_path):
     assert result["outcome"] == "succeeded"
 
 
-GONE = {"Mailbox": OWNER, "Target": "gone@contoso.com"}
+GONE = {"Mailbox": OWNER, "Target": "gone@contoso.com", "ChangeId": "42"}
 
 
 @needs_pwsh
-def test_clear_forwarding_clears_a_stale_forward_when_the_target_has_left(built, tmp_path):
-    boxes = {OWNER: {"forwarding": "gone@contoso.com", "keep_copy": True}}  # no longer a recipient: it cannot be resolved
+def test_clear_forwarding_removes_a_stale_rule_when_the_target_has_left(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [rule("IT Support forwarding #42", "gone@contoso.com")]}}  # cannot be resolved
     result, state = run(built, tmp_path, "Clear-MailForwarding", GONE, mailboxes=boxes)
-    assert result["outcome"] == "succeeded" and result["found"]["present"] is False
+    assert result["outcome"] == "succeeded" and result["found"]["rule_exists"] is False
+    assert rules_of(state) == []
+
+
+@needs_pwsh
+def test_clear_forwarding_clears_an_old_stale_forward_when_the_target_has_left(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "gone@contoso.com", "keep_copy": True}}  # LEGACY: no longer a recipient, so it cannot be resolved
+    result, state = run(built, tmp_path, "Clear-MailForwarding", GONE, mailboxes=boxes)
+    assert result["outcome"] == "succeeded"
     assert state["mailboxes"][OWNER]["forwarding"] == ""
 
 
 @needs_pwsh
-def test_clear_forwarding_with_a_departed_target_still_leaves_someone_elses_forward_alone(built, tmp_path):
-    boxes = {OWNER: {"forwarding": "other@contoso.com", "keep_copy": True}}
+def test_clear_forwarding_with_a_departed_target_still_leaves_someone_elses_rule_alone(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [rule("IT Support forwarding #42", "other@contoso.com")]}}
     result, state = run(built, tmp_path, "Clear-MailForwarding", GONE, mailboxes=boxes, recipients=["other@contoso.com"])
     assert result["outcome"] == "mismatch" and result["error_category"] == "changed_elsewhere"
-    assert "Set-Mailbox" not in state["called"]
+    assert "Remove-InboxRule" not in state["called"]
 
 
 @needs_pwsh
@@ -380,31 +490,60 @@ def test_removing_access_for_someone_who_has_left_is_reported_removed(built, tmp
 @needs_pwsh
 @pytest.mark.parametrize("kind", azure.KINDS)
 def test_read_for_a_target_who_has_left_says_nothing_is_held(built, tmp_path, kind):
-    result, _ = run(built, tmp_path, "Read-MailboxChange", {"Kind": kind, "Mailbox": OWNER, "Target": "gone@contoso.com"}, mailboxes=BOXES)
+    result, _ = run(built, tmp_path, "Read-MailboxChange", {"Kind": kind, "Mailbox": OWNER, "Target": "gone@contoso.com", "ChangeId": "42"}, mailboxes=BOXES)
     assert result["outcome"] == "succeeded" and result["found"]["present"] is False and result["found"]["target_not_found"] is True
 
 
 @needs_pwsh
 def test_status_numbers_inside_other_text_are_not_taken_for_http_errors(built, tmp_path):
     message = "Something is wrong with user503@contoso.com and object 429"
-    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], fail={"Set-Mailbox": message})
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], fail={"New-InboxRule": message})
     assert result["error_category"] == "unknown"
     gate, _ = run(
         built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET],
-        fail={"Set-Mailbox": "The remote server returned an error: (503) Server Unavailable."},
+        fail={"New-InboxRule": "The remote server returned an error: (503) Server Unavailable."},
     )
     assert gate["error_category"] == "timeout"
 
 
+
+
 @needs_pwsh
-@pytest.mark.parametrize(("keep_copy_on_exchange", "asked", "present"), [(True, "true", True), (False, "true", False), (False, "false", True)])
-def test_read_of_forwarding_includes_the_copy_setting_when_asked(built, tmp_path, keep_copy_on_exchange, asked, present):
-    boxes = {OWNER: {"forwarding": TARGET, "keep_copy": keep_copy_on_exchange}}
-    result, _ = run(built, tmp_path, "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": OWNER, "Target": TARGET, "KeepCopy": asked}, mailboxes=boxes, recipients=[TARGET])
-    assert result["found"]["present"] is present
+@pytest.mark.parametrize(
+    ("rule_present", "enabled", "target_in_rule", "present"),
+    [(True, True, TARGET, True), (False, True, TARGET, False), (True, False, TARGET, False), (True, True, THIRD, False)],
+    ids=["present", "no rule", "disabled", "retargeted"],
+)
+def test_read_of_forwarding_is_the_changes_rule_enabled_and_redirecting_to_the_target(built, tmp_path, rule_present, enabled, target_in_rule, present):
+    rules = [rule("IT Support forwarding #42", target_in_rule, enabled=enabled)] if rule_present else []
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": rules}}
+    result, state = run(built, tmp_path, "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": OWNER, "Target": TARGET, "ChangeId": "42"}, mailboxes=boxes, recipients=[TARGET, THIRD])
+    assert result["outcome"] == "succeeded" and result["found"]["present"] is present
+    assert not [c for c in state["called"] if c.startswith(("Set-", "New-", "Remove-"))]
 
 
-# ---- a forwarding loop is refused (#325) ----------------------------------------------------------------------------------
+@needs_pwsh
+def test_read_of_forwarding_for_a_target_who_has_left_counts_a_rule_that_no_longer_resolves(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False, "rules": [rule("IT Support forwarding #42", "gone@contoso.com")]}}
+    result, _ = run(built, tmp_path, "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": OWNER, "Target": "gone@contoso.com", "ChangeId": "42"}, mailboxes=boxes)
+    assert result["found"]["present"] is True and result["found"]["target_not_found"] is True
+
+
+@needs_pwsh
+def test_read_of_forwarding_needs_the_change_id(built, tmp_path):
+    result, _ = run(built, tmp_path, "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": OWNER, "Target": TARGET}, mailboxes=BOXES, recipients=[TARGET])
+    assert result["outcome"] == "permanent" and result["error_category"] == "invalid_parameter"
+
+
+@needs_pwsh
+def test_read_of_an_old_change_made_with_forwarding_address_still_says_present(built, tmp_path):
+    # LEGACY: so a removal that got no answer is never settled as "removed" while the old forward is still there.
+    boxes = {OWNER: {"forwarding": TARGET, "keep_copy": True}}
+    result, _ = run(built, tmp_path, "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": OWNER, "Target": TARGET, "ChangeId": "42"}, mailboxes=boxes, recipients=[TARGET])
+    assert result["found"]["present"] is True and result["found"]["via"] == "forwarding_address"
+
+
+# ---- a forwarding loop is refused (#325, #403) ----------------------------------------------------------------------------------
 
 
 @needs_pwsh
@@ -414,17 +553,34 @@ def test_set_forwarding_is_refused_as_a_loop_when_the_target_already_forwards_ba
     result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes)
     assert result["outcome"] == "permanent" and result["error_category"] == "loop"
     assert "loop" in result["error"] and TARGET in result["error"] and OWNER in result["error"]
-    assert state["mailboxes"] == boxes and "Set-Mailbox" not in state["called"]
+    assert rules_of(state) == [] and "Set-Mailbox" not in state["called"] and "New-InboxRule" not in state["called"]
     assert state["called"][-1] == "Disconnect-ExchangeOnline"
 
 
 @needs_pwsh
+@pytest.mark.parametrize("name", ["IT Support forwarding #9", "Forward everything home"])
+def test_set_forwarding_is_refused_as_a_loop_through_one_of_the_targets_inbox_rules(built, tmp_path, name):
+    # Ours (another change) or the person's own: both would send the owner's mail straight back.
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": "", "keep_copy": False, "rules": [rule(name, OWNER)]}}
+    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes)
+    assert result["outcome"] == "permanent" and result["error_category"] == "loop"
+    assert rules_of(state) == [] and "New-InboxRule" not in state["called"]
+
+
+@needs_pwsh
+def test_a_disabled_rule_on_the_target_is_not_a_loop(built, tmp_path):
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": "", "keep_copy": False, "rules": [rule("Old", OWNER, enabled=False)]}}
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes)
+    assert result["outcome"] == "succeeded"
+
+
+@needs_pwsh
 def test_set_forwarding_allows_a_chain_and_a_target_that_forwards_nowhere(built, tmp_path):
-    third = "c@contoso.com"
-    boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": third, "keep_copy": True}}
-    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, recipients=[third])  # A to B, and B already to C
-    assert result["outcome"] == "succeeded" and state["mailboxes"][OWNER]["forwarding"] == TARGET
-    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET])
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": THIRD, "keep_copy": True}}
+    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, recipients=[THIRD])  # A to B, and B already to C
+    assert result["outcome"] == "succeeded" and rules_of(state) == [("IT Support forwarding #42", [TARGET], True)]
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": "", "keep_copy": False, "rules": [rule("Mine", THIRD)]}}
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, recipients=[THIRD])
     assert result["outcome"] == "succeeded"
 
 
@@ -432,5 +588,5 @@ def test_set_forwarding_allows_a_chain_and_a_target_that_forwards_nowhere(built,
 def test_the_loop_check_only_reads_the_target(built, tmp_path):
     boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": "", "keep_copy": False}}
     _, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes)
-    assert state["called"].count("Set-Mailbox") == 1  # the one write is the owner's own forwarding
-    assert state["mailboxes"][TARGET] == {"forwarding": "", "keep_copy": False}
+    assert state["called"].count("New-InboxRule") == 1  # the one write is the owner's own rule
+    assert state["mailboxes"][TARGET] == {"forwarding": "", "keep_copy": False, "rules": []}
