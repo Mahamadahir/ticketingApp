@@ -242,7 +242,7 @@ def test_confirming_attaches_the_files_to_the_message_and_the_email_carries_them
     assert all(f.uploaded_by_id is not None and storage.exists(f.blob_key) for f in files)
     assert held(db_session) == [] and db_session.exec(select(PendingBlobDelete)).all() == []  # in use now, so they stay
     row = db_session.exec(select(OutboundEmail).where(OutboundEmail.kind == outbox.REPLY)).one()
-    assert row.attachment_ids == ",".join(str(f.id) for f in files)
+    assert row.attachment_ids == [f.id for f in files]
 
     built = mail.build_message_mail(db_session, row)
     assert [(n, t, d) for n, t, d in built.files] == [("quote.pdf", "application/pdf", PDF), ("jam.png", "image/png", PNG)]
@@ -455,7 +455,7 @@ def test_when_the_person_chose_teams_and_email_the_email_copy_carries_the_file(p
 
     [email] = db_session.exec(select(OutboundEmail)).all()
     file = db_session.exec(select(Attachment).where(Attachment.message_id == message.id)).one()
-    assert email.attachment_ids == str(file.id) and len(db_session.exec(select(TeamsPost)).all()) == 1
+    assert email.attachment_ids == [file.id] and len(db_session.exec(select(TeamsPost)).all()) == 1
     assert [name for name, _, _ in mail.build_message_mail(db_session, email).files] == ["quote.pdf"]
 
 

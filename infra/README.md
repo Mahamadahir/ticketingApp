@@ -14,7 +14,7 @@ so expect a round of fixes on the first `what-if`.
 | `network` | VNet, a subnet for Container Apps, a delegated subnet and private DNS zone for Postgres |
 | `monitoring` | Log Analytics workspace, Application Insights, action group (email) |
 | `registry` | Container registry (Basic); each app identity can pull |
-| `postgres` | PostgreSQL 16 Flexible Server, private access only, point-in-time restore |
+| `postgres` | PostgreSQL 16 Flexible Server, private access only, point-in-time restore; allow-lists the `pg_trgm` extension (`azure.extensions`) that the search indexes need |
 | `storage` | Private blob container `attachments`, no account keys, lifecycle: cool tier after `attachmentsCoolAfterDays` (365), old versions dropped after 90 days |
 | `keyvault` | Key Vault (RBAC) holding the database URL, session secret and other secrets |
 | `container-apps-environment` | VNet-injected environment wired to Log Analytics |
