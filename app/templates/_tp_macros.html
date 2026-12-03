@@ -31,3 +31,14 @@
 <a class="btn" href="/tickets/{{ ticket.number }}#{{ box }}"
    hx-get="/tickets/{{ ticket.number }}" hx-target="#{{ box }}" hx-select="#{{ box }}" hx-swap="outerHTML" hx-push-url="false">Cancel</a>
 {% endmacro %}
+
+{# The inline edit form of a box row (type, category, priority, status, Required by, Due date, a file's name): the form that posts to
+   `action` and swaps the page, the fields given in the call block, then Save (left out with save=false, for the status form whose
+   buttons are the fields) and Cancel. `doing` is what the presence strip says about the agent while it is open.
+   Use: {% call edit_form(action, box, doing) %}...fields...{% endcall %} #}
+{% macro edit_form(action, box, doing, save=true) %}
+<form class="tp-form tp-edit" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="main" hx-swap="innerHTML" data-doing="{{ doing }}">
+  {{ caller() }}
+  <div class="tp-edit-actions">{% if save %}<button type="submit" class="btn btn-primary">Save</button>{% endif %}{{ cancel_edit(box) }}</div>
+</form>
+{% endmacro %}

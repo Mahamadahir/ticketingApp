@@ -1,0 +1,87 @@
+{# The Service level box. #}
+{% from "_tp_macros.html" import pencil, cancel_edit, edit_form with context %}
+  {# 3. Service level: the clocks, Due and Required by, the status, and the hold. #}
+  <section class="card tp-card tp-box" id="box-sla" aria-labelledby="sla-heading">
+    <h2 id="sla-heading">Service level</h2>
+    {% if sla_rows or acknowledged %}
+    <ul class="tp-rows">
+      {% for row in sla_rows %}<li><span>{{ row.label }}</span><span class="chip t-{{ row.tone }}">{{ row.text }}</span></li>{% endfor %}
+      {% if acknowledged %}<li><span>Acknowledged</span><span class="chip t-blue">{{ acknowledged.short }}</span></li>{% endif %}
+    </ul>
+    {% if acknowledged %}<p class="note">{{ acknowledged.line }}</p>{% endif %}
+    {% else %}
+    <p class="muted">{{ sla_chip.text }}.</p>
+    {% endif %}
+    {% if sla.state != "none" %}
+    <p class="sla sla-{{ sla.state }}">SLA: {{ sla.text }}{% if sla.due %} (due {{ sla.due|local_time }}){% endif %}</p>
+    {% endif %}
+    <dl class="dl tp-dl">
+      <dt>Status</dt>
+      {% if editing == "status" %}
+      <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/status", "box-sla", "changing the status", save=false) %}
+        <div class="tp-status-buttons">
+          {% for s in statuses %}
+          {% if s.value == "resolved" %}<button type="button" disabled class="button-active">resolved</button>
+          {% elif s.value == "closed" and can_close %}<button type="button" disabled class="button-outline" title="Use Close in the ticket actions: it needs notes and emails the requester">closed</button>{% else %}
+          <button type="submit" name="status" value="{{ s.value }}" class="{{ 'button-active' if ticket.status == s else 'button-outline' }}">{{ s|status_label }}</button>{% endif %}
+          {% endfor %}
+        </div>
+        {% if ticket.type.value == "service_request" %}
+        <label>Scheduled needs a date: Due
+          <input type="date" name="due_on" value="{{ ticket.due_on.isoformat() if ticket.due_on else "" }}" /></label>
+        <label>Why the date is being moved (only if you change it)
+          <input type="text" name="due_reason" maxlength="500" /></label>
+        {% else %}
+        <label>Scheduled for (the day it comes back to Open; never an SLA target, the SLA clock is paused meanwhile)
+          <input type="date" name="due_on" value="{{ ticket.scheduled_for.isoformat() if ticket.scheduled_for else "" }}" /></label>
+        <label>Why it is Scheduled (required; a new reason if you move the date, for example: user busy until Friday)
+          <input type="text" name="due_reason" maxlength="500" /></label>
+        {% endif %}
+        <p class="note">Resolve is an action above: it takes notes and emails the requester.</p>
+      {% endcall %}</dd>
+      {% else %}
+      <dd class="tp-val"><span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>{% if editable.status %}{{ pencil("box-sla", "status", "status") }}{% endif %}</dd>
+      {% endif %}
+
+      {% if ticket.type.value == "service_request" and (ticket.required_by or can_set_required_by) %}
+      <dt>Required by</dt>
+      {% if editing == "required_by" %}
+      <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/required-by", "box-sla", "setting Required by") %}
+        <label>Required by ({{ "recorded only: a backdated ticket has no SLA, so a past date is allowed" if ticket.is_backdated else "Due follows it unless you have set Due by hand; not in the past, UTC" }}; blank to remove)
+          <input type="date" name="required_by" value="{{ ticket.required_by.isoformat() if ticket.required_by else "" }}" /></label>
+      {% endcall %}</dd>
+      {% else %}
+      <dd class="tp-val"><span>{{ ticket.required_by.isoformat() if ticket.required_by else "Not set" }}</span>{% if editable.required_by %}{{ pencil("box-sla", "required_by", "Required by") }}{% endif %}</dd>
+      {% endif %}
+      {% endif %}
+
+      {% if ticket.type.value == "service_request" and (ticket.due_on or can_set_due) %}
+      <dt>Due</dt>
+      {% if editing == "due" %}
+      <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/due", "box-sla", "setting the Due date") %}
+        <label>Due (the SLA target is the end of this day in {{ requester_zone }}; never after Required by; blank puts it back to the default)
+          <input type="date" name="due_on" value="{{ ticket.due_on.isoformat() if ticket.due_on else "" }}" /></label>
+        <label>Why Due is being moved (required when it changes)
+          <input type="text" name="due_reason" maxlength="500" /></label>
+      {% endcall %}</dd>
+      {% else %}
+      <dd class="tp-val"><span>{{ ticket.due_on.isoformat() ~ ", end of day" if ticket.due_on else "Not set" }}</span>{% if editable.due %}{{ pencil("box-sla", "due", "Due date") }}{% endif %}</dd>
+      {% endif %}
+      {% endif %}
+      {% if ticket.scheduled_for and ticket.type.value != "service_request" %}<dt>Scheduled for</dt><dd>{{ ticket.scheduled_for.isoformat() }}{% if ticket.scheduled_reason %}: {{ ticket.scheduled_reason }}{% endif %}</dd>{% endif %}
+      {% if ticket.resolved_at %}<dt>Resolved</dt><dd>{{ ticket.resolved_at|local_time }}</dd>{% endif %}
+    </dl>
+    {% if ticket.due_on and ticket.type.value == "service_request" %}<p class="note">The SLA target is the end of the Due day in {{ requester_zone }}.</p>{% endif %}
+
+    {% if can_work and ticket.msp_hold %}
+    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/msp-hold/release" hx-post="/tickets/{{ ticket.number }}/msp-hold/release" hx-target="main" hx-swap="innerHTML">
+      <p class="note"><b>On hold:</b> kept out of the automatic MSP handoff until someone releases it.</p>
+      {% if can_release_hold %}<button type="submit" class="btn">Release the hold</button>{% endif %}
+    </form>
+    {% elif can_hold %}
+    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/msp-hold" hx-post="/tickets/{{ ticket.number }}/msp-hold" hx-target="main" hx-swap="innerHTML">
+      <p class="note">Hold keeps this ticket out of the automatic MSP handoff. It lasts until you or someone else releases it.</p>
+      <button type="submit" class="btn">Hold (keep out of the MSP handoff)</button>
+    </form>
+    {% endif %}
+  </section>
