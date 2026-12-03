@@ -186,8 +186,8 @@ def _lines(change: MailboxChange, ticket: Ticket, session: Session) -> dict[str,
     requester_zone = zone_for_email(session, ticket.requester_email)
     owner, target = _name(session, change.owner_address), _name(session, change.target_address)
     owner_copy = (
-        "A copy stays in your mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in your Outlook rules; if you delete or move "
-        "it, the forwarding stops."
+        "A copy stays in your mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in your Outlook rules; if you delete or turn off "
+        "this rule, the forwarding stops."
         if change.kind == "forwarding" else ""
     )
     on_behalf = _on_behalf(session, change, ticket)
@@ -201,7 +201,7 @@ def _lines(change: MailboxChange, ticket: Ticket, session: Session) -> dict[str,
         # What the requester is told: in their own mailbox's words, or (someone else's mailbox) in the owner's.
         "copy_text": (
             (f"A copy stays in {owner}'s mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in {owner}'s Outlook rules; if it is "
-             "deleted or moved, the forwarding stops.")
+             "deleted or turned off, the forwarding stops.")
             if on_behalf and change.kind == "forwarding" else owner_copy
         ),
     }

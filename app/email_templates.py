@@ -638,7 +638,7 @@ REGISTRY: dict[str, TemplateDef] = {
             description=(
                 "Sent to the person whose mailbox was changed when a scheduled mailbox change (mail forwarding, Full access or "
                 "Send As) has been made. It goes under the request's own subject. {change} is the sentence for the kind of change "
-                "(for forwarding: 'Mail sent to you is now going to Jane Smith as well'); {copy_text} says a copy of forwarded mail stays in the mailbox and that a rule whose name starts with IT Support forwarding now appears in their Outlook rules (deleting or moving it stops the forward; "
+                "(for forwarding: 'Mail sent to you is now going to Jane Smith as well'); {copy_text} says a copy of forwarded mail stays in the mailbox and that a rule whose name starts with IT Support forwarding now appears in their Outlook rules (deleting or turning it off stops the forward; "
                 "empty for the other kinds); {link} opens the request, where they can stop "
                 "it early."
             ),
@@ -651,7 +651,7 @@ REGISTRY: dict[str, TemplateDef] = {
             required=("until",),
             sample={
                 **_COMMON_SAMPLE, "change": "Mail sent to you is now going to Jane Smith as well", "target": "Jane Smith",
-                "until": "12 Jan 2027 17:00 GMT", "copy_text": "A copy stays in your mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in your Outlook rules; if you delete or move it, the forwarding stops.",
+                "until": "12 Jan 2027 17:00 GMT", "copy_text": "A copy stays in your mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in your Outlook rules; if you delete or turn off this rule, the forwarding stops.",
                 "link": "https://tickets.example/portal/1042",
             },
         ),
