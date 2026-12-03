@@ -9,7 +9,7 @@ Status: **not done; owner to do by hand later.** On staging, the robot may chang
 **test accounts only**. Production's scope is still to be decided (see the end).
 
 Why not a built-in role: Exchange Administrator can change almost anything in Exchange. Exchange Recipient Administrator
-is smaller but can still create, change and delete any recipient in the tenant. The app needs nine commands.
+is smaller but can still create, change and delete any recipient in the tenant. The app needs twelve commands.
 
 Source: Microsoft, "App-only authentication for unattended scripts", step 5, option 2 ("Assign custom role groups to the
 application using service principals", recommended to "restrict the available commands" and "limit which recipients can
@@ -28,7 +28,10 @@ be modified"): https://learn.microsoft.com/powershell/exchange/app-only-auth-pow
 |---|---|
 | `Get-Recipient` | `Identity` |
 | `Get-Mailbox` | `Identity` |
-| `Set-Mailbox` | `Identity`, `ForwardingAddress`, `ForwardingSmtpAddress`, `DeliverToMailboxAndForward` |
+| `Set-Mailbox` | `Identity`, `ForwardingAddress`, `ForwardingSmtpAddress`, `DeliverToMailboxAndForward` (only to clear a forward made the old way, see below) |
+| `New-InboxRule` | `Mailbox`, `Name`, `RedirectTo`, `StopProcessingRules`, `Force` |
+| `Get-InboxRule` | `Mailbox`, `Identity` |
+| `Remove-InboxRule` | `Mailbox`, `Identity`, `Confirm` |
 | `Get-MailboxPermission` | `Identity`, `User` |
 | `Add-MailboxPermission` / `Remove-MailboxPermission` | `Identity`, `User`, `AccessRights`, `InheritanceType` |
 | `Get-RecipientPermission` | `Identity`, `Trustee` |
@@ -61,12 +64,13 @@ New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $MI_ID -PrincipalId 
 
 ```powershell
 Connect-ExchangeOnline -UserPrincipalName <your admin account>
-$cmds = 'Get-Recipient','Get-Mailbox','Set-Mailbox','Get-MailboxPermission','Add-MailboxPermission',
+$cmds = 'Get-Recipient','Get-Mailbox','Set-Mailbox','New-InboxRule','Get-InboxRule','Remove-InboxRule',
+        'Get-MailboxPermission','Add-MailboxPermission',
         'Remove-MailboxPermission','Get-RecipientPermission','Add-RecipientPermission','Remove-RecipientPermission'
 foreach ($c in $cmds) { Get-ManagementRole -Cmdlet $c | Select-Object @{n='Cmdlet';e={$c}}, Name }
 ```
 
-Expected: one built-in role, very likely **Mail Recipients**, holds all nine. If they are split across roles, make one
+Expected: one built-in role, very likely **Mail Recipients**, holds all twelve. If they are split across roles, make one
 custom role per parent (steps 3 to 5 for each) and put them all in the role group in step 7.
 
 ### 3. Create the custom role
@@ -81,7 +85,7 @@ New-ManagementRole -Name 'Ticketing Mailbox Changes' -Parent 'Mail Recipients'
 Get-ManagementRoleEntry 'Ticketing Mailbox Changes\*' |
   Where-Object { $cmds -notcontains $_.Name } |
   ForEach-Object { Remove-ManagementRoleEntry -Identity "$($_.Role)\$($_.Name)" -Confirm:$false }
-Get-ManagementRoleEntry 'Ticketing Mailbox Changes\*' | Select-Object Name   # should list exactly the nine
+Get-ManagementRoleEntry 'Ticketing Mailbox Changes\*' | Select-Object Name   # should list exactly the twelve
 ```
 
 ### 5. Trim the parameters
@@ -92,6 +96,12 @@ on the entry first (`(Get-ManagementRoleEntry 'Ticketing Mailbox Changes\Set-Mai
 
 ```powershell
 $common = 'ErrorAction','WarningAction','Confirm','Verbose','Debug'
+# The three inbox rule entries: the parent entries have no Debug or Verbose (and Get-InboxRule no Confirm), so their lists are written out in full.
+$explicit = @{
+  'New-InboxRule'    = @('Mailbox','Name','RedirectTo','StopProcessingRules','Force','ErrorAction','WarningAction','Confirm')
+  'Get-InboxRule'    = @('Mailbox','Identity','ErrorAction','WarningAction')
+  'Remove-InboxRule' = @('Mailbox','Identity','Confirm','ErrorAction','WarningAction')
+}
 $params = @{
   'Get-Recipient'              = @('Identity')
   'Get-Mailbox'                = @('Identity')
@@ -103,12 +113,13 @@ $params = @{
   'Add-RecipientPermission'    = @('Identity','Trustee','AccessRights')
   'Remove-RecipientPermission' = @('Identity','Trustee','AccessRights')
 }
-foreach ($c in $params.Keys) {
-  Set-ManagementRoleEntry "Ticketing Mailbox Changes\$c" -Parameters ($params[$c] + $common)
+foreach ($c in ($params.Keys + $explicit.Keys)) {
+  $list = if ($explicit.ContainsKey($c)) { $explicit[$c] } else { $params[$c] + $common }
+  Set-ManagementRoleEntry "Ticketing Mailbox Changes\$c" -Parameters $list
 }
 ```
 
-The important one is `Set-Mailbox`: with this list the robot can change forwarding and nothing else on a mailbox.
+The important ones are `Set-Mailbox` and `New-InboxRule`: with these lists the robot can change forwarding and nothing else on a mailbox. Forwarding is made with one **inbox rule for each change** (`New-InboxRule -RedirectTo`, named "IT Support forwarding #<change id>", at the top, never deleting mail), so several forwards on one mailbox work and removing one touches no other; the person sees the rule in Outlook's Rules. `Set-Mailbox` stays only to clear a forward made the old way (before inbox rules): see "Roles that already exist" below.
 
 ### 6. Limit which mailboxes it can change (the write scope)
 
@@ -135,12 +146,35 @@ New-ServicePrincipal -AppId '<robot application id>' -ObjectId '<mailboxAutomati
 Add-RoleGroupMember -Identity 'Ticketing Mailbox Changes (staging)' -Member '<mailboxAutomationIdentityPrincipalId>'
 ```
 
+## Roles that already exist (staging, since 26 Nov 2026): add the three inbox rule commands
+
+The custom role was created before forwarding moved to inbox rules (#403) and holds only the nine older commands, so the new
+ones go in with `Add-ManagementRoleEntry` (the entry must already exist in the role's parent role, Mail Recipients, and the parameters can only be a subset of the parent's entry;
+`-Parameters` gives the trimmed list directly, as in step 5). Tested by hand on the tenant on 3 Dec 2026 with an admin account, not the robot:
+`Get-ManagementRole -Cmdlet` puts all three in **Mail Recipients**, the custom role's parent.
+
+`-Parameters` is the whole list. These exact lines were run on the staging tenant on 3 Dec 2026 and are what the staging role
+holds now. The Mail Recipients parent entries have no `Debug` or `Verbose` (and `Get-InboxRule` has no `Confirm`), so those are
+not in the lists, and a name listed twice is refused (`Remove-InboxRule` already lists `Confirm`):
+
+```powershell
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\New-InboxRule'    -Parameters 'Mailbox','Name','RedirectTo','StopProcessingRules','Force','ErrorAction','WarningAction','Confirm'
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Get-InboxRule'    -Parameters 'Mailbox','Identity','ErrorAction','WarningAction'
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Remove-InboxRule' -Parameters 'Mailbox','Identity','Confirm','ErrorAction','WarningAction'
+```
+
+Keep `Set-Mailbox` (the forwarding parameters) for now: `Clear-MailForwarding` still uses it
+to clear a forward that was made the old way, until none is live; then it can be removed from the role and the runbook.
+
+Forwarding set by hand on a mailbox (`ForwardingAddress` / `ForwardingSmtpAddress`) is left alone by the app, except that
+the loop check reads it.
+
 ## Check it
 
-1. `Get-ManagementRoleEntry 'Ticketing Mailbox Changes\*' | Format-Table Name, Parameters` shows the nine commands and
+1. `Get-ManagementRoleEntry 'Ticketing Mailbox Changes\*' | Format-Table Name, Parameters` shows the twelve commands and
    their trimmed parameters.
 2. Run each runbook from the Automation account (or through the app with the switch on) against two test accounts:
-   set and clear forwarding (with and without a copy), grant and remove full access, grant and remove Send As, and a read.
+   set and clear forwarding (two forwards on one mailbox at once, then remove one), grant and remove full access, grant and remove Send As, and a read.
    Each should report succeeded and read back correctly.
 3. Try a change on a mailbox **outside** the group: it must fail as access denied (the app records it as permanent).
 4. Permission changes in Exchange are not instant. If a runbook fails with access denied straight after setup, wait and

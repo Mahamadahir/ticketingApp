@@ -147,10 +147,15 @@ def test_both_people_get_the_started_emails_and_the_requester_sees_a_note(db_ses
     assert any("A copy stays" in m.body for m in requester_visible_messages(db_session, reload(db_session, ticket)))
 
 
-def test_keep_copy_off_says_so_in_the_requesters_email(db_session, fake_exchange, dev_mail):
-    ticket, change = schedule(db_session, keep_copy=False)
+
+
+def test_the_requesters_email_says_a_copy_stays_and_that_an_outlook_rule_appears(db_session, fake_exchange, dev_mail):
+    ticket, change = schedule(db_session)
+    assert change.keep_copy is True  # new rows always store it (#403); there is no way to ask for no copy
     run(db_session, change.starts_at + timedelta(minutes=1))
-    assert "Your mailbox is **not** keeping a copy." in notes(db_session, ticket, visible=True)[-1].body
+    body = notes(db_session, ticket, visible=True)[-1].body
+    assert "A copy stays in your mailbox." in body and "not** keeping" not in body
+    assert 'rule whose name starts with "IT Support forwarding"' in body and "Outlook rules" in body and "the forwarding stops" in body
 
 
 def test_the_scheduled_morning_job_leaves_a_ticket_with_a_pending_change_alone(db_session):

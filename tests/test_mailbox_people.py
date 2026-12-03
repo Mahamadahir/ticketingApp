@@ -45,8 +45,8 @@ def form(kind, oids, **extra):
     """The portal form as it posts: one `target_object_id` and `target_name` for each person chosen (a chip each)."""
     end_date, end_time = later(30)
     data = {
-        "request_type_id": kind.id, "target_object_id": list(oids), "target_name": [f"Name of {o}" for o in oids], "keep_copy": "on",
-        "start_mode": "now", "end_date": end_date, "end_time": end_time, "full_access": "on", "confirm_access": "1", "confirm_no_copy": "1",
+        "request_type_id": kind.id, "target_object_id": list(oids), "target_name": [f"Name of {o}" for o in oids],
+        "start_mode": "now", "end_date": end_date, "end_time": end_time, "full_access": "on", "confirm_access": "1",
     }
     data.update(extra)
     return {k: v for k, v in data.items() if v is not None}
@@ -76,10 +76,10 @@ def test_the_people_are_chips_each_with_its_own_hidden_fields_and_the_page_says_
     assert page.count('id="mb-table"') == 0 and "Add another" not in page  # the form is the single-window form again
 
 
-def test_the_forwarding_form_offers_one_person_because_a_mailbox_has_one_forwarding_setting(client, db_session, world, people):
+def test_the_forwarding_form_offers_the_same_number_of_people_as_the_access_form(client, db_session, world, people):
     signed_in(client, db_session)
     page = client.get(f"/portal/new?request_type_id={world.no_group.id}").text
-    assert 'id="mb-chips"' in page and 'data-max="1"' in page and "forwarded to one person at a time" in page
+    assert 'id="mb-chips"' in page and 'data-max="10"' in page and "Choose each person in turn" in page and "one person at a time" not in page
 
 
 def test_two_people_make_one_request_with_a_change_for_each(client, db_session, world, own_access, people):
@@ -123,11 +123,25 @@ def test_more_than_ten_people_are_refused_and_exactly_ten_are_fine(client, db_se
     assert len(changes_all(db_session)) == 10 and len(tickets(db_session)) == 1
 
 
-def test_forwarding_to_two_people_is_refused_because_a_mailbox_has_one_forwarding_setting(client, db_session, world, people):
+def test_forwarding_to_two_different_people_is_accepted_one_inbox_rule_each_but_not_the_same_person_twice(client, db_session, world, people):
     signed_in(client, db_session)
-    response = post(client, world.no_group, [ANDY_OID, HODHAN_OID])
-    assert response.status_code == 400 and "both forward your mail" in response.text and not tickets(db_session)
-    assert post(client, world.no_group, [ANDY_OID]).status_code == 303
+    response = post(client, world.no_group, [ANDY_OID, ANDY_OID])
+    assert response.status_code == 400 and "both forward your mail to Andy Lee" in html.unescape(response.text) and not tickets(db_session)
+    assert post(client, world.no_group, [ANDY_OID, HODHAN_OID]).status_code == 303
+    assert [c.target_address for c in changes_all(db_session)] == ["andy@example.com", "hodhan@example.com"]
+    (ticket,) = tickets(db_session)
+    assert all(c.ticket_id == ticket.id and c.kind == "forwarding" and c.keep_copy is True for c in changes_all(db_session))
+
+
+def test_forwarding_someone_elses_mailbox_to_two_people_is_one_request_with_a_change_each(client, db_session, world, people):
+    signed_in(client, db_session)
+    person(db_session, "andy@example.com", "Andy Lee")
+    other = {"whose": "other", "owner_object_id": BEE_OID, "owner_name": "Bee Owner"}
+    assert post(client, world.forwarding, [ANDY_OID, HODHAN_OID], **other).status_code == 303
+    (ticket,) = tickets(db_session)
+    made = changes_all(db_session)
+    assert ticket.status == TicketStatus.AWAITING_APPROVAL and len(made) == 2
+    assert all(c.ticket_id == ticket.id and c.kind == "forwarding" and c.keep_copy is True for c in made)
 
 
 # ---- Every check runs for each person -------------------------------------------------------------------------------------------

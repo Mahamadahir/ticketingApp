@@ -11,7 +11,7 @@ that IT set it up (`mailbox_changes._approved_by`).
 The checks are the portal's (`app/portal_mailbox.py`; the people, the times and the overlap, loop and lock rules are the same
 functions): who the owner and the other person are (picked with the people picker and fetched again, the block list applied), the
 owner is not the other person, the times in the agent's own zone, no overlap with a change the mailbox already has, no forwarding
-loop, and last the confirmations (keep-a-copy off, and always for Full access and Send As) which the server insists on whatever the
+loop, and last the confirmation (always for Full access and Send As; forwarding has none, the person keeps a copy) which the server insists on whatever the
 page did. Nothing is committed here: the route does that."""
 
 import hashlib
@@ -35,7 +35,7 @@ from app.models import (
 )
 from app.people_directory import DirectoryError, Person, resolve
 from app.portal_mailbox import (
-    ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
+    ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
 )
 from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
@@ -78,7 +78,7 @@ class AgentMailboxForm(AgentRow):
     note, which applies to every request the rows make."""
 
     note: str = ""  # how the agent confirmed the request: required
-    confirmed: bool = False  # the red confirmation of keep-a-copy off, or of access, was given
+    confirmed: bool = False  # the red confirmation of access was given
     confirm_token: str = ""  # `fingerprint` of the form the warning was shown for: a confirmation counts only for those values
     more: list = field(default_factory=list)
 
@@ -88,13 +88,13 @@ class AgentMailboxForm(AgentRow):
 
 
 def fingerprint(form: AgentMailboxForm) -> str:
-    """What the warning was shown for: for every row, the kind, the two people, the copy and the times. The confirm button posts it
+    """What the warning was shown for: for every row, the kind, the two people and the times. The confirm button posts it
     back, and the server accepts `confirmed` only when the form still has the same values, so changing a row after the warning asks
-    again (an access warning is never skipped by a confirmation given for turning a copy off)."""
+    again."""
     parts = []
     for row in form.rows():
         parts.extend((
-            row.kind, row.target_object_id.strip().lower(), str(bool(row.keep_copy)),
+            row.kind, row.target_object_id.strip().lower(),
             row.start_mode, row.start_date, row.start_time, row.end_date, row.end_time, "|",
         ))
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
@@ -172,13 +172,6 @@ def _other_person(session: Session, agent: User, form: AgentMailboxForm) -> Pers
         raise TargetRefused(str(error))
 
 
-def copy_off_warning(owner: str, name: str, until: str) -> str:
-    return (
-        f"{owner}'s mail will not be kept. Mail sent to {owner} will go only to {name}. Nothing will arrive in their own mailbox "
-        f"until {until}."
-    )
-
-
 def access_warning(owner: str, name: str, kinds: list[str], until: str) -> str:
     parts = []
     if "full_access" in kinds:
@@ -190,7 +183,7 @@ def access_warning(owner: str, name: str, kinds: list[str], until: str) -> str:
 
 def _overlap_words(owner: Person, person: Person, kind: str, times: Times) -> str:
     if kind == "forwarding":
-        return f"{owner.name}'s mail already has forwarding set up for some of that time. Choose times that do not overlap"
+        return f"{owner.name}'s mail is already being forwarded to {person.name} for some of that time. Choose times that do not overlap"
     return f"{person.name} already has {ACCESS_LABELS[kind]} on {owner.name}'s mailbox for some of that time. Choose times that do not overlap"
 
 
@@ -209,7 +202,7 @@ class Prepared:
     groups: list[RequestGroup]
     zone: str
     note: str
-    warnings: list[tuple[int, str, str]] = field(default_factory=list)  # (row number, "copy" or "access", the words)
+    warnings: list[tuple[int, str, str]] = field(default_factory=list)  # (row number, "access", the words)
 
 
 def _row_people(session: Session, agent: User, owner: Person, row: AgentRow) -> tuple[Person, Person]:
@@ -283,19 +276,16 @@ def _check_row(session: Session, agent: User, row: AgentRow, owner: Person, pers
         if _forwards_back(session, owner, identity.addresses_of(session, owner.mail), person, times):
             raise MailboxFormError(f"{person.name}'s mail is already forwarded to {owner.name} during that time, so this would create a loop.")
     for kind in kinds:
-        if _overlapping(session, owner.mail, times, kind, None if kind == "forwarding" else person.mail):
+        if _overlapping(session, owner.mail, times, kind, person.mail):
             raise MailboxFormError(_overlap_words(owner, person, kind, times))
-    return RowSpec(number=number, owner=owner, own=False, person=person, kinds=kinds, times=times, keep_copy=row.keep_copy)
+    return RowSpec(number=number, owner=owner, own=False, person=person, kinds=kinds, times=times)
 
 
 def _warnings(specs: list[RowSpec], zone: str) -> list[tuple[int, str, str]]:
     found = []
     for spec in specs:
-        until = format_moment(spec.times.ends_at, zone)
-        if spec.kinds == ["forwarding"]:
-            if not spec.keep_copy:
-                found.append((spec.number, "copy", copy_off_warning(spec.owner.name, spec.person.name, until)))
-        else:
+        if spec.kinds != ["forwarding"]:  # forwarding needs no confirmation: the person always keeps a copy (#403)
+            until = format_moment(spec.times.ends_at, zone)
             found.append((spec.number, "access", access_warning(spec.owner.name, spec.person.name, spec.kinds, until)))
     return found
 
@@ -306,14 +296,14 @@ def submit(
     """Writes the changes (a change for each person and kind, so Full access and Send As together are two, each on its own) and
     schedules them. Rows with the same owner and window are one request; with one request the changes go on this ticket, as ever; with
     several the ticket is split (`app/splitting.py`) and each part holds one request's changes. Every check is `prepare`'s; the
-    confirmations are insisted on here. Raises MailboxFormError (ConfirmNoCopy or ConfirmAccess for the warnings) with nothing
+    confirmations are insisted on here. Raises MailboxFormError (ConfirmAccess for the warning) with nothing
     written. Does not commit; on a refusal the caller rolls back."""
     prepared = prepare(session, agent, ticket, form, now)
     confirmed = form.confirmed and form.confirm_token == fingerprint(form)
     if prepared.warnings and not confirmed:
         total = len(form.rows())
         text = " ".join((f"Row {n}: {words}" if total > 1 else words) for n, _, words in prepared.warnings)
-        raise (ConfirmNoCopy(text) if all(kind == "copy" for _, kind, _ in prepared.warnings) else ConfirmAccess(text))
+        raise ConfirmAccess(text)
     try:
         return _write(session, agent, ticket, prepared)
     except MailboxChangeError as error:
@@ -377,7 +367,6 @@ def _write(session: Session, agent: User, ticket: Ticket, prepared: Prepared) ->
                     session, target, kind=kind, owner_address=spec.owner.mail, target_address=spec.person.mail,
                     starts_at=spec.times.starts_at, ends_at=spec.times.ends_at, created_by=agent.email,
                     owner_object_id=spec.owner.object_id, target_object_id=spec.person.object_id,
-                    keep_copy=spec.keep_copy if kind == "forwarding" else True,
                 ))
     if len(targets) > 1:
         sync_original_status(session, ticket.id)
@@ -409,7 +398,7 @@ def read_rows(values: dict) -> list[AgentRow]:
     return [
         AgentRow(
             kind=_at(values, "kind", i, FORWARDING), target_object_id=_at(values, "target_object_id", i).strip(),
-            target_name=_at(values, "target_name", i).strip(), keep_copy=_at(values, "keep_copy", i) in ("1", "on"),
+            target_name=_at(values, "target_name", i).strip(),
             start_mode=LATER if _at(values, "start_mode", i) == LATER else NOW, start_date=_at(values, "start_date", i),
             start_time=_at(values, "start_time", i), end_date=_at(values, "end_date", i), end_time=_at(values, "end_time", i),
         )

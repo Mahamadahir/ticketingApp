@@ -98,22 +98,21 @@ def test_an_ordinary_resolved_request_still_shows_reopen(client, db_session):
 
 
 def test_the_new_request_form_is_filled_in_with_the_same_person_and_no_times(client, db_session, world, friend):
-    ticket = finished_request(client, db_session, world, keep_copy=None, confirm_no_copy="1")
+    ticket = finished_request(client, db_session, world)
 
     page = client.get(f"/portal/new?request_type_id={world.type.id}&again={ticket.number}").text
 
     assert f'value="{FRIEND_OID}"' in page and "jane@example.com" in page
-    assert re.search(r'name="keep_copy"(?![^>]*checked)', page)  # the copy setting is the old one: off
+    assert 'name="keep_copy"' not in page  # there is no copy setting to fill in (#403)
     assert re.search(r'name="end_date"[^>]*value=""|name="end_date"(?![^>]*value="\d)', page)
     assert 'value="now"' in page
 
 
-def test_the_prefilled_copy_is_on_when_the_old_request_kept_one(client, db_session, world, friend):
+def test_the_prefilled_form_comes_from_the_request_not_the_address(client, db_session, world, friend):
     ticket = finished_request(client, db_session, world)
 
     page = client.get(f"/portal/new?again={ticket.number}").text  # the kind comes from the request, not the address
 
-    assert re.search(r'name="keep_copy"[^>]*checked', page)
     assert f'value="{FRIEND_OID}"' in page
 
 

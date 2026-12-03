@@ -74,7 +74,7 @@ from app.request_types import (
 )
 from app import mailbox_changes, merging, people_directory, portal_mailbox
 from app.mailbox_changes import MailboxChangeError, cancel_by_requester, changes_for_ticket, stop_now
-from app.portal_mailbox import AccessForm, ConfirmAccess, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, TargetRefused
+from app.portal_mailbox import AccessForm, ConfirmAccess, ForwardingForm, MailboxFormError, OwnerRefused, TargetRefused
 from app.rate_limit import PEOPLE_SEARCH, rate_limited
 from app.required_by import RequiredByError, offers_required_by, parse_required_by, set_required_by
 from app.models import FINISHED_STATUSES, Category, MessageDirection, RequestType, Ticket, TicketSource, TicketStatus, TicketType, User, UserRole
@@ -174,8 +174,7 @@ def _render_new_form(
             "mailbox_can_other": chosen is not None and offers_someone_elses(chosen),
             "mailbox_form": mailbox_rows[0],  # the one window; the people are the rows' targets
             "mailbox_targets": [(r.target_object_id, r.target_name) for r in mailbox_rows if r.target_object_id],
-            # A mailbox has one forwarding setting, so forwarding is to one person; access can be given to several (#397).
-            "mailbox_max_people": 1 if mailbox_mode == "forwarding" else portal_mailbox.MAX_PEOPLE,
+            "mailbox_max_people": portal_mailbox.MAX_PEOPLE,  # forwarding and access alike: one inbox rule or one grant for each person (#397, #403)
             "mailbox_error": form_error,
             "mailbox_confirm_text": confirm_text,
             "mailbox_zone": zone_for_user(session, user),
@@ -468,13 +467,11 @@ def request_mailbox_change(
     whose: str = Form(portal_mailbox.MINE, max_length=10),
     owner_object_id: str = Form("", max_length=100),
     owner_name: str = Form("", max_length=200),
-    keep_copy: Optional[str] = Form(None, max_length=10),
     start_mode: str = Form(portal_mailbox.NOW, max_length=10),
     start_date: str = Form("", max_length=20),
     start_time: str = Form("", max_length=10),
     end_date: str = Form("", max_length=20),
     end_time: str = Form("", max_length=10),
-    confirm_no_copy: Optional[str] = Form(None, max_length=10),
     full_access: Optional[str] = Form(None, max_length=10),
     send_as: Optional[str] = Form(None, max_length=10),
     confirm_access: Optional[str] = Form(None, max_length=10),
@@ -494,10 +491,10 @@ def request_mailbox_change(
     people = [(oid.strip()[:100], (target_name[i] if i < len(target_name) else "").strip()[:200]) for i, oid in enumerate(target_object_id)]
     people = [p for p in people if p[0]][: portal_mailbox.MAX_PEOPLE + 1]  # one over, so the form says it is too many
     common = dict(
-        keep_copy=keep_copy == "on", whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
+        whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
         owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(),
         start_mode=portal_mailbox.LATER if start_mode == portal_mailbox.LATER else portal_mailbox.NOW,
-        start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time, confirm_no_copy=confirm_no_copy == "1",
+        start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time,
     )
     rows = [
         (AccessForm(**common, target_object_id=oid, target_name=name, full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1")
@@ -509,7 +506,7 @@ def request_mailbox_change(
         for ticket in tickets:
             log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
         session.flush()
-    except (ConfirmNoCopy, ConfirmAccess) as warning:
+    except ConfirmAccess as warning:
         session.rollback()
         return _render_new_form(request, user, session, chosen.id, rows, confirm_text=str(warning), status_code=200)
     except MailboxFormError as error:

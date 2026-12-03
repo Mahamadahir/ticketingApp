@@ -1,5 +1,5 @@
 {# The changes on the agent's Set up mailbox change card (#397; tracker #305): the mailbox is the requester's, said once at the top of the card; one compact bordered block for each change, its fields in a
-   grid that wraps. The card sets up ONE kind of change: `mb_family` is "forwarding" (Forward to, From, To, Keep a copy) or
+   grid that wraps. The card sets up ONE kind of change: `mb_family` is "forwarding" (Forward to, From, To) or
    "access" (Give access to, From, To, Full access / Send As / both). Every field is posted once for each row in the same order,
    so the server reads them as lists by position; nothing in a row is a checkbox. The server fetches every person again by object id and
    checks every row. Set before including: `mb_family`, `mb_rows` (the rows as typed), `mb_blank` (a row for the script to copy), `mb_kinds`
@@ -58,13 +58,9 @@
     </div>
     {% if mb_family == "forwarding" %}
     <div class="mb-field">
-      <label class="mb-label" for="r{{ i }}-copy">Keep a copy</label>
       <input type="hidden" name="kind" value="forwarding" />
-      <select name="keep_copy" id="r{{ i }}-copy">
-        <option value="1" {{ "selected" if f.keep_copy else "" }}>Yes (recommended)</option>
-        <option value="0" {{ "selected" if not f.keep_copy else "" }}>No</option>
-      </select>
-      <span class="mb-hint">A copy stays in the owner's mailbox.</span>
+      <span class="mb-label">Copy</span>
+      <span class="mb-hint">A copy stays in the owner's mailbox. The owner will see a rule whose name starts with "IT Support forwarding" in their Outlook rules; if they delete or turn off this rule, the forwarding stops.</span>
     </div>
     {% else %}
     <div class="mb-field">

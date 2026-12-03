@@ -101,7 +101,7 @@ def later(hours):
 def good_form(world, **extra):
     end_date, end_time = later(30)
     data = {
-        "request_type_id": world.type.id, "target_object_id": FRIEND_OID, "target_name": "Jane Friend", "keep_copy": "on",
+        "request_type_id": world.type.id, "target_object_id": FRIEND_OID, "target_name": "Jane Friend",
         "start_mode": "now", "end_date": end_date, "end_time": end_time,
     }
     data.update(extra)
@@ -259,7 +259,6 @@ def test_the_form_shows_the_mailbox_zone_and_never_a_mailbox_field(client, db_se
     page = client.get(f"/portal/new?request_type_id={world.type.id}").text
     assert OWNER in page and "Europe/London" in page and "15-minute steps" in page
     assert 'name="mailbox' not in page and 'name="owner' not in page and 'type="email"' not in page
-    assert 'name="keep_copy" id="mb-keep-copy" checked' in page
     assert 'value="09:15"' in page and 'value="09:10"' not in page
 
 
@@ -403,10 +402,8 @@ def test_a_directory_failure_on_submit_writes_nothing(client, db_session, world,
 def test_after_a_refusal_the_form_comes_back_filled_in_but_forgets_a_refused_person(client, db_session, world, friend, directory):
     signed_in(client, db_session)
     directory["oid-off"] = raw_user("oid-off", "Dee Off", "dee@example.com", enabled=False)
-    page = post(client, world, target_object_id="oid-off", target_name="Dee Off", keep_copy=None).text
+    page = post(client, world, target_object_id="oid-off", target_name="Dee Off").text
     assert "switched off" in page and 'value="oid-off"' not in page  # the refused person's chip is gone: the form asks again
-    keep_copy_input = page[page.index('name="keep_copy"'):].split("/>")[0]
-    assert "checked" not in keep_copy_input  # the copy was off in what was sent, and the form says so again
 
 
 # ---- Submitting: times ----------------------------------------------------------------------------------------------
@@ -515,58 +512,27 @@ def test_a_local_time_the_clocks_skip_is_refused(client, db_session, world, frie
     assert no_change(db_session)
 
 
-# ---- The keep-a-copy warning ----------------------------------------------------------------------------------------
+# ---- No keep-a-copy choice, no warning (#403) -----------------------------------------------------------------------
 
 
-def test_copy_off_without_confirmation_is_refused_and_the_confirm_block_is_shown(client, db_session, world, friend):
+def test_the_form_has_no_keep_a_copy_field_and_no_confirmation_and_says_a_rule_appears(client, db_session, world, friend):
     signed_in(client, db_session)
-    response = post(client, world, keep_copy=None)
-    assert response.status_code == 200
-    assert no_change(db_session)
-    assert "Your mail will not be kept. Mail sent to you will go only to Jane Friend. Nothing will arrive in your own mailbox until " in response.text
-    assert 'id="mb-confirm-block"' in response.text and 'name="confirm_no_copy" value="1"' in response.text
-    assert 'id="mb-confirm-field"' not in response.text  # the script's own field would shadow the button's value
+    page = client.get(f"/portal/new?request_type_id={world.type.id}").text
+    assert 'name="keep_copy"' not in page and "confirm_no_copy" not in page and "Keep a copy" not in page
+    assert 'id="mb-dialog"' not in page and "mb-confirm-block" not in page
+    assert "IT Support forwarding" in page and "Outlook rules" in page and "stops" in page
 
 
-def test_copy_off_with_confirmation_is_accepted(client, db_session, world, friend):
+def test_a_request_needs_no_confirmation_and_the_copy_is_always_kept(client, db_session, world, friend):
     signed_in(client, db_session)
-    assert post(client, world, keep_copy=None, confirm_no_copy="1").status_code == 303
-    assert only_change(db_session).keep_copy is False
-
-
-def test_a_confirmation_does_not_excuse_another_refusal(client, db_session, world, friend):
-    signed_in(client, db_session)
-    response = post(client, world, keep_copy=None, confirm_no_copy="1", end_date="")
-    assert response.status_code == 400 and "end date" in response.text
-    assert no_change(db_session)
-
-
-def test_another_refusal_comes_before_the_warning(client, db_session, world, friend):
-    signed_in(client, db_session)
-    response = post(client, world, keep_copy=None, end_date="")
-    assert response.status_code == 400 and "mb-confirm-block" not in response.text
-
-
-def test_the_copy_is_kept_when_the_box_is_ticked_without_any_confirmation(client, db_session, world, friend):
-    signed_in(client, db_session)
-    assert post(client, world).status_code == 303
+    # A leftover field from an old page is ignored: nothing can turn the copy off.
+    assert post(client, world, keep_copy="off", confirm_no_copy="1").status_code == 303
     assert only_change(db_session).keep_copy is True
 
 
-def test_the_page_carries_the_modal_with_cancel_focused_and_a_disabled_countdown_button(client, db_session, world, friend):
-    signed_in(client, db_session)
-    page = client.get(f"/portal/new?request_type_id={world.type.id}").text
-    assert '<dialog class="mb-dialog" id="mb-dialog"' in page and 'aria-labelledby="mb-dialog-title"' in page
-    assert 'id="mb-dialog-cancel" autofocus' in page
-    assert 'class="btn btn-danger" id="mb-dialog-confirm" disabled' in page
-    assert 'id="mb-countdown" role="status" aria-live="polite"' in page
-    assert "mailbox-form.js" in page
-
-
-def test_the_script_waits_five_seconds_and_sends_the_confirmation():
+def test_the_script_has_no_keep_a_copy_branch():
     script = open("app/static/mailbox-form.js", encoding="utf-8").read()
-    assert "WAIT_SECONDS = 5" in script and "showModal" in script and 'confirmField.value = "1"' in script
-    assert "cancel.focus()" in script
+    assert "keep-copy" not in script and "copy_off_warning" not in script and "turn off your copy" not in script
 
 
 # ---- What a request does --------------------------------------------------------------------------------------------
@@ -643,10 +609,11 @@ def test_the_request_page_says_it_in_plain_words_with_cancel_before_the_start(cl
     assert "Cancel this request" in page and f"/portal/{ticket.number}/mailbox/cancel" in page and "Stop forwarding now" not in page
 
 
-def test_a_copy_that_is_not_kept_is_said_so(client, db_session, world, friend):
+def test_the_copy_is_always_said_to_be_kept(client, db_session, world, friend):
     signed_in(client, db_session)
-    ticket, _ = make_request(client, db_session, world, keep_copy=None, confirm_no_copy="1")
-    assert "Not kept" in page_of(client, ticket)
+    ticket, _ = make_request(client, db_session, world)
+    page = page_of(client, ticket)
+    assert "A copy in my mailbox" in page and "Kept" in page and "Not kept" not in page
 
 
 def test_a_start_of_now_offers_neither_cancel_nor_stop_until_it_is_on(client, db_session, world, friend):
@@ -773,13 +740,26 @@ def test_the_card_is_only_for_the_person_whose_mailbox_it_is_even_on_their_ticke
     assert portal_mailbox.view(db_session, ticket, other) is None
 
 
-def test_a_second_forwarding_that_overlaps_a_live_one_is_refused_and_a_double_click_makes_one(client, db_session, world, friend):
+def test_a_second_forwarding_to_the_same_person_for_overlapping_times_is_refused_and_a_double_click_makes_one(client, db_session, world, friend):
     signed_in(client, db_session)
     assert post(client, world).status_code == 303
     again = post(client, world)
-    assert again.status_code == 400 and "already have forwarding" in again.text
+    assert again.status_code == 400 and "already being forwarded to Jane Friend" in again.text
     db_session.expire_all()
     assert len(db_session.exec(select(MailboxChange)).all()) == 1 and len(db_session.exec(select(Ticket)).all()) == 1
+
+
+def test_a_second_forwarding_to_a_different_person_for_overlapping_times_is_accepted(client, db_session, world, friend, directory):
+    """One inbox rule for each change (#403), so a mailbox can forward to several people at once."""
+    signed_in(client, db_session)
+    directory["oid-sam"] = raw_user("oid-sam", "Sam Second", "sam@example.com")
+    assert post(client, world).status_code == 303
+    second = post(client, world, target_object_id="oid-sam", target_name="Sam Second")
+    assert second.status_code == 303
+    db_session.expire_all()
+    changes = db_session.exec(select(MailboxChange).order_by(MailboxChange.id)).all()
+    assert [c.target_address for c in changes] == ["jane@example.com", "sam@example.com"]
+    assert all(c.keep_copy is True and c.owner_address == OWNER for c in changes)
 
 
 def test_forwarding_after_the_first_ends_or_once_it_is_cancelled_is_allowed(client, db_session, world, friend):
@@ -873,18 +853,24 @@ def test_a_chain_is_not_a_loop(client, db_session, world, friend):
     assert post(client, world).status_code == 303  # Alex to Jane: A to B to C
 
 
-def test_forwarding_to_a_person_forwarding_to_a_different_person_than_me_is_allowed_but_the_reverse_direction_is_not_a_loop(client, db_session, world, friend):
+def test_forwarding_again_to_the_same_person_is_a_plain_overlap_not_a_loop(client, db_session, world, friend):
     signed_in(client, db_session)
     forwarding_row(db_session, OWNER, "jane@example.com")  # Alex already forwards to Jane (a plain overlap, not the loop wording)
     answer = post(client, world)
-    assert answer.status_code == 400 and "already have forwarding" in answer.text and "loop" not in answer.text
+    assert answer.status_code == 400 and "already being forwarded to Jane Friend" in answer.text and "loop" not in answer.text
 
 
-def test_a_forwarding_whose_removal_failed_still_blocks_an_overlapping_request(client, db_session, world, friend):
+def test_forwarding_to_someone_else_while_already_forwarding_to_another_is_not_refused(client, db_session, world, friend):
     signed_in(client, db_session)
-    forwarding_row(db_session, OWNER, "other@example.com", state="failed", applied=True)
+    forwarding_row(db_session, OWNER, "other@example.com")
+    assert post(client, world).status_code == 303
+
+
+def test_a_forwarding_whose_removal_failed_still_blocks_an_overlapping_request_to_the_same_person(client, db_session, world, friend):
+    signed_in(client, db_session)
+    forwarding_row(db_session, OWNER, "jane@example.com", state="failed", applied=True)
     answer = post(client, world)
-    assert answer.status_code == 400 and "already have forwarding" in answer.text
+    assert answer.status_code == 400 and "already being forwarded to Jane Friend" in answer.text
     row = db_session.exec(select(MailboxChange)).one()
     row.applied_at = None  # a start that failed was never made, so it does not block
     db_session.add(row)

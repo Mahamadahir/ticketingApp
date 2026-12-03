@@ -186,7 +186,8 @@ def _lines(change: MailboxChange, ticket: Ticket, session: Session) -> dict[str,
     requester_zone = zone_for_email(session, ticket.requester_email)
     owner, target = _name(session, change.owner_address), _name(session, change.target_address)
     owner_copy = (
-        ("A copy stays in your mailbox." if change.keep_copy else "Your mailbox is **not** keeping a copy.")
+        "A copy stays in your mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in your Outlook rules; if you delete or turn off "
+        "this rule, the forwarding stops."
         if change.kind == "forwarding" else ""
     )
     on_behalf = _on_behalf(session, change, ticket)
@@ -199,7 +200,8 @@ def _lines(change: MailboxChange, ticket: Ticket, session: Session) -> dict[str,
         "copy_text_owner": owner_copy,
         # What the requester is told: in their own mailbox's words, or (someone else's mailbox) in the owner's.
         "copy_text": (
-            (f"A copy stays in {owner}'s mailbox." if change.keep_copy else f"{owner}'s mailbox is **not** keeping a copy.")
+            (f"A copy stays in {owner}'s mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in {owner}'s Outlook rules; if it is "
+             "deleted or turned off, the forwarding stops.")
             if on_behalf and change.kind == "forwarding" else owner_copy
         ),
     }
@@ -322,7 +324,6 @@ def create_mailbox_change(
     created_by: str,
     owner_object_id: Optional[str] = None,
     target_object_id: Optional[str] = None,
-    keep_copy: bool = True,
     before_triage: bool = False,
 ) -> MailboxChange:
     """Writes the change for a request ticket and schedules the ticket. With `before_triage` (a request about someone else's mailbox,
@@ -343,7 +344,7 @@ def create_mailbox_change(
     change = MailboxChange(
         ticket_id=ticket.id, kind=kind, owner_object_id=(owner_object_id or None) and owner_object_id.lower(),
         owner_address=owner_address.strip().lower(), target_object_id=(target_object_id or None) and target_object_id.lower(),
-        target_address=target_address.strip().lower(), keep_copy=keep_copy if kind == "forwarding" else True,
+        target_address=target_address.strip().lower(), keep_copy=True,  # the person always keeps a copy (#403); the column stays, no migration
         starts_at=starts_at, ends_at=ends_at, created_by=created_by.strip().lower(),
     )
     session.add(change)
@@ -545,7 +546,7 @@ def _summary_line(session: Session, change: MailboxChange, zone: str) -> str:
     """One line of the owner's summary: the person, what they get and when it starts and ends, in the owner's own time zone."""
     what = KIND_WORDS.get(change.kind, change.kind)
     if change.kind == "forwarding":
-        what += " (a copy stays in your mailbox)" if change.keep_copy else " (no copy stays in your mailbox)"
+        what += " (a copy stays in your mailbox)"
     return f"- {_name(session, change.target_address)}: {what}, from {format_moment(change.starts_at, zone)} until {format_moment(change.ends_at, zone)}"
 
 
@@ -653,7 +654,6 @@ def _internal_note(change: MailboxChange, phase: str, now: datetime) -> str:
         f"The mailbox change could not be {'made' if phase == 'start' else 'removed'}. This note is for the team: the requester "
         f"has not been shown the Exchange message.\n"
         f"What was attempted (change {change.id}, {KIND_WORDS.get(change.kind, change.kind)}): {what} {KIND_WORDS.get(change.kind, change.kind)} on {change.owner_address} for {change.target_address}"
-        + (f" (keep a copy: {'yes' if change.keep_copy else 'no'})" if change.kind == "forwarding" else "")
         + f"; it was to run from {_aware(change.starts_at):%Y-%m-%d %H:%M} UTC to {_aware(change.ends_at):%Y-%m-%d %H:%M} UTC.\n"
         f"When: {now:%Y-%m-%d %H:%M} UTC. Attempts: {change.attempts}. Error category: {change.last_error_category or 'none'}.\n"
         f"Exchange message: {change.last_error or '(none)'}\n"

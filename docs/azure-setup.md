@@ -465,7 +465,7 @@ against fake Exchange cmdlets only; nothing Azure-specific has run). Test mailbo
       creates the runbooks with an empty `draft`; whether Azure resets a published runbook on a repeat `PUT` is not known.
 - [ ] The Automation identity connects to Exchange Online (`Connect-ExchangeOnline -ManagedIdentity`) once the
       `Exchange.ManageAsApp` permission and the Exchange role are granted, and each runbook works against a test mailbox:
-      forwarding on and off (with and without a copy), full access and Send As granted and removed, each run a second time
+      forwarding on and off (one inbox rule per change, #403), full access and Send As granted and removed, each run a second time
       ("already set" and "already removed" are success), and each read back. Run `Read-MailboxChange` against all three kinds.
 - [ ] A narrower Exchange role than Exchange Administrator works for all seven runbooks with managed-identity sign-in
       (Microsoft documents only the directory role; try Exchange Recipient Administrator). Record the answer here:
@@ -480,8 +480,32 @@ against fake Exchange cmdlets only; nothing Azure-specific has run). Test mailbo
       (auto-mapping). The emails' "may take a short while" wording depends on it. Record the numbers here:
 - [ ] Throttling: start several changes at once and check what Exchange does (and that a throttled run comes back
       `retryable` and is retried by the job). Check the runbook's read-back wait (4 reads, 5 seconds apart) is long enough.
-- [ ] A forwarding change set by hand to someone else is left alone by `Clear-MailForwarding` (reported `mismatch`,
-      `changed_elsewhere`), and `Set-MailForwarding` over an existing forward records `previous_forwarding_to`.
+- [ ] Forwarding is one inbox rule per change (#403; hand-tested on the tenant 3 Dec 2026 with an admin account, not the robot):
+  - [ ] Order of the switch: the three commands in the role first, then the deploy (it publishes the runbooks and rolls out the
+        app together); an app and runbooks of different versions fail each other's forwarding calls (`ChangeId` against
+        `KeepCopy`). Check that no forwarding change failed in the gap. Changes still scheduled with the old "no copy" choice
+        are made with a copy kept now.
+  - [ ] The three commands are in the custom role (`Add-ManagementRoleEntry`, `docs/exchange-mailbox-role.md`, "Roles that
+        already exist"). The robot (managed identity, custom role) can run `New-InboxRule`, `Get-InboxRule` and
+        `Remove-InboxRule` on a test mailbox in scope, and is refused (`access_denied`) on one outside the scope. Also
+        check `Get-InboxRule` on a forwarding TARGET outside the scope (the loop check reads the target's rules): if it is
+        refused, the runbook skips the target's rules and checks only its `ForwardingAddress`, so a loop through the target's
+        inbox rule is not caught for such targets (best effort).
+  - [ ] `Remove-InboxRule -Mailbox <mailbox> -Identity "IT Support forwarding #<id>"` (the rule's name) works for the robot,
+        and `Get-InboxRule -Mailbox` lists the rule with `RedirectTo` as `"Name" [EX:/o=...]` that `Get-Recipient` resolves.
+  - [ ] Two overlapping forwards on one test mailbox, to two different people, end to end through the app (portal and the
+        agent card): both people receive the mail with the original sender and no "FW:", the owner keeps a copy and sees both
+        rules in Outlook's Rules, a new rule is at priority 1. Record the time for a forward to take effect, and to stop
+        after one is removed (hand test: about a minute): ____
+  - [ ] Removing one change takes away only its rule and its forward; the other keeps working. A rule the person renamed
+        is not found (the change counts as removed and the rule stays); one retargeted by hand is left alone and the change
+        shows the `changed_elsewhere` mismatch.
+  - [ ] A loop is refused: the target forwards to the owner through its own inbox rule, and through `ForwardingAddress`.
+  - [ ] An old `ForwardingAddress` change made before the switch (staging has some scheduled or live) is removed cleanly by
+        `Clear-MailForwarding` (no rule of the name; `ForwardingAddress` cleared, `DeliverToMailboxAndForward` off). When none
+        is live any more, delete the LEGACY blocks in `Clear-MailForwarding.ps1` and `Read-MailboxChange.ps1` and keep
+        `Set-Mailbox` out of the role.
+  - [ ] Forwarding set by hand on a mailbox (`ForwardingAddress`) is left alone by a rule change on the same mailbox.
 - [ ] Forwarding to an address outside the organisation is refused: a mail contact, a mail user and a guest are rejected as
       `invalid_parameter` (the runbook allows only `UserMailbox` and `SharedMailbox` targets), and the tenant's outbound spam
       policy does not block internal forwarding.
