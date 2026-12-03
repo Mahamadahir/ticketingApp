@@ -839,6 +839,7 @@
         "may_backdate"
       ],
       "imported_by": [
+        "app.logged_resolved",
         "app.raising",
         "app.routers.portal",
         "app.routers.tickets",
@@ -1110,6 +1111,7 @@
       "imported_by": [
         "app.admin_home",
         "app.escalation",
+        "app.logged_resolved",
         "app.msp",
         "app.request_types",
         "app.routers.admin",
@@ -1276,6 +1278,7 @@
         "tests/test_handoff_bells_holidays.py",
         "tests/test_inbound_mail.py",
         "tests/test_linked_identities.py",
+        "tests/test_logged_resolved.py",
         "tests/test_mail_subscriptions.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_changes.py",
@@ -1771,6 +1774,7 @@
         "app.canned",
         "app.closing",
         "app.intake",
+        "app.logged_resolved",
         "app.resolution",
         "app.routers.admin",
         "app.routers.bulk_resolve",
@@ -1808,6 +1812,7 @@
       ],
       "imported_by": [
         "app.inbound",
+        "app.logged_resolved",
         "app.mail"
       ],
       "imports": [
@@ -1815,6 +1820,7 @@
         "app.followers",
         "app.identity",
         "app.intake",
+        "app.logged_resolved",
         "app.models",
         "app.never_follow",
         "app.people_directory",
@@ -1828,6 +1834,7 @@
       "tests": [
         "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
+        "tests/test_logged_resolved.py",
         "tests/test_treat_as_empty.py"
       ]
     },
@@ -1990,6 +1997,7 @@
         "app.graph_client",
         "app.identity",
         "app.intake",
+        "app.logged_resolved",
         "app.mail",
         "app.merging",
         "app.models",
@@ -2018,6 +2026,7 @@
         "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_inbound_mail.py",
+        "tests/test_logged_resolved.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_reply_notice.py",
         "tests/test_merging.py",
@@ -2323,6 +2332,45 @@
       "tests": [
         "tests/test_action_links.py",
         "tests/test_public_surface.py"
+      ]
+    },
+    {
+      "classes": [
+        "LoggedResolved"
+      ],
+      "file": "app/logged_resolved.py",
+      "functions": [
+        "apply",
+        "clock_start",
+        "default_note",
+        "match_category",
+        "read",
+        "trigger_words"
+      ],
+      "imported_by": [
+        "app.forwards",
+        "app.inbound"
+      ],
+      "imports": [
+        "app.backdating",
+        "app.categories",
+        "app.forms",
+        "app.forwards",
+        "app.models",
+        "app.resolution",
+        "app.settings_store",
+        "app.sla",
+        "app.ticket_service",
+        "app.time_zones",
+        "app.triage",
+        "app.visibility"
+      ],
+      "module": "app.logged_resolved",
+      "routes": [],
+      "summary": "Logging a finished job by forwarding the email (#415): `Resolved - Email Forwarding` on the first line.",
+      "tables": [],
+      "tests": [
+        "tests/test_logged_resolved.py"
       ]
     },
     {
@@ -3039,6 +3087,7 @@
         "app.job_runs",
         "app.linked_identities",
         "app.linking",
+        "app.logged_resolved",
         "app.mail",
         "app.mail_threading",
         "app.mailbox_changes",
@@ -3426,6 +3475,7 @@
         "tests/test_linked_identities.py",
         "tests/test_linking.py",
         "tests/test_list_pages.py",
+        "tests/test_logged_resolved.py",
         "tests/test_login_lockout.py",
         "tests/test_mail_display.py",
         "tests/test_mail_subscriptions.py",
@@ -4696,6 +4746,7 @@
       "summary": "What every report shares (issue #173, Phase 7): the date range in the viewer's zone, the filters, the",
       "tables": [],
       "tests": [
+        "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_reports.py"
       ]
@@ -4735,6 +4786,7 @@
       "summary": "The Phase 7A-i reports (issue #173): volume, SLA compliance, response and resolution times, backlog age and",
       "tables": [],
       "tests": [
+        "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py"
@@ -4977,6 +5029,7 @@
       "imported_by": [
         "app.auto_close_chase",
         "app.bulk_resolve",
+        "app.logged_resolved",
         "app.mailbox_changes",
         "app.raising",
         "app.routers.bulk_resolve",
@@ -5620,6 +5673,7 @@
       "summary": "",
       "tables": [],
       "tests": [
+        "tests/test_logged_resolved.py",
         "tests/test_portal_mailbox.py"
       ]
     },
@@ -7264,6 +7318,7 @@
         "app.intake",
         "app.job_runs",
         "app.linked_identities",
+        "app.logged_resolved",
         "app.mail",
         "app.mailbox_changes",
         "app.merging",
@@ -7341,6 +7396,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_job_runs.py",
         "tests/test_linked_identities.py",
+        "tests/test_logged_resolved.py",
         "tests/test_mail_subscriptions.py",
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
@@ -7432,6 +7488,7 @@
       ],
       "imported_by": [
         "app.backdating",
+        "app.logged_resolved",
         "app.mailbox_changes",
         "app.messages",
         "app.raising",
@@ -8535,6 +8592,7 @@
         "app.intake",
         "app.linked_identities",
         "app.linking",
+        "app.logged_resolved",
         "app.mailbox_changes",
         "app.merging",
         "app.messages",
@@ -8683,6 +8741,7 @@
         "app.entra_check",
         "app.inbound",
         "app.jobs",
+        "app.logged_resolved",
         "app.mailbox_changes",
         "app.messages",
         "app.msp",
@@ -8771,6 +8830,7 @@
       ],
       "imported_by": [
         "app.escalation",
+        "app.logged_resolved",
         "app.mailbox_changes",
         "app.raising",
         "app.request_types",
@@ -8853,6 +8913,7 @@
         "app.auth",
         "app.bulk_resolve",
         "app.feedback",
+        "app.logged_resolved",
         "app.main",
         "app.merging",
         "app.messages",
@@ -8893,6 +8954,7 @@
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
         "tests/test_forward_join.py",
+        "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_messages.py",
         "tests/test_msp_mail.py",
@@ -9585,6 +9647,7 @@
     "tests/test_linked_identities.py",
     "tests/test_linking.py",
     "tests/test_list_pages.py",
+    "tests/test_logged_resolved.py",
     "tests/test_login_lockout.py",
     "tests/test_mail_display.py",
     "tests/test_mail_subscriptions.py",
