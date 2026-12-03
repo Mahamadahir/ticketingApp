@@ -21,7 +21,7 @@ as paused and sorted after tickets whose clock is running.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
@@ -289,6 +289,7 @@ class SlaView:
     text: str
     due: Optional[datetime] = None
     which: Optional[str] = None  # first response | resolution | required by | due
+    today: Optional[date] = None  # the requester's date, set with due_today
     due_today: bool = False  # a dated target on its Due day, where the requester is (still amber, worded "Due today")
 
 
@@ -348,12 +349,12 @@ def dated_rule(session: Session) -> DatedRule:
     return rule
 
 
-def _dated_position(ticket: Ticket, now: datetime, rule: DatedRule) -> "tuple[bool, bool]":
-    """(amber, due today) of a dated target that has not been missed: amber from the start of the day `lead days` before
+def _dated_position(ticket: Ticket, now: datetime, rule: DatedRule) -> "tuple[bool, bool, date]":
+    """(amber, due today, the requester's date) of a dated target that has not been missed: amber from the start of the day `lead days` before
     the Due date, and "due today" on the Due day itself, both by the date where the requester is."""
     lead, zone = rule(ticket)
     today = now.astimezone(ZoneInfo(valid_zone(zone) or "UTC")).date()
-    return today >= ticket.due_on - timedelta(days=lead), today == ticket.due_on
+    return today >= ticket.due_on - timedelta(days=lead), today == ticket.due_on, today
 
 
 def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None) -> SlaView:
@@ -391,8 +392,8 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
     else:
         window = _aware(due) - resolution_start(ticket) - timedelta(seconds=resolution_paused_seconds(ticket))
     if dated is not None and which in ("required by", "due"):
-        amber, today = _dated_position(ticket, now, dated)
-        return SlaView("at_risk" if amber else "ok", f"{label} due in {_span(remaining)}", due, which, due_today=today)
+        amber, today, local_today = _dated_position(ticket, now, dated)
+        return SlaView("at_risk" if amber else "ok", f"{label} due in {_span(remaining)}", due, which, due_today=today, today=local_today)
     if window.total_seconds() > 0 and remaining <= window * at_risk_percent / 100:
         return SlaView("at_risk", f"{label} due in {_span(remaining)}", due, which)
     return SlaView("ok", f"{label} due in {_span(remaining)}", due, which)
@@ -402,6 +403,7 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
 class QueueSla:
     tone: str  # the chip tone: gray | blue | amber | red | green
     text: str  # in words, so colour is never the only signal
+    title: str = ""  # the longer wording for a hover (dated targets, whose text is short); empty when the text says it all
 
 
 def queue_sla(ticket: Ticket, view: SlaView, now: datetime) -> QueueSla:
@@ -419,12 +421,13 @@ def queue_sla(ticket: Ticket, view: SlaView, now: datetime) -> QueueSla:
     if view.state == "breached":
         return QueueSla("red", f"Breached {_span(remaining)} ago")
     dated = view.which in ("required by", "due")
-    if view.due_today:
-        words = "Due today" + (f" · {_date_label(ticket)}" if ticket.required_by is not None else "")
-        return QueueSla("amber", words)
+    if dated:  # a dated target says only its date; the full wording is the hover (and the Service level box)
+        due = ticket.due_on
+        year = " %Y" if due.year != (view.today or now.date()).year else ""
+        short = "Due today" if view.due_today else f"Due {due.strftime('%a')} {due.day} {due.strftime('%b')}{due.strftime(year) if year else ''}"
+        full = f"Due {due.isoformat()}" + (f", required by {ticket.required_by.isoformat()}" if ticket.required_by is not None else "")
+        return QueueSla("amber" if view.state == "at_risk" else "green", short, f"{full}, {_span(remaining)} left")
     words = f"{_span(remaining)} to first response" if view.which == "first response" else f"{_span(remaining)} left"
-    if dated:
-        words += f" · {_date_label(ticket)}"
     return QueueSla("amber" if view.state == "at_risk" else "green", words)
 
 
@@ -456,7 +459,7 @@ def paused_text(ticket: Ticket) -> str:
 
 def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime], ticket: Ticket, now: datetime,
                at_risk_percent: int, paused_seconds: int = 0, minus_pause: bool = False,
-               start: Optional[datetime] = None, dated_position: Optional["tuple[bool, bool]"] = None) -> Optional[SlaRow]:
+               start: Optional[datetime] = None, dated_position: Optional["tuple[bool, bool, date]"] = None) -> Optional[SlaRow]:
     """One target of the Service level card: met or missed once done_at is set, else time left or overrun. For the
     resolution target the time the clock was stopped (which also moved the deadline) is not counted as time taken. `start`
     is when the target runs from (the SLA start unless a reopen restarted the resolution). `dated_position` is
@@ -475,7 +478,7 @@ def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime],
     if remaining.total_seconds() < 0:
         return SlaRow(label, "red", f"Breached {_span(remaining)} ago")
     if dated_position is not None:
-        amber, today = dated_position
+        amber, today, _ = dated_position
         return SlaRow(label, "amber" if amber else "green", "Due today" if today else f"{_span(remaining)} left")
     window = due - start - timedelta(seconds=paused_seconds)
     at_risk = window.total_seconds() > 0 and remaining <= window * at_risk_percent / 100

@@ -39,7 +39,7 @@
     <span class="chip t-gray">SLA stopped {{ ticket.merged_at|local_time }}</span>
     {% else %}
     <span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
-    <span class="chip t-{{ sla_chip.tone }}">
+    <span class="chip t-{{ sla_chip.tone }}"{% if sla_chip.title %} title="{{ sla_chip.title }}"{% endif %}>
       <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
       {{ sla_chip.text }}
     </span>

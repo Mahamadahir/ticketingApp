@@ -44,7 +44,7 @@ def test_green_until_the_lead_day_then_amber_then_due_today_then_red():
     assert chip(ticket, at(date(2026, 12, 2), 23), 1)[0] == "green"  # still the day before the lead day
     assert chip(ticket, at(date(2026, 12, 3), 0), 1)[0] == "amber"  # the start of the day 1 day before
     tone, text = chip(ticket, at(date(2026, 12, 3)), 1)
-    assert tone == "amber" and text.startswith("1d ") and "due 2026-12-04" in text
+    assert (tone, text) == ("amber", "Due Fri 4 Dec")
     assert chip(ticket, at(DUE), 1) == ("amber", "Due today")
     assert chip(ticket, at(DUE + timedelta(days=1)), 1)[0] == "red"
 
@@ -57,7 +57,16 @@ def test_lead_zero_is_amber_only_on_the_due_day():
 
 def test_due_today_keeps_the_required_by_wording():
     ticket = dated_ticket(required_by=DUE)
-    assert chip(ticket, at(DUE), 1) == ("amber", "Due today · required by 2026-12-04")
+    assert chip(ticket, at(DUE), 1) == ("amber", "Due today")  # the required by wording is only in the hover
+    now = at(date(2026, 12, 1))
+    cell = queue_sla(ticket, sla_view(ticket, now, 25, lambda t: (1, LONDON)), now)
+    assert cell.title.startswith("Due 2026-12-04, required by 2026-12-04, ") and cell.title.endswith(" left")
+    assert queue_sla(ticket, sla_view(ticket, at(DUE + timedelta(days=1)), 25, lambda t: (1, LONDON)), at(DUE + timedelta(days=1))).title == ""
+
+
+def test_the_year_is_shown_only_when_it_is_not_this_year():
+    ticket = dated_ticket(due_on=date(2027, 1, 8), resolution_due_at=end_of_day_utc(date(2027, 1, 8), LONDON))
+    assert chip(ticket, at(date(2026, 12, 20)), 1)[1] == "Due Fri 8 Jan 2027"
 
 
 def test_the_day_is_the_requesters_not_utc():
