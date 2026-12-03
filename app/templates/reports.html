@@ -50,7 +50,7 @@
   {% if definition.uses_range %}{{ filters.from_day }} to {{ filters.to_day }} ({{ filters.zone }}).{% else %}As of now.{% endif %}
   {{ report.description }}
 </p>
-<p><a href="{{ csv_link }}">Download CSV</a></p>
+<p><a href="{{ csv_link }}" hx-boost="false">Download CSV</a></p>
 <table>
   <thead><tr>{% for c in report.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
   <tbody>

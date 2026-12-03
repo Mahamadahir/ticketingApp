@@ -3,7 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from app.templating import templates
+from app.templating import is_htmx, templates
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -594,7 +594,7 @@ def raise_new_ticket(
         # The agent may have classified it into a team they are not in, which they cannot open.
         can_open = ticket_access(user, ticket, access_context(session, user)) >= Access.READ
         destination = f"/tickets/{ticket.number}" if can_open else "/tickets"
-    if request.headers.get("HX-Request"):
+    if is_htmx(request):
         return Response(status_code=204, headers={"HX-Redirect": destination})
     return RedirectResponse(destination, status_code=303)
 
@@ -708,7 +708,7 @@ def add_comment(
         log_action(session, user.email, "ticket", follow_on.id, "commented", body[:200])
         session.commit()
         destination = f"/portal/{follow_on.number}"
-        if request.headers.get("HX-Request"):
+        if is_htmx(request):
             return Response(status_code=204, headers={"HX-Redirect": destination})
         return RedirectResponse(destination, status_code=303)
 

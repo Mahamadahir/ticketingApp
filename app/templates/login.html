@@ -2,7 +2,7 @@
 {% block title %}Sign in{% endblock %}
 {# The local account form, written once: open on its own when Microsoft is not configured, else inside a disclosure. #}
 {% macro local_form(primary) %}
-<form class="signin-form" method="post" action="/auth/local-login">
+<form class="signin-form" method="post" action="/auth/local-login" hx-boost="false">
   <p class="signin-help">For accounts without a Microsoft identity, created by an admin.</p>
   <label class="field">
     Email
@@ -30,7 +30,7 @@
     <section class="signin-outage" aria-labelledby="signin-outage-title">
       <p class="signin-notice signin-warn"><span class="chip t-amber">Outage mode</span> Outage mode is on, so Microsoft sign-in may not work.</p>
       <h2 id="signin-outage-title" class="signin-h2">Emergency sign-in (agents)</h2>
-      <form class="signin-form" method="post" action="/auth/emergency-login">
+      <form class="signin-form" method="post" action="/auth/emergency-login" hx-boost="false">
         <p class="signin-help">Use your user name (your Microsoft sign-in address) and the emergency password you set in advance.</p>
         <label class="field">
           User name (UPN)
@@ -46,7 +46,7 @@
     {% endif %}
 
     {% if sso_configured %}
-    <a class="btn btn-lg btn-block signin-ms{% if not outage %} btn-primary{% endif %}" href="/auth/sso/start">
+    <a class="btn btn-lg btn-block signin-ms{% if not outage %} btn-primary{% endif %}" href="/auth/sso/start" hx-boost="false">
       {# Microsoft's four-square mark in its own colours: the one documented exception to "tokens only" (docs/ui.md). #}
       <svg class="signin-logo" width="18" height="18" viewBox="0 0 21 21" aria-hidden="true" focusable="false">
         <rect x="1" y="1" width="9" height="9" fill="#f25022" /><rect x="11" y="1" width="9" height="9" fill="#7fba00" />
@@ -59,17 +59,17 @@
       <div class="signin-more-body">
         <h2 class="signin-h2">Local account</h2>
         {{ local_form(false) }}
-        <p class="signin-small"><a href="/auth/break-glass">Emergency (break-glass) sign-in</a></p>
+        <p class="signin-small"><a href="/auth/break-glass" hx-boost="false">Emergency (break-glass) sign-in</a></p>
       </div>
     </details>
     {% else %}
     <h2 class="signin-h2">Local account</h2>
     {{ local_form(not outage) }}
-    <p class="signin-small"><a href="/auth/break-glass">Emergency (break-glass) sign-in</a></p>
+    <p class="signin-small"><a href="/auth/break-glass" hx-boost="false">Emergency (break-glass) sign-in</a></p>
     {% endif %}
 
     {% if dev_login_enabled %}
-    <p class="signin-small signin-dev"><span class="chip t-gray">Development</span> This is a development environment. <a href="/auth/dev-login">Use dev sign-in</a>.</p>
+    <p class="signin-small signin-dev"><span class="chip t-gray">Development</span> This is a development environment. <a href="/auth/dev-login" hx-boost="false">Use dev sign-in</a>.</p>
     {% endif %}
   </section>
 </div>

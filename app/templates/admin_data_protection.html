@@ -24,7 +24,7 @@
       {{ max_mb }} MB (Admin &gt; Settings); anything over is listed with its size.
     </p>
     {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
-    <form method="post" action="/admin/data-protection/subject-access">
+    <form method="post" action="/admin/data-protection/subject-access" hx-boost="false">
       <div class="form-grid">
         <label class="field field-wide">Email address <input type="email" name="address" maxlength="254" required value="{{ address or '' }}" /></label>
         <label class="field-check field-wide"><input type="checkbox" name="name_other_person" value="true" /> Name the other person in mailbox changes</label>
