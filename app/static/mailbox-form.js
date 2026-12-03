@@ -1,7 +1,7 @@
 /* The portal's mailbox forms (#309, #310, #311): the people pickers and the warning (the app's first modal, docs/ui.md "Modal"). Two forms
-   use it: forwarding (the warning shows only when the copy is turned off) and giving access (data-warn="access": it ALWAYS shows).
+   use it: forwarding (no warning: the person always keeps a copy) and giving access (data-warn="access": it ALWAYS shows).
    "Whose mailbox?" (#311) shows a second picker for the owner when "Someone else's" is chosen; the warning then names them.
-   Without this script the form still posts: the server refuses until confirm_no_copy=1 / confirm_access=1 and shows the same
+   Without this script the form still posts: the server refuses until confirm_access=1 and shows the same
    warning as a block on the page. Choosing a person needs the search, which needs scripts. */
 (function () {
   "use strict";
@@ -85,7 +85,7 @@
     which.chosen.hidden = false;
     which.search.hidden = true;
     which.results.innerHTML = "";
-    var next = document.getElementById("mb-keep-copy") || document.getElementById("mb-full-access");
+    var next = document.getElementById("mb-full-access");
     if (next) { next.focus(); }
   });
 
@@ -137,11 +137,10 @@
   Array.prototype.forEach.call(whoseRadios, function (radio) { radio.addEventListener("change", showWhose); });
   showWhose();
 
-  // ---- The keep-a-copy warning.
+  // ---- The access warning (forwarding has none: the person always keeps a copy).
   var dialog = document.getElementById("mb-dialog");
-  var keepCopy = document.getElementById("mb-keep-copy");
   var confirmField = document.getElementById("mb-confirm-field");
-  if (!dialog || typeof dialog.showModal !== "function" || !confirmField || (!access && !keepCopy)) { return; }
+  if (!dialog || typeof dialog.showModal !== "function" || !confirmField || !access) { return; }
 
   var text = document.getElementById("mb-dialog-text");
   var countdown = document.getElementById("mb-countdown");
@@ -162,24 +161,16 @@
     return parsed.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) + " at " + time;
   }
 
-  var action = access ? "give access" : "turn off your copy";
+  var action = "give access";
 
   function waitText(left) {
     return "You can " + action + " in " + left + (left === 1 ? " second." : " seconds.");
   }
 
-  // The same words as the server's (app/portal_mailbox.py: access_warning, copy_off_warning).
+  // The same words as the server's (app/portal_mailbox.py: access_warning).
   function warningText(name) {
     var other = isOther();
     var ownerName = owner && owner.nameField.value ? owner.nameField.value : "the mailbox owner";
-    if (!access) {
-      if (other) {
-        return ownerName + "'s mail will not be kept. Mail sent to " + ownerName + " will go only to " + name +
-          ". Nothing will arrive in their own mailbox until " + endText() + ", if the request is approved.";
-      }
-      return "Your mail will not be kept. Mail sent to you will go only to " + name +
-        ". Nothing will arrive in your own mailbox until " + endText() + ".";
-    }
     var parts = [];
     if (other) {
       var grantee = chipIds().length ? joinNames(chipNames()) : "You";
@@ -194,13 +185,11 @@
 
   form.addEventListener("submit", function (event) {
     if (confirmField.value === "1") { return; }
-    if (!access && keepCopy.checked) { return; }
     // Nothing chosen is the server's refusal to word, not a warning about nothing.
     if (access && !form.elements.full_access.checked && !form.elements.send_as.checked) { return; }
     // Likewise no person or no end yet: the server says so first, and the warning comes once the rest is in order.
     var chosenOid = isOther() ? (owner ? owner.oid.value : "") : (chips ? chipIds().join(",") : (target ? target.oid.value : ""));
     if (access && (!chosenOid || !form.elements.end_date.value)) { return; }
-    if (!access && isOther() && !chosenOid) { return; }
     if (event.submitter && /^confirm_/.test(event.submitter.name)) { return; }
     event.preventDefault();
     var name = (chips ? joinNames(chipNames()) : (target && target.nameField.value)) || (isOther() ? (form.getAttribute("data-me") || "you") : "the person you chose");

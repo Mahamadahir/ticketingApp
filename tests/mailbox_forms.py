@@ -2,11 +2,11 @@
 the same order, and the first send only CHECKS (a page listing the requests it would make and the warnings); the requests are written
 when the check page's Confirm is sent. Most tests are about the request, not the two steps, so `portal_post` and `card_post` take the
 one-row dict the tests always built and do both steps: the check, then Confirm when the check shows no warning or the test passed the
-old confirmation (`confirm_access`, `confirm_no_copy`, `confirmed`). A test of the check page itself passes `check_only=True`, or posts
+old confirmation (`confirm_access`, `confirmed`). A test of the check page itself passes `check_only=True`, or posts
 rows by hand with `rows_data`."""
 
 CARD_FIELDS = (
-    "kind", "owner_object_id", "owner_name", "target_object_id", "target_name", "keep_copy", "start_mode", "start_date", "start_time",
+    "kind", "owner_object_id", "owner_name", "target_object_id", "target_name", "start_mode", "start_date", "start_time",
     "end_date", "end_time",
 )
 

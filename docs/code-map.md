@@ -499,7 +499,7 @@ Set up a mailbox change from the agent ticket page (#364; tracker #305): for a r
 File: `app/agent_mailbox.py`
 
 - Classes: `AgentMailboxForm`, `AgentRow`, `ConfirmAccess`, `Prepared`
-- Functions: `access_warning`, `card_offered`, `check_view`, `copy_off_warning`, `fingerprint`, `form_from_lists`, `live_change`, `prepare`, `read_rows`, `requester_person`, `submit`, `ticket_family`
+- Functions: `access_warning`, `card_offered`, `check_view`, `fingerprint`, `form_from_lists`, `live_change`, `prepare`, `read_rows`, `requester_person`, `submit`, `ticket_family`
 - Imports: `app.approvals`, `app.audit`, `app.config`, `app.identity`, `app.mailbox_changes`, `app.mailbox_executor`, `app.models`, `app.people_directory`, `app.portal_mailbox`, `app.splitting`, `app.ticket_service`, `app.time_zones`
 - Imported by: `app.routers.tickets`
 - Tests: `test_agent_mailbox.py`, `test_agent_mailbox_multi.py`
@@ -1215,8 +1215,8 @@ File: `app/person_data.py`
 The portal's mailbox forms (#309; tracker #305): ask for your own mail to be forwarded to a colleague, and see and end it.  
 File: `app/portal_mailbox.py`
 
-- Classes: `AccessForm`, `ChangeView`, `ConfirmAccess`, `ConfirmNoCopy`, `ForwardingForm`, `MailboxFormError`, `OwnerRefused`, `Prepared`, `RequestGroup`, `RowSpec`, `TargetRefused`, `Times`
-- Functions: `access_warning`, `approval_note`, `approval_summary`, `check_rows_together`, `copy_off_warning`, `ended_line`, `filled_again`, `forget_person`, `group_rows`, `in_row`, `lock_rows`, `prepare`, `read_times`, `submit_access`, `submit_forwarding`, `submit_rows`, `view`, `views`, `warning_error`, `warnings_for`
+- Classes: `AccessForm`, `ChangeView`, `ConfirmAccess`, `ForwardingForm`, `MailboxFormError`, `OwnerRefused`, `Prepared`, `RequestGroup`, `RowSpec`, `TargetRefused`, `Times`
+- Functions: `access_warning`, `approval_note`, `approval_summary`, `check_rows_together`, `ended_line`, `filled_again`, `forget_person`, `group_rows`, `in_row`, `lock_rows`, `prepare`, `read_times`, `submit_access`, `submit_forwarding`, `submit_rows`, `view`, `views`, `warning_error`, `warnings_for`
 - Imports: `app.approvals`, `app.identity`, `app.mailbox_changes`, `app.mailbox_executor`, `app.models`, `app.people_directory`, `app.raising`, `app.request_types`, `app.settings_store`, `app.time_zones`
 - Imported by: `app.agent_mailbox`, `app.routers.approvals`, `app.routers.portal`, `app.routers.tickets`
 - Tests: `test_mailbox_access.py`, `test_mailbox_people.py`, `test_mailbox_third_person.py`, `test_portal_mailbox.py`

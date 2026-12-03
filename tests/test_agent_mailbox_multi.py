@@ -25,7 +25,7 @@ def day(days, hour=9):
 
 def row(owner, person, start, end, kind="full_access", **extra):
     data = {
-        "kind": kind, "target_object_id": oid(person), "target_name": "", "keep_copy": "1",
+        "kind": kind, "target_object_id": oid(person), "target_name": "",
         "start_mode": "later", "start_date": day(start), "start_time": "09:00", "end_date": day(end, 17), "end_time": "17:00",
     }
     data.update(extra)
@@ -172,13 +172,23 @@ def test_overlapping_rows_of_the_same_form_are_refused_and_nothing_is_made(clien
     same = [row(world.alex, world.jane, 2, 5), row(world.alex, world.jane, 4, 7)]
     response = confirm_rows(client, world, same)
     assert response.status_code == 400 and "Changes 1 and 2 both give Jane Friend Full access" in response.text
-    forwarding = [row(world.alex, world.jane, 2, 5, kind="forwarding"), row(world.alex, world.bee, 4, 7, kind="forwarding")]
+    forwarding = [row(world.alex, world.jane, 2, 5, kind="forwarding"), row(world.alex, world.jane, 4, 7, kind="forwarding")]
     response = confirm_rows(client, world, forwarding)
-    assert response.status_code == 400 and "Changes 1 and 2 both forward Alex Owner's mail" in __import__('html').unescape(response.text)
+    assert response.status_code == 400 and "Changes 1 and 2 both forward Alex Owner's mail to Jane Friend" in __import__('html').unescape(response.text)
     assert nothing_made(db_session, world.ticket) and not parts_of(db_session, world.ticket)
     touching = [row(world.alex, world.jane, 2, 3, kind="forwarding"), row(world.alex, world.bee, 3, 4, kind="forwarding", start_time="17:00")]
     touching[0]["end_time"] = "17:00"
     assert confirm_rows(client, world, touching).status_code == 200  # the second starts exactly when the first ends
+
+
+def test_overlapping_forwards_to_different_people_on_one_mailbox_are_accepted(client, db_session, world):
+    """One inbox rule for each change (#403): two people at once is fine; the same window makes one request, one change for each."""
+    give_the_ticket_a_category(db_session, world)
+    both = [row(world.alex, world.jane, 2, 5, kind="forwarding"), row(world.alex, world.bee, 2, 5, kind="forwarding")]
+    assert confirm_rows(client, world, both).status_code == 200
+    db_session.expire_all()
+    changes = db_session.exec(select(MailboxChange).order_by(MailboxChange.id)).all()
+    assert [c.target_address for c in changes] == ["jane@example.com", "bee@example.com"] and all(c.keep_copy for c in changes)
 
 
 def test_the_note_is_required_and_every_row_has_its_checks(client, db_session, world):
@@ -253,7 +263,7 @@ def test_the_tickets_kind_of_request_decides_the_kind_on_the_card(client, db_ses
     db_session.add(world.ticket)
     db_session.commit()
     card = client.get(f"/tickets/{world.ticket.number}?action=mailbox").text  # no question: the type says forwarding
-    assert "Keep a copy" in card and "Give access to" not in card and "What kind of change is this?" not in card
+    assert "Keep a copy" not in card and "IT Support forwarding" in card and "Give access to" not in card and "What kind of change is this?" not in card
     refused = post_rows(client, world, [row(world.alex, world.jane, 2, 3, kind="full_access")])
     assert refused.status_code == 400 and "This request is for forwarding" in refused.text and nothing_made(db_session, world.ticket)
     world.ticket.request_type_id = access.id

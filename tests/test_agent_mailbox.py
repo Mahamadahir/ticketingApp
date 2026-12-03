@@ -73,7 +73,7 @@ def oid(user):
 def form(world, **extra):
     end_date, end_time = later(30)
     data = {
-        "kind": "forwarding", "target_object_id": oid(world.jane), "keep_copy": "on",
+        "kind": "forwarding", "target_object_id": oid(world.jane),
         "start_mode": "now", "end_date": end_date, "end_time": end_time, "note": NOTE,
     }
     data.update(extra)
@@ -84,7 +84,7 @@ def token_for(data):
     """The token the confirm button carries: the fingerprint of the values the warning was shown for."""
     shown = agent_mailbox.AgentMailboxForm(
         kind=data["kind"], target_object_id=data.get("target_object_id", ""),
-        keep_copy=data.get("keep_copy") == "on", start_mode=data["start_mode"], start_date=data.get("start_date", ""),
+        start_mode=data["start_mode"], start_date=data.get("start_date", ""),
         start_time=data.get("start_time", ""), end_date=data["end_date"], end_time=data["end_time"],
     )
     return agent_mailbox.fingerprint(shown)
@@ -121,7 +121,7 @@ def test_the_chip_shows_on_a_triaged_unfinished_service_request_with_no_change(c
     assert "What kind of change is this?" in asks and "How you confirmed this request" not in asks
     card = client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=forwarding").text
     assert "How you confirmed this request" in card and "Alex Owner (alex@example.com)" in card  # the owner starts as the requester
-    assert "Forward to" in card and "Keep a copy" in card and "Give access to" not in card
+    assert "Forward to" in card and "Keep a copy" not in card and "IT Support forwarding" in card and "Give access to" not in card
     access = client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=access").text
     assert "Give access to" in access and "What they can do" in access and "Keep a copy" not in access
 
@@ -260,13 +260,15 @@ def test_the_end_is_required_and_capped_and_the_times_are_the_agents(client, db_
     assert nothing_made(db_session, world.ticket)
 
 
-def test_an_overlapping_change_on_the_same_mailbox_is_refused(client, db_session, world):
+def test_an_overlapping_forward_to_the_same_person_is_refused_but_a_different_person_is_fine(client, db_session, world):
     assert setup(client, world).status_code == 200
     other = request_ticket(db_session, world.team, requester=REQUESTER)
     again = SimpleNamespace(**{**vars(world), "ticket": other})
-    response = setup(client, again, target_object_id=oid(world.bee))
-    assert response.status_code == 400 and "already has forwarding set up" in response.text
+    response = setup(client, again)  # Jane again
+    assert response.status_code == 400 and "already being forwarded to Jane Friend" in response.text
     assert not changes_of(db_session, other)
+    assert setup(client, again, target_object_id=oid(world.bee)).status_code == 200  # one inbox rule each (#403)
+    assert [c.target_address for c in changes_of(db_session, other)] == [BEE]
 
 
 def test_access_for_the_same_person_overlapping_is_refused_but_another_person_is_fine(client, db_session, world):
@@ -289,13 +291,15 @@ def test_a_forward_back_to_the_owner_is_a_loop(client, db_session, world):
     assert not changes_of(db_session, other)
 
 
-def test_turning_the_copy_off_needs_the_red_confirmation_checked_by_the_server(client, db_session, world):
-    first = setup(client, world, keep_copy=None)
-    assert first.status_code == 200 and 'class="mb-warnings"' in first.text and "will go only to Jane Friend" in first.text
-    assert "confirm and set up" in first.text and nothing_made(db_session, world.ticket)
-    assert setup(client, world, keep_copy=None, confirmed="1").status_code == 200
+def test_forwarding_has_no_keep_a_copy_field_and_no_warning_and_always_keeps_the_copy(client, db_session, world):
+    # A leftover keep_copy field from an old page changes nothing; the check page lists no warning for forwarding.
+    check = card_post(client, f"/tickets/{world.ticket.number}/mailbox/set-up", form(world, keep_copy="0"), check_only=True)
+    assert check.status_code == 200 and 'class="mb-warnings"' not in check.text and "will go only to" not in check.text
+    assert nothing_made(db_session, world.ticket)
+    assert setup(client, world, keep_copy="0").status_code == 200
     (change,) = changes_of(db_session, world.ticket)
-    assert change.keep_copy is False
+    assert change.keep_copy is True and change.target_address == JANE
+
 
 
 def test_the_access_warning_is_always_required_and_one_change_is_made_for_each_permission(client, db_session, world):
@@ -415,14 +419,14 @@ def test_the_export_names_nobody_else_for_the_agent_the_owner_the_target_or_the_
 
 
 def test_a_confirmation_counts_only_for_the_values_it_was_shown_for(client, db_session, world):
-    warned = setup(client, world, keep_copy=None)  # the copy-off warning
+    warned = setup(client, world, kind="full_access")  # the Full access warning
     assert warned.status_code == 200 and 'class="mb-warnings"' in warned.text
-    copy_off = form(world, keep_copy=None)
-    token = token_for(copy_off)
+    full_access = form(world, kind="full_access")
+    token = token_for(full_access)
     assert token in warned.text  # the confirm button carries it
-    # the agent switches to access and presses the confirm button: the access warning has not been shown, so it is shown now
-    again = setup(client, world, kind="both", keep_copy=None, confirmed="1", confirm_token=token)
-    assert again.status_code == 200 and "read all mail already in" in html.unescape(again.text) and nothing_made(db_session, world.ticket)
-    forged = setup(client, world, keep_copy=None, confirmed="1", confirm_token="forged")
+    # the agent adds Send As and presses the confirm button: that warning has not been shown, so it is shown now
+    again = setup(client, world, kind="both", confirmed="1", confirm_token=token)
+    assert again.status_code == 200 and "appears to come from" in html.unescape(again.text) and nothing_made(db_session, world.ticket)
+    forged = setup(client, world, kind="full_access", confirmed="1", confirm_token="forged")
     assert forged.status_code == 200 and 'id="mb-check"' in forged.text  # a token that does not fit these values is the check page again
     assert nothing_made(db_session, world.ticket)

@@ -2487,7 +2487,7 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     if values:  # a refusal or the check page: keep what was typed, row by row
         rows = agent_mailbox.read_rows(values)
         first, form.more = rows[0], rows[1:]
-        for field in ("kind", "target_object_id", "target_name", "keep_copy", "start_mode", "start_date", "start_time", "end_date", "end_time"):
+        for field in ("kind", "target_object_id", "target_name", "start_mode", "start_date", "start_time", "end_date", "end_time"):
             setattr(form, field, getattr(first, field))
         form.note = values.get("note", "")
     # One kind on the card: the ticket's kind of request decides; else what the agent chose (`?kind=`), or what the rows already say.
@@ -2516,7 +2516,6 @@ def mailbox_set_up(
     owner_name: list[str] = Form([]),
     target_object_id: list[str] = Form([]),
     target_name: list[str] = Form([]),
-    keep_copy: list[str] = Form([]),
     start_mode: list[str] = Form([]),
     start_date: list[str] = Form([]),
     start_time: list[str] = Form([]),
@@ -2535,7 +2534,7 @@ def mailbox_set_up(
     ticket = _get_ticket(session, number, user)
     form = agent_mailbox.form_from_lists({
         "kind": kind, "owner_object_id": owner_object_id, "owner_name": owner_name, "target_object_id": target_object_id,
-        "target_name": target_name, "keep_copy": keep_copy, "start_mode": start_mode, "start_date": start_date, "start_time": start_time,
+        "target_name": target_name, "start_mode": start_mode, "start_date": start_date, "start_time": start_time,
         "end_date": end_date, "end_time": end_time,
     }, note=note, confirmed=confirmed == "1", confirm_token=confirm_token)
     try:

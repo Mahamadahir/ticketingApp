@@ -202,7 +202,7 @@ def test_the_warning_says_what_each_permission_lets_them_do_and_until_when(clien
 
 def test_any_other_confirmation_does_not_stand_in_for_confirm_access(client, db_session, world, friend):
     signed_in(client, db_session)
-    for extra in ({"confirm_no_copy": "1"}, {"confirm_access": "yes"}, {"confirm_access": ""}):
+    for extra in ({"confirm_access": "yes"}, {"confirm_access": ""}):
         assert post(client, world, **{"confirm_access": None, **extra}).status_code == 200
     assert no_change(db_session)
 
@@ -271,7 +271,7 @@ def test_a_forwarding_in_the_span_is_not_an_overlap_for_access(client, db_sessio
     db_session.commit()
     end_date, end_time = later(30)
     assert client.post("/portal/mailbox-change", data={
-        "request_type_id": forwarding_type.id, "target_object_id": FRIEND_OID, "keep_copy": "on", "start_mode": "now",
+        "request_type_id": forwarding_type.id, "target_object_id": FRIEND_OID, "start_mode": "now",
         "end_date": end_date, "end_time": end_time,
     }, follow_redirects=False).status_code == 303
     assert post(client, world).status_code == 303

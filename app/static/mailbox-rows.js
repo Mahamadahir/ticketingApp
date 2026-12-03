@@ -79,7 +79,7 @@
 
   // A new block starts as a copy of the last one's kind and times, with nobody chosen to give it to yet.
   function copyFrom(previous, row) {
-    ["kind", "keep_copy", "start_mode", "start_date", "start_time", "end_date", "end_time"].forEach(function (name) {
+    ["kind", "start_mode", "start_date", "start_time", "end_date", "end_time"].forEach(function (name) {
       var from = previous.querySelector("[name=" + name + "]");
       var to = row.querySelector("[name=" + name + "]");
       if (from && to && to.type !== "hidden") { to.value = from.value; }

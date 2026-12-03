@@ -76,7 +76,7 @@ def world(db_session, directory):
 def form(kind, **extra):
     end_date, end_time = later(30)
     data = {
-        "request_type_id": kind.id, "whose": "other", "owner_object_id": BEE_OID, "owner_name": "Bee Owner", "keep_copy": "on",
+        "request_type_id": kind.id, "whose": "other", "owner_object_id": BEE_OID, "owner_name": "Bee Owner",
         "start_mode": "now", "end_date": end_date, "end_time": end_time, "full_access": "on", "confirm_access": "1",
     }
     data.update(extra)
