@@ -849,8 +849,6 @@ def triage(
     """Classifies a New ticket: type and category (which picks the team), and
     optionally assigns it. Assignment is not required; the team can pick it up. A major incident is always P1 (#420): its
     impact and urgency are not asked for, and are ignored when sent; any other type needs both."""
-    if ticket_type != TicketType.MAJOR_INCIDENT and (impact is None or urgency is None):
-        raise HTTPException(status_code=422, detail="Choose the impact and urgency")
     ticket = _get_ticket(session, number, user, Access.READ)
     # Lock the row and re-read it, so two people triaging at once cannot both pass
     # the check below: the second waits, then sees it is already triaged.
@@ -859,6 +857,8 @@ def triage(
         raise HTTPException(status_code=400, detail="This ticket has already been triaged")
     if not may_triage(user, ticket, access_context(session, user)):
         raise NoTicketAccess()
+    if ticket_type != TicketType.MAJOR_INCIDENT and (impact is None or urgency is None):
+        raise HTTPException(status_code=422, detail="Choose the impact and urgency")
 
     try:
         if new_category_name and new_category_name.strip():
