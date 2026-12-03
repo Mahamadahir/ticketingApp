@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ ticket.reference }}{% endblock %}
 {% block content %}
-{% from "_tp_macros.html" import chip_link with context %}
 {% set requester_name = (requester_person.display_name if requester_person and requester_person.display_name else ticket.requester_email) %}
 <div class="tp">
 {% if merge_notice %}
@@ -79,31 +78,7 @@
   <script src="{{ static_url('requester-picker.js') }}"></script>
   <script src="{{ static_url('triage-type.js') }}"></script>
 
-  {% if chips.row or chips.primary or chips.more %}
-  {# One row under the info line: Email user and Add note first, then what this ticket's state offers; Resolve (or Reopen) is the
-     one primary button, Backdate and Close sit under the small more button. Each chip is a link to ?action=, so it works without
-     scripts; with htmx it opens the same card in place (the card is #tp-card at the top of the main column). #}
-  <nav id="tp-chips" class="tp-chips" aria-label="Ticket actions">
-    {% for c in chips.row %}
-    {% if c.post %}
-    <form class="tp-chip-form" method="post" action="/tickets/{{ ticket.number }}/assign" hx-post="/tickets/{{ ticket.number }}/assign" hx-target="main" hx-swap="innerHTML">
-      <button type="submit" class="btn">{{ c.label }}</button>
-    </form>
-    {% else %}{{ chip_link(c) }}{% endif %}
-    {% endfor %}
-    {% if chips.primary %}{{ chip_link(chips.primary) }}{% endif %}
-    {% if chips.more %}
-    <details class="tp-more">
-      <summary class="btn icon-btn" aria-label="More actions">
-        <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
-      </summary>
-      <div class="tp-more-menu" role="group" aria-label="More actions">
-        {% for c in chips.more %}{{ chip_link(c) }}{% endfor %}
-      </div>
-    </details>
-    {% endif %}
-  </nav>
-  {% endif %}
+{% include "_tp_chips.html" %}
 </header>
 
 {% if merged_target %}

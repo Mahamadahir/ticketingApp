@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from app.rate_limit import PEOPLE_SEARCH, rate_limited
-from app.list_views import checked_sort, sort_link, wants_results_only
+from app.list_views import checked_sort, sort_link, wants_fragment, wants_results_only
 from app.templating import is_htmx, templates
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
@@ -32,7 +32,7 @@ from app.followers import (
     remove_follower,
 )
 from app.backdating import FORMAT as MOMENT_FORMAT, backdate_ticket, may_backdate
-from app.merging import merge_context
+from app.merging import merge_card_context, merge_context
 from app.categories import CategoryError, create_category, is_selectable, path_of, selectable, team_id_for
 from app.msp import (
     MspError,
@@ -1360,9 +1360,14 @@ def view_ticket(
 ):
     """The ticket page. `?action=<card>` opens that action's card at the top of the main column and `?edit=<field>` puts one
     box row into its edit form: how the chips and pencils work without scripts (with htmx they fetch this same page and swap
-    the card or the box). A name that is not an action this ticket offers this person opens nothing."""
+    the card or the box: only that fragment comes back, see `_render_ticket_fragment`). A name that is not an action this ticket
+    offers this person opens nothing."""
+    ticket = _get_ticket(session, number, user, Access.READ)
+    fragment = wants_fragment(request, FRAGMENT_TARGETS)  # a chip, a pencil or a Cancel swapping only what it opens (#411)
+    if fragment:
+        return _render_ticket_fragment(request, ticket, user, session, fragment, action, edit)
     return _render_ticket_detail(
-        request, _get_ticket(session, number, user, Access.READ), user, session, action=action, edit=edit,
+        request, ticket, user, session, action=action, edit=edit,
         merge_result={"merged": merged, "mailed": mailed, "followed": followed} if merged else None,
     )
 
@@ -2679,86 +2684,61 @@ REPORTED_BY = {
 }
 
 
-def _render_ticket_detail(
-    request: Request, ticket: Ticket, user: User, session: Session, compose: Optional[dict] = None, hold: Optional[dict] = None,
-    action: Optional[str] = None, edit: Optional[str] = None, card_error: Optional[str] = None,
-    card_values: Optional[dict] = None, card_must_open: Optional[HTTPException] = None, notice: Optional[str] = None,
-    card_confirm: bool = False, merge_result: Optional[dict] = None,
-) -> HTMLResponse:
-    """`compose` is set when a send was held back (`_send_warning`): the composer's card then opens with the text kept.
-    `action` names the card to open at the top of the main column (app/ticket_actions.py) and `edit` the box row to show as
-    a form; each is honoured only when this ticket offers it to this person."""
-    ticket_approval = current_approval(session, ticket)
-    ticket_votes = votes_of(session, ticket_approval)
+# What an htmx request can ask the ticket page for on its own (its HX-Target): the action card (the chips and Cancel) and the
+# boxes that have a pencil, each with the template that draws it. Anything else gets the whole page.
+CARD_SLOT = "tp-card"
+BOX_TEMPLATES = {
+    "box-triage": "_tp_boxes/triage.html", "box-sla": "_tp_boxes/service_level.html", "box-files": "_tp_boxes/attachments.html",
+}
+FRAGMENT_TARGETS = frozenset({CARD_SLOT, *BOX_TEMPLATES})
+
+
+def _need(ctx: dict, key: str, make):
+    """The page's context is built in parts that several of them share (the Triage box and the Triage card both read
+    `request_info`): whichever part runs first fills the key and the other reuses it, so nothing is asked of the database twice."""
+    if key not in ctx:
+        ctx[key] = make()
+    return ctx[key]
+
+
+def _access_or_moved(session: Session, ticket: Ticket, user: User):
+    """(levels, team, access, the "has been moved" answer or None). What the agent just did can move the ticket (triage,
+    re-assign or escalate to another team), and access follows the team, so it is no longer theirs to open."""
     team = session.get(Team, ticket.team_id) if ticket.team_id else None
-    assigned_agent = session.get(User, ticket.assigned_agent_id) if ticket.assigned_agent_id else None
     levels = access_context(session, user)
-    if ticket_access(user, ticket, levels) < Access.READ:
-        # What the agent just did moved the ticket (triage, re-assign or escalate to
-        # another team), and access follows the team, so it is no longer theirs to open.
-        where = f" to {escape(team.name)}" if team else ""
-        return HTMLResponse(
-            f'<p class="note">{escape(ticket.reference)} has been moved{where}. '
-            'You no longer have access to it. <a href="/tickets">Back to the list</a></p>'
-        )
-    team_agents = assignable_agents(session, ticket)
-    can_work = ticket_access(user, ticket, levels) >= Access.WORK
+    access = ticket_access(user, ticket, levels)
+    if access >= Access.READ:
+        return levels, team, access, None
+    where = f" to {escape(team.name)}" if team else ""
+    return levels, team, access, HTMLResponse(
+        f'<p class="note">{escape(ticket.reference)} has been moved{where}. '
+        'You no longer have access to it. <a href="/tickets">Back to the list</a></p>'
+    )
+
+
+def _linked_total(session: Session, ticket: Ticket) -> int:
+    """How many tickets are linked under this one (only a major incident or problem has any)."""
+    if ticket.type not in PARENT_TYPES:
+        return 0
+    return session.exec(select(func.count()).select_from(Ticket).where(Ticket.linked_parent_id == ticket.id)).one()
+
+
+def _fill_facts(
+    ctx: dict, session: Session, ticket: Ticket, user: User, levels, access: Access, team: Optional[Team], *,
+    action: Optional[str], compose: Optional[dict], card_must_open: Optional[HTTPException],
+) -> None:
+    """What the header offers (app/ticket_actions.py) and which card is open: who may do what to this ticket, the chips and the
+    open card. The whole page, the action card on its own and each box on its own all start here, so they can never disagree.
+    The rules themselves stay in app/visibility.py, app/permissions.py and each service's own check."""
+    assigned_agent = session.get(User, ticket.assigned_agent_id) if ticket.assigned_agent_id else None
+    can_work = access >= Access.WORK
     can_self_assign = may_self_assign(user, ticket, levels)
-    can_claim = not can_work and can_self_assign
     can_triage = may_triage(user, ticket, levels)
-    can_edit_answers = may_edit_answers(user, ticket, levels)
     can_reassign = can_work and not can_triage and ticket.triaged_at is not None
-    category = session.get(Category, ticket.category_id) if ticket.category_id else None
-    teams = session.exec(select(Team)).all()
-    escalation_team, escalation_blocked, escalation_is_msp = None, None, False
-    if can_work:
-        try:
-            escalation_team = escalation_target(session, ticket)
-            escalation_is_msp = escalation_team is None
-        except EscalationError as error:
-            escalation_blocked = str(error)
-    # Send to MSP is offered on any ticket the MSP could take (not only one whose category escalates there).
-    msp_blocked = None
-    if can_work:
-        try:
-            check_can_send(session, ticket)
-        except MspError as error:
-            msp_blocked = str(error)
-    timeline = agent_timeline(session, ticket, viewer=(user, levels))
-    message_files = files_by_message(session, user, levels, [i.message for i in timeline if i.message is not None])
-    requester_person = person_for_address(session, ticket.requester_email)
-    thread = build_thread(
-        session, ticket, timeline, user, levels, requester_person.display_name if requester_person else None, message_files,
-    )
-
-    # A link is only shown to someone who could open the other ticket anyway.
-    parent = session.get(Ticket, ticket.linked_parent_id) if ticket.linked_parent_id else None
-    parent_visible = parent is not None and ticket_access(user, parent, levels) >= Access.READ
-    linked, linked_total, linked_visible = (
-        linked_summary(session, ticket, visible_ticket_condition(user, levels))
-        if ticket.type in PARENT_TYPES
-        else ([], 0, 0)
-    )
-
-    # The same for split: only the original or sub-tickets this viewer could open anyway.
-    original = session.get(Ticket, ticket.split_from_id) if ticket.split_from_id else None
-    original_visible = original is not None and ticket_access(user, original, levels) >= Access.READ
-    # A sub-ticket never has sub-tickets of its own, so skip the queries for it.
-    subs, subs_total, subs_visible = (
-        ([], 0, 0)
-        if ticket.split_from_id is not None
-        else sub_tickets_summary(session, ticket, visible_ticket_condition(user, levels))
-    )
-
-    now = datetime.now(timezone.utc)
-    at_risk = at_risk_percent(session)
-    sla_now = sla_view(ticket, now, at_risk)
-    presence_others = ticket_presence.others_here(session, ticket, user, now)
-
-    # What the header offers (app/ticket_actions.py) and which card is open. The same answers feed the page's dict below.
     triaged = ticket.triaged_at is not None
     triaged_actions = triaged and ticket.status != TicketStatus.AWAITING_APPROVAL
     unfinished = ticket.status not in FINISHED_STATUSES
+    linked_total = _need(ctx, "linked_total", lambda: _linked_total(session, ticket))
     can_resolve = can_work and _may_resolve(session, ticket)
     can_close = can_work and _may_close(session, ticket)
     can_reopen = can_work and _may(check_can_reopen, ReopenError, ticket)
@@ -2784,10 +2764,26 @@ def _render_ticket_detail(
         card = action if action in chips.keys() else None
     if card_must_open is not None and card is None:
         raise card_must_open  # the card is no longer on offer, so there is nowhere in it to show the message
-    can_edit_triage = can_work and triaged and unfinished
-    can_edit_status = can_work and triaged_actions
+    ctx.update(
+        ticket=ticket, user=user, team=team, assigned_agent=assigned_agent, can_work=can_work, can_self_assign=can_self_assign,
+        can_claim=not can_work and can_self_assign, can_triage=can_triage, can_reassign=can_reassign, triaged_actions=triaged_actions,
+        can_resolve=can_resolve, can_close=can_close, can_reopen=can_reopen, can_reclose=can_reclose, can_link=can_link,
+        can_split=can_split, can_backdate=can_backdate, can_take_back_from_msp=can_take_back, chips=chips, card=card,
+        mailbox_change=mailbox_change if mailbox_phase else None, mailbox_phase=mailbox_phase, can_edit_answers=may_edit_answers(user, ticket, levels),
+        _triaged=triaged, _unfinished=unfinished,
+    )
+
+
+def _fill_edit_state(ctx: dict, session: Session, ticket: Ticket, user: User, levels, edit: Optional[str], *, files: bool) -> None:
+    """Which box rows are editable (`editable`, and what the Service level box offers) and which one is open as a form
+    (`editing`, from `?edit=`: only when this ticket offers it to this person). `files` loads the ticket's files, which only the
+    Attachments box and a file rename need."""
+    can_work = ctx["can_work"]
+    can_edit_triage = can_work and ctx["_triaged"] and ctx["_unfinished"]
+    can_edit_status = can_work and ctx["triaged_actions"]
     can_set_required_by = (
-        takes_due_date(ticket.type) and (offers_required_by(session, ticket) or ticket.required_by is not None)
+        takes_due_date(ticket.type)
+        and (_need(ctx, "offers_required_by_plain", lambda: offers_required_by(session, ticket)) or ticket.required_by is not None)
         and may_set_required_by(user, ticket, levels)
     )
     can_set_due = may_set_due(user, ticket, levels)
@@ -2795,14 +2791,113 @@ def _render_ticket_detail(
         "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage, "status": can_edit_status,
         "due": can_set_due, "required_by": can_set_required_by, "requester": may_change_requester(user, ticket, levels),
     }
-    files = ticket_files(session, user, levels, ticket)
+    shown_files = ticket_files(session, user, levels, ticket) if files else []
     editing = None
     if edit in EDIT_FIELDS and editable[edit]:
         editing = edit
-    elif edit and edit.startswith("file-") and can_work and edit[5:].isdecimal() and int(edit[5:]) in {f.attachment.id for f in files}:
+    elif files and edit and edit.startswith("file-") and can_work and edit[5:].isdecimal() and int(edit[5:]) in {f.attachment.id for f in shown_files}:
         editing = edit
-    options = selectable(session) if (card == "triage" or editing == "category") else []
-    split_parts, split_shown, split_existing, split_room = [], 0, 0, 0
+    ctx.update(
+        can_set_required_by=can_set_required_by, can_set_due=can_set_due, can_set_priority=can_edit_triage, editable=editable,
+        editing=editing, files=shown_files,
+    )
+
+
+def _fill_category_options(ctx: dict, session: Session) -> None:
+    """The categories the Triage card and the category edit offer (nothing is loaded in any other state of the page)."""
+    if "category_options" in ctx:
+        return
+    options = selectable(session) if (ctx["card"] == "triage" or ctx.get("editing") == "category") else []
+    ctx.update(category_options=options, main_categories=[c for c, _ in options if c.parent_id is None and not c.is_other])
+
+
+def _fill_triage_box(ctx: dict, session: Session, ticket: Ticket) -> None:
+    """What the Triage box reads (and the Triage card shares)."""
+    if "category_path" in ctx:
+        return
+    category = session.get(Category, ticket.category_id) if ticket.category_id else None
+    _fill_category_options(ctx, session)
+    _need(ctx, "request_info", lambda: request_type_of(session, ticket))
+    ctx.update(
+        ticket_types=list(TicketType), impact_options=impact_options(), urgency_options=urgency_options(),
+        category_path=path_of(session, category) if category else None,
+    )
+
+
+def _fill_sla(ctx: dict, session: Session, ticket: Ticket, now: datetime) -> None:
+    """The clocks the header chip and the Service level box draw."""
+    at_risk = at_risk_percent(session)
+    sla_now = sla_view(ticket, now, at_risk)
+    ctx.update(
+        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk),
+        acknowledged=acknowledged_views(session, [ticket], now).get(ticket.id),
+    )
+
+
+def _fill_sla_box(ctx: dict, session: Session, ticket: Ticket, user: User) -> None:
+    """What the Service level box reads that the header does not."""
+    can_work = ctx["can_work"]
+    ctx.update(
+        statuses=[
+            s for s in TicketStatus
+            if s not in (TicketStatus.NEW, TicketStatus.AWAITING_APPROVAL)
+            and (s != TicketStatus.RESOLVED or ticket.status == TicketStatus.RESOLVED)
+        ],  # New is left only by triage, and Resolved is not a status to set: the Resolve action takes the notes
+        requester_zone=zone_for_email(session, ticket.requester_email), can_hold=can_work and may_hold(ticket, user),
+        can_release_hold=can_work and ticket.msp_hold, due_on=ticket.due_on,
+    )
+
+
+def _fill_card(
+    ctx: dict, request: Request, session: Session, ticket: Ticket, user: User, levels, *, compose: Optional[dict],
+    card_error: Optional[str], card_values: Optional[dict], card_confirm: bool, card_must_open: Optional[HTTPException] = None,
+) -> None:
+    """Everything the open action card (_tp_card.html and _tp_cards/) reads, each part only for the card that reads it: the
+    frame's heading, the refusal and the held-back send, then the cards' own lists and checks."""
+    card, can_work = ctx["card"], ctx["can_work"]
+    card_title, card_doing = CARDS.get(card, ("", ""))
+    ctx.update(
+        card_title=card_title, card_doing=card_doing, card_error=card_error, card_values=card_values or {}, card_confirm=card_confirm,
+        compose=compose, reclose_reasons=RECLOSE_REASONS, max_reason_length=MAX_REASON_LENGTH,
+        escalation_team=None, escalation_blocked=None, escalation_is_msp=False, msp_blocked=None, team_agents=[], teams=[],
+        cc_candidates=[], can_email=False, canned=[], message_statuses=[], email_default_status=None, reassign_agents=[],
+        mailbox_card=None, split_parts=[], split_shown=0, split_existing=0, split_room=0, request_types=[], triage_kept={},
+        can_create_category=False,
+    )
+    if card in ("escalate", "msp") and can_work:
+        try:
+            ctx["escalation_team"] = escalation_target(session, ticket)
+            ctx["escalation_is_msp"] = ctx["escalation_team"] is None
+        except EscalationError as error:
+            ctx["escalation_blocked"] = str(error)
+    if card == "msp" and can_work:
+        # Send to MSP is offered on any ticket the MSP could take (not only one whose category escalates there).
+        try:
+            check_can_send(session, ticket)
+        except MspError as error:
+            ctx["msp_blocked"] = str(error)
+    if card == "assign":
+        ctx["team_agents"] = assignable_agents(session, ticket)
+    if card in ("reassign", "triage"):
+        ctx["teams"] = session.exec(select(Team)).all()
+    if card == "reassign":
+        ctx["reassign_agents"] = team_members(session, ticket.team_id) if ctx["can_reassign"] else []
+    if card in ("email", "close", "resolve"):
+        # Who the form offers to copy: everyone except the requester and any never-follow address.
+        ctx["cc_candidates"] = copyable_followers(session, ticket)
+    if card in ("email", "note"):
+        # The next-status dropdown (empty: not shown) only for someone who can work the ticket, since a status change needs that.
+        ctx["message_statuses"] = status_choices(session, ticket) if can_work else []
+        # The newest message this page shows; the send compares it with the ticket (_later_posts).
+        ctx["latest_post_id"] = latest_message_id(session, ticket)
+    if card == "email":
+        ctx["can_email"] = can_work and is_triaged(ticket)
+        ctx["canned"] = active_canned(session) if ctx["can_email"] else []
+        ctx["email_default_status"] = default_status_after_email(ticket)
+    if card == "note":
+        _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
+    if card == "merge" and "merge_refusal" not in ctx:  # the whole page has them already, from merge_context
+        ctx.update(merge_card_context(session, ticket, user, levels, card_values))
     if card == "split":
         # The boxes the ticket can still take (the limit is for the whole family): the first PREFILLED_PARTS shown and the
         # rest hidden until the agent adds them. A refused split comes back with every part that was typed, shown.
@@ -2817,164 +2912,169 @@ def _render_ticket_detail(
             split_parts = prefilled_parts(session, ticket, PREFILLED_PARTS)
             split_shown = PREFILLED_PARTS
         split_parts += [("", "")] * (max(split_room, split_shown) - len(split_parts))
-    card_title, card_doing = CARDS.get(card, ("", ""))
-    mailbox_card = (
-        _mailbox_card(
-            session, user, ticket, card_values if (card_error or getattr(card_must_open, "mailbox_check", None)) else None, getattr(card_must_open, "mailbox_check", None),
-            request.query_params.get("kind", ""),
+        ctx.update(
+            split_parts=split_parts, split_shown=split_shown, split_existing=split_existing, split_room=split_room,
+            split_email_on=get_flag(session, SPLIT_EMAIL_ENABLED),
         )
-        if card == "mailbox" else None
-    )
-    kept = {}
-    if card == "triage" and card_error:
-        try:
-            kept = _triage_kept(session, ticket, card_values or {})
-        except Exception:  # keeping the form is a courtesy: never turn the refusal into a server error
-            log.exception("could not keep the triage form for ticket %s", ticket.number)
+    if card in ("split", "triage"):
+        _need(ctx, "max_sub_tickets", lambda: max_sub_tickets(session))
+    if card == "mailbox":
+        check = getattr(card_must_open, "mailbox_check", None)
+        ctx["mailbox_card"] = _mailbox_card(
+            session, user, ticket, card_values if (card_error or check) else None, check, request.query_params.get("kind", ""),
+        )
+    if card == "triage":
+        kept = {}
+        if card_error:
+            try:
+                kept = _triage_kept(session, ticket, card_values or {})
+            except Exception:  # keeping the form is a courtesy: never turn the refusal into a server error
+                log.exception("could not keep the triage form for ticket %s", ticket.number)
+        _fill_triage_box(ctx, session, ticket)  # the select lists and the request type, shared with the Triage box
+        ctx.update(
+            triage_kept=kept, request_types=active_request_types(session), can_create_category=user.role == UserRole.SUPER_ADMIN,
+            offers_required_by=kept["offers_required_by"] if kept else _need(ctx, "offers_required_by_plain", lambda: offers_required_by(session, ticket)),
+            triage_questions=kept["question_rows"] if kept else form_rows(session, ticket.request_type_id, ticket),
+            triage_subrequests=kept["subrequests"] if kept else preview_subrequests(session, ticket, ticket.request_type_id, {}, [], []),
+        )
 
-    return templates.TemplateResponse(
-        request,
-        "ticket_detail.html",
-        {
-            "ticket": ticket,
-            "original": original if original_visible else None,
-            "has_hidden_original": original is not None and not original_visible,
-            "sub_tickets": subs,
-            "status_follows_parts": subs_total > 0,
-            "all_parts_done": ticket.status not in FINISHED_STATUSES and all_sub_tickets_finished(session, ticket),
-            "hidden_sub_count": subs_total - subs_visible,
-            "more_sub_count": subs_visible - len(subs),
-            "can_split": can_split,
-            "chips": chips,
-            "mailbox_change": mailbox_change if mailbox_phase else None,
-            "mailbox_declined": mailbox_changes.DECLINED_LINE if mailbox_changes.was_declined(session, ticket) else "",
-            "mailbox_ended": mailbox_changes.ENDED_LINE if ticket.status not in FINISHED_STATUSES and mailbox_changes.has_ended(session, ticket) else "",
-            "mailbox_phase": mailbox_phase,
-            "card": card,
-            "card_title": card_title,
-            "card_confirm": card_confirm,
-            "mailbox_card": mailbox_card,
-            "card_doing": card_doing,
-            "editing": editing,
-            "editable": editable,
-            "notice": notice,
-            "files": files,
-            "requester_person": requester_person,
-            "reported_by": REPORTED_BY.get(ticket.source, "someone"),
-            "triaged_actions": triaged_actions,
-            "split_shown": split_shown, "split_existing": split_existing, "split_room": split_room,
-            "split_parts": split_parts,
-            "split_email_on": get_flag(session, SPLIT_EMAIL_ENABLED),
-            "team": team,
-            "assigned_agent": assigned_agent,
-            "team_agents": team_agents,
-            "teams": teams,
-            "escalation_team": escalation_team,
-            "escalation_blocked": escalation_blocked,
-            "escalation_is_msp": escalation_is_msp,
-            "msp_blocked": msp_blocked,
-            "msp_pending": pending_forwards(session, ticket) if can_work else [],
-            "can_take_back_from_msp": can_take_back,
-            "can_hold": can_work and may_hold(ticket, user),
-            "can_release_hold": can_work and ticket.msp_hold,
-            "timeline": timeline,
-            "escalators": escalators_of(session, ticket),
-            "followers": followers_of(session, ticket),
-            # Who the Email user form offers to copy: everyone except the requester and any never-follow address.
-            "cc_candidates": copyable_followers(session, ticket),
-            "can_email": can_work and is_triaged(ticket),
-            "canned": active_canned(session) if can_work and is_triaged(ticket) else [],
-            "can_edit_followers": can_work,
-            "can_note": may_add_note(user, ticket, levels),
-            # The next-status dropdown on Email user and Add note (empty: not shown). Only for
-            # someone who can work the ticket, since a status change needs that.
-            "message_statuses": status_choices(session, ticket) if can_work else [],
-            "email_default_status": default_status_after_email(ticket),
-            # New is left only by triage, so it is not offered as a status to set.
-            # Resolved is not a status to set: the Resolve action takes the notes.
-            "statuses": [
-                s for s in TicketStatus
-                if s not in (TicketStatus.NEW, TicketStatus.AWAITING_APPROVAL)
-                and (s != TicketStatus.RESOLVED or ticket.status == TicketStatus.RESOLVED)
-            ],
-            "feedback": feedback_for_ticket(session, user, ticket),
-            "resolved_by": session.get(User, ticket.resolved_by_id) if ticket.resolved_by_id else None,
-            "can_resolve": can_resolve,
-            "can_close": can_close,
-            "can_reopen": can_reopen,
-            "can_reclose": can_reclose,
-            "reclose_reasons": RECLOSE_REASONS,
-            "max_reason_length": MAX_REASON_LENGTH,
-            # Tickets linked by a reply after closure, only those this viewer could open anyway.
-            "related": [
-                (other, which) for other, which in related_tickets(session, ticket)
-                if ticket_access(user, other, levels) >= Access.READ
-            ],
-            "can_triage": can_triage,
-            "can_self_assign": can_self_assign,
-            "ticket_types": list(TicketType),
-            "parent": parent if parent_visible else None,
-            "has_hidden_parent": parent is not None and not parent_visible,
-            "linked": linked,
-            "hidden_linked_count": linked_total - linked_visible,
-            "more_linked_count": linked_visible - len(linked),
-            "can_link": can_link,
-            "impact_options": impact_options(),
-            "urgency_options": urgency_options(),
-            "sla": sla_now,
-            "sla_chip": header_sla(ticket, sla_now, now),
-            "sla_rows": sla_rows(ticket, now, at_risk),
-            "message_files": message_files,
-            "thread": thread,
-            "negative_reaction": ticket.id in open_negative_ids(session, [ticket.id]),
-            "acknowledged": acknowledged_views(session, [ticket], now).get(ticket.id),
-            "moment_format": MOMENT_FORMAT,
-            "can_backdate": can_backdate,
-            **merge_context(session, ticket, user, levels, card, card_values, merge_result),
-            "can_set_required_by": can_set_required_by,
-            "can_set_due": can_set_due,
-            "due_on": ticket.due_on,
-            "request_types": active_request_types(session) if card == "triage" else [],
-            "offers_required_by": kept["offers_required_by"] if kept else offers_required_by(session, ticket),
-            "requester_zone": zone_for_email(session, ticket.requester_email),
-            "source_label": source_label(session, ticket),
-            "request_info": request_type_of(session, ticket),
-            "answers": answer_rows(session, ticket),
-            "triage_questions": kept["question_rows"] if kept else (form_rows(session, ticket.request_type_id, ticket) if card == "triage" else []),
-            "triage_subrequests": kept["subrequests"] if kept else (preview_subrequests(session, ticket, ticket.request_type_id, {}, [], []) if card == "triage" else []),
-            "triage_kept": kept,
-            "max_sub_tickets": max_sub_tickets(session),
-            "pending_subrequests": pending_subjects(ticket),
-            "answers_changed_after_subrequests": answers_changed_note(session, ticket),
-            "edit_questions": form_rows(session, ticket.request_type_id, ticket) if can_edit_answers else [],
-            "can_edit_answers": can_edit_answers,
-            "answers_changed_at": ticket.answers_changed_at,
-            "approvals": ticket_votes,
-            "approval_waiting": is_waiting_for_approvers(session, ticket),
-            "approval_waiting_group": (approval_group_of(session, ticket) if is_waiting_for_approvers(session, ticket) else None),
-            "approval_rule": describe_rule(ticket_approval) if ticket_approval and ticket_approval.status != SUPERSEDED else None,
-            "approval_status": ticket_approval.status if ticket_approval else None,
-            "approval_note": portal_mailbox.approval_note(session, ticket),
-            "can_waive": user.role == UserRole.SUPER_ADMIN and ticket.status == TicketStatus.AWAITING_APPROVAL,
-            "can_set_priority": can_edit_triage,
-            "category_options": options,
-            "main_categories": [c for c, _ in options if c.parent_id is None and not c.is_other],
-            "category_path": path_of(session, category) if category else None,
-            "can_create_category": user.role == UserRole.SUPER_ADMIN,
-            "can_reassign": can_reassign,
-            "reassign_agents": team_members(session, ticket.team_id) if can_reassign else [],
-            "can_work": can_work,
-            "can_claim": can_claim,
-            "user": user,
-            # Who else is on this ticket (app/ticket_presence.py): drawn with the page, then refreshed by its check-in.
-            "presence_others": presence_others,
-            "presence_shown": ticket_presence.digest(presence_others),
-            "presence_interval": ticket_presence.check_in_seconds(session),
-            # The newest message this page shows; the send compares it with the ticket (_later_posts).
-            "latest_post_id": latest_message_id(session, ticket),
-            "compose": compose,
-            "hold": hold,
-            "card_error": card_error,
-            "card_values": card_values or {},
-        },
+
+def _render_ticket_fragment(
+    request: Request, ticket: Ticket, user: User, session: Session, fragment: str, action: Optional[str], edit: Optional[str],
+) -> HTMLResponse:
+    """The action card (with the chip row, out of band) or one box on its own, for the htmx request that opens or cancels it
+    (`?action=` and `?edit=`). Built by the same parts as the whole page (`_fill_facts`, `_fill_edit_state`, `_fill_card` and
+    the boxes' own), only the parts this one reads, so a card or a box can never offer what the page would not."""
+    levels, team, access, moved = _access_or_moved(session, ticket, user)
+    if moved is not None:
+        return moved
+    ctx: dict = {}
+    _fill_facts(ctx, session, ticket, user, levels, access, team, action=action, compose=None, card_must_open=None)
+    if fragment == CARD_SLOT:
+        _fill_card(ctx, request, session, ticket, user, levels, compose=None, card_error=None, card_values=None, card_confirm=False)
+        ctx["chips_oob"] = True  # the chip row marks the open card, so it is swapped with it
+    else:
+        _fill_edit_state(ctx, session, ticket, user, levels, edit, files=fragment == "box-files")
+        if fragment == "box-triage":
+            _fill_triage_box(ctx, session, ticket)
+        elif fragment == "box-sla":
+            _fill_sla(ctx, session, ticket, datetime.now(timezone.utc))
+            _fill_sla_box(ctx, session, ticket, user)
+    ctx["fragment"] = fragment
+    return templates.TemplateResponse(request, "_tp_fragment.html", ctx)
+
+
+def _render_ticket_detail(
+    request: Request, ticket: Ticket, user: User, session: Session, compose: Optional[dict] = None, hold: Optional[dict] = None,
+    action: Optional[str] = None, edit: Optional[str] = None, card_error: Optional[str] = None,
+    card_values: Optional[dict] = None, card_must_open: Optional[HTTPException] = None, notice: Optional[str] = None,
+    card_confirm: bool = False, merge_result: Optional[dict] = None,
+) -> HTMLResponse:
+    """`compose` is set when a send was held back (`_send_warning`): the composer's card then opens with the text kept.
+    `action` names the card to open at the top of the main column (app/ticket_actions.py) and `edit` the box row to show as
+    a form; each is honoured only when this ticket offers it to this person. The context is built in parts (`_fill_*`) that
+    the card and the boxes also use on their own (`_render_ticket_fragment`)."""
+    levels, team, access, moved = _access_or_moved(session, ticket, user)
+    if moved is not None:
+        return moved
+    # A link is only shown to someone who could open the other ticket anyway.
+    parent = session.get(Ticket, ticket.linked_parent_id) if ticket.linked_parent_id else None
+    parent_visible = parent is not None and ticket_access(user, parent, levels) >= Access.READ
+    linked, linked_total, linked_visible = (
+        linked_summary(session, ticket, visible_ticket_condition(user, levels))
+        if ticket.type in PARENT_TYPES
+        else ([], 0, 0)
     )
+    ctx: dict = {"linked_total": linked_total}  # what Link is offered from (the card and the boxes count it on their own)
+    _fill_facts(ctx, session, ticket, user, levels, access, team, action=action, compose=compose, card_must_open=card_must_open)
+    ctx.update(merge_context(session, ticket, user, levels, ctx["card"], card_values, merge_result))
+    _fill_edit_state(ctx, session, ticket, user, levels, edit, files=True)
+    _fill_triage_box(ctx, session, ticket)
+    now = datetime.now(timezone.utc)
+    _fill_sla(ctx, session, ticket, now)
+    _fill_sla_box(ctx, session, ticket, user)
+    _fill_card(
+        ctx, request, session, ticket, user, levels, compose=compose, card_error=card_error, card_values=card_values,
+        card_confirm=card_confirm, card_must_open=card_must_open,
+    )
+    ctx.setdefault("offers_required_by", _need(ctx, "offers_required_by_plain", lambda: offers_required_by(session, ticket)))
+    can_work = ctx["can_work"]
+
+    ticket_approval = current_approval(session, ticket)
+    ticket_votes = votes_of(session, ticket_approval)
+    timeline = agent_timeline(session, ticket, viewer=(user, levels))
+    message_files = files_by_message(session, user, levels, [i.message for i in timeline if i.message is not None])
+    requester_person = _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
+    thread = build_thread(
+        session, ticket, timeline, user, levels, requester_person.display_name if requester_person else None, message_files,
+    )
+
+    # The same for split: only the original or sub-tickets this viewer could open anyway.
+    original = session.get(Ticket, ticket.split_from_id) if ticket.split_from_id else None
+    original_visible = original is not None and ticket_access(user, original, levels) >= Access.READ
+    # A sub-ticket never has sub-tickets of its own, so skip the queries for it.
+    subs, subs_total, subs_visible = (
+        ([], 0, 0)
+        if ticket.split_from_id is not None
+        else sub_tickets_summary(session, ticket, visible_ticket_condition(user, levels))
+    )
+
+    presence_others = ticket_presence.others_here(session, ticket, user, now)
+    can_edit_answers = ctx["can_edit_answers"]
+
+    ctx.update({
+        "original": original if original_visible else None,
+        "has_hidden_original": original is not None and not original_visible,
+        "sub_tickets": subs,
+        "status_follows_parts": subs_total > 0,
+        "all_parts_done": ticket.status not in FINISHED_STATUSES and all_sub_tickets_finished(session, ticket),
+        "hidden_sub_count": subs_total - subs_visible,
+        "more_sub_count": subs_visible - len(subs),
+        "mailbox_declined": mailbox_changes.DECLINED_LINE if mailbox_changes.was_declined(session, ticket) else "",
+        "mailbox_ended": mailbox_changes.ENDED_LINE if ticket.status not in FINISHED_STATUSES and mailbox_changes.has_ended(session, ticket) else "",
+        "notice": notice,
+        "requester_person": requester_person,
+        "reported_by": REPORTED_BY.get(ticket.source, "someone"),
+        "msp_pending": pending_forwards(session, ticket) if can_work else [],
+        "timeline": timeline,
+        "escalators": escalators_of(session, ticket),
+        "followers": followers_of(session, ticket),
+        "can_edit_followers": can_work,
+        "can_note": may_add_note(user, ticket, levels),
+        "feedback": feedback_for_ticket(session, user, ticket),
+        "resolved_by": session.get(User, ticket.resolved_by_id) if ticket.resolved_by_id else None,
+        # Tickets linked by a reply after closure, only those this viewer could open anyway.
+        "related": [
+            (other, which) for other, which in related_tickets(session, ticket)
+            if ticket_access(user, other, levels) >= Access.READ
+        ],
+        "parent": parent if parent_visible else None,
+        "has_hidden_parent": parent is not None and not parent_visible,
+        "linked": linked,
+        "hidden_linked_count": linked_total - linked_visible,
+        "more_linked_count": linked_visible - len(linked),
+        "message_files": message_files,
+        "thread": thread,
+        "negative_reaction": ticket.id in open_negative_ids(session, [ticket.id]),
+        "moment_format": MOMENT_FORMAT,
+        "source_label": source_label(session, ticket),
+        "answers": answer_rows(session, ticket),
+        "pending_subrequests": pending_subjects(ticket),
+        "answers_changed_after_subrequests": answers_changed_note(session, ticket),
+        "edit_questions": form_rows(session, ticket.request_type_id, ticket) if can_edit_answers else [],
+        "answers_changed_at": ticket.answers_changed_at,
+        "approvals": ticket_votes,
+        "approval_waiting": is_waiting_for_approvers(session, ticket),
+        "approval_waiting_group": (approval_group_of(session, ticket) if is_waiting_for_approvers(session, ticket) else None),
+        "approval_rule": describe_rule(ticket_approval) if ticket_approval and ticket_approval.status != SUPERSEDED else None,
+        "approval_status": ticket_approval.status if ticket_approval else None,
+        "approval_note": portal_mailbox.approval_note(session, ticket),
+        "can_waive": user.role == UserRole.SUPER_ADMIN and ticket.status == TicketStatus.AWAITING_APPROVAL,
+        # Who else is on this ticket (app/ticket_presence.py): drawn with the page, then refreshed by its check-in.
+        "presence_others": presence_others,
+        "presence_shown": ticket_presence.digest(presence_others),
+        "presence_interval": ticket_presence.check_in_seconds(session),
+        "hold": hold,
+    })
+    ctx.setdefault("latest_post_id", latest_message_id(session, ticket))
+    return templates.TemplateResponse(request, "ticket_detail.html", ctx)
