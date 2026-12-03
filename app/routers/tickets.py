@@ -2853,7 +2853,9 @@ def _fill_card(
     card_error: Optional[str], card_values: Optional[dict], card_confirm: bool, card_must_open: Optional[HTTPException] = None,
 ) -> None:
     """Everything the open action card (_tp_card.html and _tp_cards/) reads, each part only for the card that reads it: the
-    frame's heading, the refusal and the held-back send, then the cards' own lists and checks."""
+    frame's heading, the refusal and the held-back send, then the cards' own lists and checks. Those keys (`teams`, `cc_candidates`,
+    `canned`, `max_sub_tickets` and the rest) are card-only: a template outside the card must not read them
+    (tests/test_ticket_page_fragments.py draws every card on its own and on the page and compares them)."""
     card, can_work = ctx["card"], ctx["can_work"]
     card_title, card_doing = CARDS.get(card, ("", ""))
     ctx.update(
@@ -2947,7 +2949,7 @@ def _render_ticket_fragment(
     the boxes' own), only the parts this one reads, so a card or a box can never offer what the page would not."""
     levels, team, access, moved = _access_or_moved(session, ticket, user)
     if moved is not None:
-        return moved
+        return Response(status_code=204)  # htmx swaps nothing, as before; the next full page says where the ticket went
     ctx: dict = {}
     _fill_facts(ctx, session, ticket, user, levels, access, team, action=action, compose=None, card_must_open=None)
     if fragment == CARD_SLOT:

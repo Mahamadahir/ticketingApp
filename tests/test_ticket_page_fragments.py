@@ -201,3 +201,20 @@ def test_a_ticket_the_viewer_cannot_open_is_refused_for_a_fragment_as_for_the_pa
         assert fragment.status_code == whole.status_code and "tp-card-title" not in fragment.text and 'id="box-' not in fragment.text
     login_as(client, "nobody@example.com")  # a signed-in requester is not an agent at all
     assert client.get(f"/tickets/{other.number}", headers=aimed_at("tp-card")).status_code in (303, 401, 403)
+
+
+def test_a_ticket_that_has_just_moved_swaps_nothing_for_a_fragment_and_says_so_on_the_page(client, db_session, monkeypatch):
+    from app.routers import tickets as routes
+    from tests.conftest import create_team
+    from tests.test_triage import new_ticket
+
+    other = new_ticket(db_session, create_team(db_session, "Elsewhere"))
+    other.triaged_at = other.created_at  # triaged, so only its team's agents may open it
+    db_session.add(other)
+    db_session.commit()
+    triaged_ticket(client, db_session)  # an agent of another team
+    monkeypatch.setattr(routes, "_get_ticket", lambda session, number, user, need=None: other)  # moved after the check
+
+    fragment = client.get(f"/tickets/{other.number}", headers=aimed_at("tp-card"))
+    assert fragment.status_code == 204 and fragment.text == ""
+    assert "has been moved" in client.get(f"/tickets/{other.number}").text
