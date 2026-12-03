@@ -1,0 +1,26 @@
+{# The Followers box. #}
+  {# 4. Followers (with Add follower), then Linked. #}
+  <section class="card tp-card tp-box" id="box-followers" aria-labelledby="followers-heading">
+    <h2 id="followers-heading">Followers</h2>
+    <p class="note">Copied on every email to the requester. External followers also see the ticket in the portal and can reply there. Internal followers are agents, such as whoever escalated the ticket; they are copied while they follow, but following gives them no access to the ticket.</p>
+    <ul class="tp-rows">
+      {% for follower in followers %}
+      <li>
+        <span>{{ follower.email }}{% if follower.is_internal %} <i>(internal)</i>{% endif %}{% if follower.merged_from_ticket_id %}<br><span class="muted small">Added by merge{% if merge_follower_refs.get(follower.merged_from_ticket_id) %}, from {{ merge_follower_refs[follower.merged_from_ticket_id] }}{% endif %}</span>{% endif %}</span>
+        {% if can_edit_followers %}
+        <form hx-post="/tickets/{{ ticket.number }}/followers/{{ follower.id }}/remove" hx-target="main" hx-swap="innerHTML" class="inline-form">
+          <button type="submit" class="btn">Remove</button>
+        </form>
+        {% endif %}
+      </li>
+      {% else %}
+      <li>No followers.</li>
+      {% endfor %}
+    </ul>
+    {% if can_edit_followers %}
+    <form class="tp-form tp-inline-add" hx-post="/tickets/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML">
+      <input type="email" name="email" placeholder="person@example.org" aria-label="Follower's email address" required />
+      <button type="submit" class="btn">Add follower</button>
+    </form>
+    {% endif %}
+  </section>
