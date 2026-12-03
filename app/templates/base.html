@@ -301,7 +301,7 @@
       if (window.shellMenusBound) { return; }
       window.shellMenusBound = true;
       var selector = "details.person-menu, details.bell-menu";
-      function menus() { return Array.prototype.slice.call(document.querySelectorAll(selector)); }
+      function menus() { return Array.prototype.slice.call(document.querySelectorAll("details.person-menu, details.bell-menu")); }
       // toggle does not bubble, so listen while it travels down.
       document.addEventListener("toggle", function (event) {
         var menu = event.target;

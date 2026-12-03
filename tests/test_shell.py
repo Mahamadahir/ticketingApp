@@ -438,7 +438,7 @@ def test_an_agents_person_menu_holds_their_pages_and_a_sign_out_post(client, db_
     menu = menu_of(client.get("/tickets"))
     labels = re.findall(r'<a href="([^"]+)" class="navlink"[^>]*>.*?<span class="navlink-label">([^<]+)</span>', menu, re.S)
     assert labels == [("/portal", "My requests"), ("/my-feedback", "My feedback"), ("/settings/notifications", "Settings"), ("/settings/notifications#appearance", "Appearance")]
-    assert re.search(r'<form method="post" action="/auth/logout"><button type="submit" class="btn btn-block">Sign out</button></form>', menu)
+    assert re.search(r'<form method="post" action="/auth/logout" hx-boost="false"><button type="submit" class="btn btn-block">Sign out</button></form>', menu)
     assert 'aria-label="Account menu for ' in menu and "person-menu-up" in menu
 
 
