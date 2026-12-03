@@ -521,7 +521,7 @@ def _read_files(session: Session, row: OutboundEmail, ticket: Ticket) -> tuple[l
     """The files the row names (`attachment_ids`, fixed when it was queued) read from storage, and the names of those that
     could not be read: that must not stop the email, so it is logged and the caller says plainly what was not attached."""
     files, missing = [], []
-    ids = [int(i) for i in (row.attachment_ids or "").split(",") if i.strip().isdigit()]
+    ids = list(row.attachment_ids or [])
     if not ids:
         return files, missing
     storage = get_storage()

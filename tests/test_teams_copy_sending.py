@@ -312,10 +312,10 @@ def test_a_failed_send_is_retried_with_the_shared_backoff_and_the_url_is_never_k
 
 
 def test_a_notification_of_a_kind_with_no_teams_channel_is_never_wanted_there(client, db_session):
-    from app.notifications import notify
+    from app.notifications import TICKET_MERGED, notify
 
     bob, _ = an_agent(client, db_session)
-    n = notify(db_session, bob, "some_future_kind", None, "x", "ann@example.com")
+    n = notify(db_session, bob, TICKET_MERGED, None, "x", "ann@example.com")  # not a listed event type: no Teams channel
     db_session.commit()
     assert n is not None and n.teams_wanted is False
 

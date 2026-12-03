@@ -111,6 +111,7 @@ FORWARD_PENDING = "pending"
 FORWARD_FORWARDED = "forwarded"
 FORWARD_DISMISSED = "dismissed"
 FORWARD_INTERNAL = "internal"  # the acknowledgement: agents only, never forwarded
+FORWARD_STATES = (FORWARD_NOT_NEEDED, FORWARD_PENDING, FORWARD_FORWARDED, FORWARD_DISMISSED, FORWARD_INTERNAL)  # Message.msp_forward
 BY_AGENT = "agent"
 BY_AUTOMATIC = "automatic"
 
@@ -807,6 +808,7 @@ def run_msp_forwards(session: Session) -> RunSummary:
 STATUS_OPEN = "open"
 STATUS_LINKED = "linked"
 STATUS_DISMISSED = "dismissed"
+UNMATCHED_STATUSES = (STATUS_OPEN, STATUS_LINKED, STATUS_DISMISSED)  # MspUnmatchedMail.status
 ACK_ALERT_WINDOW = timedelta(days=3)  # a handoff older than this is not alerted about (a newly switched-on alert must not flood)
 MAX_NUMBER = 40
 MAX_UNMATCHED_BODY = 20000

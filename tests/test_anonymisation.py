@@ -179,9 +179,6 @@ def test_it_removes_the_person_and_keeps_the_tickets(client, db_session, storage
     photo_key = world["own_file"].blob_key
     assert shared_blob.blob_key == photo_key
     agent_guide_key = blob_key(hashlib.sha256(PDF).hexdigest())
-    own.graph_conversation_id = "conv-own"
-    db.add(own)
-    db.commit()
     admin_client(client, db)
 
     response = anonymise(client)
@@ -199,7 +196,6 @@ def test_it_removes_the_person_and_keeps_the_tickets(client, db_session, storage
         assert ticket.requester_email == f"anonymised-{n}@invalid"
         assert ticket.status == TicketStatus.CLOSED
     assert db.get(Ticket, shared.id).requester_email == "bob@x.example"  # someone else's ticket is untouched
-    assert db.get(Ticket, own.id).graph_conversation_id is None  # the mail thread is cut
 
     # the account
     ann = db.get(User, ann_id)

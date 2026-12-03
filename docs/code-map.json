@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
+        "revision": "f3a9c2d7e481"
+      },
+      {
         "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
         "revision": "d8a3f5b1c209"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
         "revision": "b372c1a9d4e7"
-      },
-      {
-        "file": "migrations/versions/a359e1c7d2b4_treat_as_empty_rules.py",
-        "revision": "a359e1c7d2b4"
       }
     ],
-    "count": 94,
+    "count": 95,
     "heads": [
       {
-        "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
-        "revision": "d8a3f5b1c209"
+        "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
+        "revision": "f3a9c2d7e481"
       }
     ]
   },
@@ -137,7 +137,8 @@
         "tests/test_action_links.py",
         "tests/test_closing_email.py",
         "tests/test_mailbox_reopen.py",
-        "tests/test_reactions.py"
+        "tests/test_reactions.py",
+        "tests/test_schema_values.py"
       ]
     },
     {
@@ -553,6 +554,7 @@
         "tests/test_mailbox_on_behalf.py",
         "tests/test_outbound_mail.py",
         "tests/test_requester_bell.py",
+        "tests/test_schema_values.py",
         "tests/test_self_approval.py",
         "tests/test_subrequests.py",
         "tests/test_teams_approvals.py",
@@ -1390,6 +1392,7 @@
         "tests/test_portal_mailbox.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
+        "tests/test_schema_values.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
         "tests/test_team_activity_cards.py",
@@ -2021,6 +2024,7 @@
         "tests/test_msp_real_mail.py",
         "tests/test_never_follow.py",
         "tests/test_reopening.py",
+        "tests/test_schema_values.py",
         "tests/test_thanks_rules.py",
         "tests/test_time_zones.py"
       ]
@@ -2242,7 +2246,8 @@
       "tests": [
         "tests/test_admin_users_page.py",
         "tests/test_linked_identities.py",
-        "tests/test_reactions.py"
+        "tests/test_reactions.py",
+        "tests/test_schema_values.py"
       ]
     },
     {
@@ -2562,7 +2567,8 @@
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_third_person.py",
-        "tests/test_portal_mailbox.py"
+        "tests/test_portal_mailbox.py",
+        "tests/test_schema_values.py"
       ]
     },
     {
@@ -2986,7 +2992,9 @@
       ],
       "file": "app/models.py",
       "functions": [
-        "allocate_number"
+        "allocate_number",
+        "lower_case",
+        "one_of"
       ],
       "imported_by": [
         "app.action_links",
@@ -3471,6 +3479,7 @@
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
         "tests/test_scheduled_status.py",
+        "tests/test_schema_values.py",
         "tests/test_search.py",
         "tests/test_self_approval.py",
         "tests/test_sessions.py",
@@ -3615,6 +3624,7 @@
         "tests/test_msp_mail.py",
         "tests/test_msp_real_mail.py",
         "tests/test_reports_more.py",
+        "tests/test_schema_values.py",
         "tests/test_super_admin_assignee.py",
         "tests/test_ticket_thread.py"
       ]
@@ -3835,6 +3845,7 @@
         "tests/test_notification_followup.py",
         "tests/test_notification_settings.py",
         "tests/test_requester_bell.py",
+        "tests/test_schema_values.py",
         "tests/test_teams_approvals.py",
         "tests/test_teams_copy.py",
         "tests/test_teams_dm.py"
@@ -3953,6 +3964,7 @@
         "tests/test_notifications.py",
         "tests/test_reply_notification.py",
         "tests/test_requester_bell.py",
+        "tests/test_schema_values.py",
         "tests/test_shell.py",
         "tests/test_teams_approvals.py",
         "tests/test_teams_copy.py",
@@ -4083,6 +4095,7 @@
         "tests/test_reply_files.py",
         "tests/test_requester_change.py",
         "tests/test_resolution.py",
+        "tests/test_schema_values.py",
         "tests/test_split_before_triage.py",
         "tests/test_teams_approvals.py",
         "tests/test_ticket_emails.py",
@@ -4500,7 +4513,8 @@
       "tests": [
         "tests/test_acknowledged_backstop.py",
         "tests/test_email_reactions.py",
-        "tests/test_reactions.py"
+        "tests/test_reactions.py",
+        "tests/test_schema_values.py"
       ]
     },
     {
@@ -4592,6 +4606,7 @@
       "tests": [
         "tests/test_forward_join.py",
         "tests/test_message_channel.py",
+        "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
         "tests/test_ticket_thread.py"
       ]
@@ -4786,6 +4801,7 @@
       "tests": [
         "tests/test_portal_new.py",
         "tests/test_request_questions.py",
+        "tests/test_schema_values.py",
         "tests/test_subrequests.py"
       ]
     },
@@ -4850,7 +4866,8 @@
         "tests/test_portal_new.py",
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
-        "tests/test_request_types.py"
+        "tests/test_request_types.py",
+        "tests/test_schema_values.py"
       ]
     },
     {
@@ -7443,6 +7460,7 @@
         "tests/test_required_by.py",
         "tests/test_resolution.py",
         "tests/test_scheduled_status.py",
+        "tests/test_schema_values.py",
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
         "tests/test_ticket_page.py",
@@ -7911,6 +7929,7 @@
         "tests/test_notification_dismiss.py",
         "tests/test_outbound_mail.py",
         "tests/test_reactions.py",
+        "tests/test_schema_values.py",
         "tests/test_teams.py",
         "tests/test_teams_approvals.py",
         "tests/test_teams_bot.py",
@@ -8104,6 +8123,7 @@
       "summary": "Ticket intake from Teams (phase 8D): a person messages the bot and a ticket is raised or added to.",
       "tables": [],
       "tests": [
+        "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py"
       ]
@@ -8284,6 +8304,7 @@
       "tables": [],
       "tests": [
         "tests/test_mailbox_reply_notice.py",
+        "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py",
         "tests/test_thanks_rules.py",
@@ -8311,6 +8332,7 @@
       "summary": "The colour theme (9A): a per-person setting. System (the default, stored as None) follows the browser's",
       "tables": [],
       "tests": [
+        "tests/test_schema_values.py",
         "tests/test_shell.py"
       ]
     },
@@ -8687,6 +8709,7 @@
         "tests/test_msp_mail.py",
         "tests/test_portal_home.py",
         "tests/test_requester_change.py",
+        "tests/test_schema_values.py",
         "tests/test_time_zones.py"
       ]
     },
@@ -9613,6 +9636,8 @@
     "tests/test_scheduled_jobs.py",
     "tests/test_scheduled_jobs_page.py",
     "tests/test_scheduled_status.py",
+    "tests/test_schema_migrations.py",
+    "tests/test_schema_values.py",
     "tests/test_search.py",
     "tests/test_security.py",
     "tests/test_self_approval.py",

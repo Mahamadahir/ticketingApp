@@ -38,6 +38,12 @@ REQUESTER_CHANGED = "requester_changed"  # "this ticket is now yours", to the ne
 MAILBOX_CHANGE = "mailbox_change"  # tells the other person of a scheduled mailbox change it started or stopped (app/mailbox_changes.py); the text is fixed when queued
 FORWARD_ALREADY_LOGGED = "forward_already_logged"  # "this was already logged as INC-8", to someone whose empty forward joined an open ticket (#380); to the forwarder, not the requester
 FOLLOWER_UPDATE = "follower_update"  # an inbound update passed to someone who was not on the mail it came in; sent before triage too (messages.EMAIL_BEFORE_TRIAGE)
+# Every kind above: what `OutboundEmail.kind` may hold (its CHECK constraint, app/models.py; tests/test_schema_values.py).
+KINDS = (
+    REPLY, NOTICE, RAISED_FOR, APPROVAL, APPROVAL_REMINDER, APPROVAL_OVERDUE, APPROVAL_WITHDRAWN, ACKNOWLEDGEMENT, MERGE_NOTICE,
+    SPLIT_NOTICE, CHASE, MSP_HANDOFF, MSP_RELEASE, MSP_FORWARD, EMERGENCY_RESET, REQUESTER_CHANGED, MAILBOX_CHANGE,
+    FORWARD_ALREADY_LOGGED, FOLLOWER_UPDATE,
+)
 
 # Kinds that go to the requester without an agent having just written them. These are what the
 # per-ticket cap counts; an agent's own reply never is.
@@ -64,7 +70,7 @@ def queue_message(session: Session, message: Message, ticket: Ticket, kind: Opti
         ticket_id=ticket.id,
         message_id=message.id,
         to_address=ticket.requester_email,
-        attachment_ids=",".join(str(i) for i in files) or None,
+        attachment_ids=list(files) or None,
     )
     session.add(row)
     return row
@@ -252,7 +258,7 @@ def queue_msp_handoff(
     session.flush()
     row = OutboundEmail(
         kind=MSP_HANDOFF, ticket_id=ticket.id, to_address=to_address, cc=", ".join(cc) or None, subject=subject, body=body,
-        attachment_ids=",".join(str(i) for i in attachment_ids or []) or None,
+        attachment_ids=list(attachment_ids or []) or None,
     )
     session.add(row)
     return row
@@ -286,7 +292,7 @@ def queue_msp_forward(
     session.flush()
     row = OutboundEmail(
         kind=MSP_FORWARD, ticket_id=ticket.id, about_message_id=message.id, to_address=to_address.strip().lower(),
-        subject=subject, body=body, attachment_ids=",".join(str(i) for i in attachment_ids or []) or None,
+        subject=subject, body=body, attachment_ids=list(attachment_ids or []) or None,
     )
     session.add(row)
     return row
