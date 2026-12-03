@@ -2,7 +2,8 @@
    #tp-card, which is always on the page (empty when no action is open) so the chips can swap it. Which card is open is `card`
    (a key of app/ticket_actions.py CARDS, already checked against what this ticket offers this person). Every form posts to the
    route it always did. This file is the frame (heading, cancel, the refusal message, the held-back-send warning); each card's body is
-   one file in _tp_cards/, included by name below. A card value with no branch here draws the frame and nothing in it. #}
+   one file in _tp_cards/, included by name below (each file imports the macros it uses itself, as split.html does bin_icon). A card
+   value with no branch here draws the frame and nothing in it. #}
 {% from "_tp_macros.html" import cancel_card with context %}
 {% if card %}
 {% set composer = card in ("email", "note") %}

@@ -37,31 +37,31 @@ def triaged(client, db_session, request):
 
 
 def agent_raised(client, db_session, request):
-    ticket = triaged(client, db_session, None)
+    ticket = triaged(client, db_session, request)
     save(db_session, ticket, source=TicketSource.AGENT)  # only an agent-raised ticket can be backdated
     return ticket
 
 
 def resolved(client, db_session, request):
-    ticket = triaged(client, db_session, None)
+    ticket = triaged(client, db_session, request)
     save(db_session, ticket, status=TicketStatus.RESOLVED)
     return ticket
 
 
 def reopened(client, db_session, request):
-    ticket = triaged(client, db_session, None)
+    ticket = triaged(client, db_session, request)
     save(db_session, ticket, reopen_count=1)
     return ticket
 
 
 def with_msp(client, db_session, request):
-    ticket = triaged(client, db_session, None)
+    ticket = triaged(client, db_session, request)
     save(db_session, ticket, status=TicketStatus.WITH_MSP)
     return ticket
 
 
 def escalating(client, db_session, request):
-    ticket = triaged(client, db_session, None)
+    ticket = triaged(client, db_session, request)
     escalatable(db_session, ticket)
     db_session.refresh(ticket)
     return ticket
@@ -70,7 +70,7 @@ def escalating(client, db_session, request):
 def msp_set(client, db_session, request):
     set_setting(db_session, MSP_ADDRESS, "msp@example.net")
     db_session.commit()
-    return triaged(client, db_session, None)
+    return triaged(client, db_session, request)
 
 
 def failed_mailbox_change(client, db_session, request):
@@ -127,8 +127,8 @@ def test_a_card_opens_with_its_heading_and_its_form(client, db_session, request,
     assert f'<h2 id="tp-card-title">{CARDS[card][0]}</h2>' in swap.text
 
 
-def test_a_card_that_is_not_on_offer_opens_nothing(client, db_session, dev_mail):  # noqa: F811
-    ticket = triaged(client, db_session, None)
+def test_a_card_that_is_not_on_offer_opens_nothing(client, db_session, request, dev_mail):  # noqa: F811
+    ticket = triaged(client, db_session, request)
     for card in ("nonsense", "triage", "takeback", "mbx_retry", "mailbox", ""):  # unknown, or a real card this ticket does not offer
         page = client.get(f"/tickets/{ticket.number}?action={card}")
         assert page.status_code == 200
