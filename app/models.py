@@ -2,9 +2,46 @@ from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import JSON, CheckConstraint, Column, Index, UniqueConstraint, event, text, update
+from sqlalchemy import DDL, CheckConstraint, Column, Index, Integer, UniqueConstraint, event, text, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlmodel import Field, Relationship, SQLModel
+
+# Ticket search (app/search.py) matches `ILIKE '%...%'` through trigram indexes, which need this extension. Whatever builds
+# the tables from the models (the tests' create_all) gets it first; the migration creates it on a real database (on Azure
+# Flexible Server it must also be allowed in the server's `azure.extensions` parameter, infra/modules/postgres.bicep).
+event.listen(SQLModel.metadata, "before_create", DDL("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+
+
+# The words a text column may hold, where the set is fixed. Each is a CHECK constraint named ck_<table>_<column>, so a typo
+# or a value the code no longer knows cannot be stored. The lists are written out here (models.py imports no app module);
+# tests/test_schema_values.py checks every one against the constant in the module that owns the column, so a new value
+# added there fails that test until it is added here and in a migration. NULL always passes.
+ALLOWED_VALUES: dict[str, tuple[str, ...]] = {}
+# Columns whose values may also be any word with this prefix (the `ignored_*` outcomes of the intake records).
+ALLOWED_PREFIXES: dict[str, str] = {}
+
+LEVELS = ("low", "medium", "high")  # app.sla.Level
+PRIORITIES = ("p1", "p2", "p3", "p4")  # app.sla.Priority
+REQUESTER_CHANNELS = ("email", "portal", "teams")  # app.reply_channel.CHANNELS
+REACTION_MESSAGE_KINDS = ("resolution", "awaiting_user", "approval", "other")  # app.reactions.MESSAGE_KINDS
+MATCH_TYPES = ("equals", "starts_with", "contains", "ends_with")  # app.thanks_rules.MATCH_TYPES
+
+
+def one_of(table: str, column: str, values: tuple[str, ...], prefix: Optional[str] = None) -> CheckConstraint:
+    """The CHECK constraint that keeps `column` to `values` (or, with `prefix`, any word starting with it)."""
+    ALLOWED_VALUES[f"{table}.{column}"] = values
+    words = ", ".join(f"'{v}'" for v in values)
+    sql = f"{column} IN ({words})"
+    if prefix:
+        ALLOWED_PREFIXES[f"{table}.{column}"] = prefix
+        sql = f"{sql} OR {column} LIKE '{prefix}%'"
+    return CheckConstraint(sql, name=f"ck_{table}_{column}")
+
+
+def lower_case(table: str, column: str) -> CheckConstraint:
+    """An address column that the code always stores lower case; the unique index on it relies on that."""
+    return CheckConstraint(f"{column} = lower({column})", name=f"ck_{table}_{column}_lower")
 
 
 class TicketStatus(str, Enum):
@@ -109,10 +146,10 @@ class RelatedTicket(SQLModel, table=True):
     ticket pages, not a parent and child (that is linked_parent_id). ticket_id is the newer ticket and
     related_ticket_id the earlier; one row per pair."""
 
-    __table_args__ = (UniqueConstraint("ticket_id", "related_ticket_id", name="uq_relatedticket_pair"),)
+    __table_args__ = (UniqueConstraint("ticket_id", "related_ticket_id", name="uq_relatedticket_pair"),)  # also indexes ticket_id
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    ticket_id: int = Field(foreign_key="ticket.id", index=True)
+    ticket_id: int = Field(foreign_key="ticket.id")
     related_ticket_id: int = Field(foreign_key="ticket.id", index=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -121,11 +158,17 @@ class TeamMembership(SQLModel, table=True):
     """Which teams a user belongs to, and how. One row per user and team."""
 
     user_id: int = Field(foreign_key="user.id", primary_key=True)
-    team_id: int = Field(foreign_key="team.id", primary_key=True)
+    team_id: int = Field(foreign_key="team.id", primary_key=True, index=True)  # the members of a team (the key starts with user_id)
     level: MembershipLevel = Field(default=MembershipLevel.MEMBER)
 
 
 class User(SQLModel, table=True):
+    __table_args__ = (
+        lower_case("user", "email"),
+        one_of("user", "theme", ("light", "dark")),  # app.theme: None is System
+        one_of("user", "time_zone_source", ("browser", "manual")),  # app.time_zones SOURCE_BROWSER, SOURCE_MANUAL
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     email: str = Field(unique=True, index=True)
     display_name: str
@@ -250,6 +293,9 @@ class LinkedIdentity(SQLModel, table=True):
             postgresql_where=text("status = 'active' AND secondary_user_id IS NOT NULL"),
         ),
         Index("uq_linked_identity_pending_email", "email", unique=True, postgresql_where=text("status = 'pending'")),
+        lower_case("linked_identity", "email"),
+        one_of("linked_identity", "status", ("pending", "active", "unlinked", "declined")),
+        one_of("linked_identity", "method", ("admin", "sign_in", "email_code", "email_changed")),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -298,6 +344,8 @@ class RequesterTimeZone(SQLModel, table=True):
     sender, a failed lookup), and the organisation default applies. next_check_at says when the worker looks
     again: soon after a first ticket or a failure, after the refresh interval after a good reading."""
 
+    __table_args__ = (one_of("requestertimezone", "source", ("mailbox",)),)  # app.time_zones.SOURCE_MAILBOX
+
     email: str = Field(primary_key=True)
     time_zone: Optional[str] = Field(default=None)
     source: Optional[str] = Field(default=None)  # "mailbox" once a reading has been stored
@@ -306,8 +354,27 @@ class RequesterTimeZone(SQLModel, table=True):
 
 
 class Ticket(SQLModel, table=True):
-    # The reports (app/reports.py) filter on created_at.
-    __table_args__ = (Index("ix_ticket_created_at", "created_at"),)
+    __table_args__ = (
+        # The reports (app/reports.py) filter on created_at.
+        Index("ix_ticket_created_at", "created_at"),
+        # The queues and every access check filter by team (app/visibility.py) or assignee, and usually by status.
+        Index("ix_ticket_team_status", "team_id", "status"),
+        Index("ix_ticket_assignee_status", "assigned_agent_id", "status"),
+        # A person's tickets are found by address, always as lower(trim(...)) (app/identity.py, app/anonymisation.py, ...).
+        Index("ix_ticket_requester_email_lower", text("lower(TRIM(BOTH FROM requester_email))")),  # = lower(trim(...))
+        # Search (app/search.py): the full-text match, and the trigram indexes behind its ILIKE fallback. The expressions
+        # must stay exactly what search.py writes, or the planner cannot use them.
+        Index("ix_ticket_subject_fts", text("to_tsvector('english', subject)"), postgresql_using="gin"),
+        Index("ix_ticket_subject_trgm", "subject", postgresql_using="gin", postgresql_ops={"subject": "gin_trgm_ops"}),
+        Index(
+            "ix_ticket_requester_email_trgm", "requester_email", postgresql_using="gin",
+            postgresql_ops={"requester_email": "gin_trgm_ops"},
+        ),
+        one_of("ticket", "impact", LEVELS),
+        one_of("ticket", "urgency", LEVELS),
+        one_of("ticket", "priority", PRIORITIES),
+        one_of("ticket", "last_requester_channel", REQUESTER_CHANNELS),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     # The ticket's identity: one number from a single counter shared by every type,
@@ -340,7 +407,6 @@ class Ticket(SQLModel, table=True):
     # (app/request_types.py). Null for everything else, including a service request an agent
     # retyped at triage.
     request_type_id: Optional[int] = Field(default=None, foreign_key="requesttype.id", index=True)
-    graph_conversation_id: Optional[str] = Field(default=None, index=True)
 
     # When the problem was reported and when it was fixed, as entered. They
     # equal created_at and the status change time until backdating (30 days
@@ -383,7 +449,7 @@ class Ticket(SQLModel, table=True):
     # The sub-requests an agent confirmed at triage (or the rules produced for an automatic triage) while the request
     # waits for approval: a list of {"template_id", "subject"}, made once approval passes and cleared then, or when the
     # approval fails (app/subrequests.py).
-    pending_subrequests: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    pending_subrequests: Optional[list] = Field(default=None, sa_column=Column(JSONB, nullable=True))
 
     # Set on a sub-ticket made by splitting another ticket (the original). One level only:
     # a sub-ticket is never split again. Separate from linked_parent_id, which is for
@@ -407,7 +473,7 @@ class Ticket(SQLModel, table=True):
     # Triage is its own state, separate from assignment. A ticket is untriaged
     # until someone saves the triage panel, which sets the category (and so the
     # team), the type, who triaged it and when. Nothing else leaves New.
-    category_id: Optional[int] = Field(default=None, foreign_key="category.id")
+    category_id: Optional[int] = Field(default=None, foreign_key="category.id", index=True)
     # The channel the requester last wrote in (email, portal or teams); agent replies go there (8F, app/reply_channel.py).
     # None until they write again: the channel the ticket arrived by (its source) stands in.
     last_requester_channel: Optional[str] = Field(default=None)
@@ -415,7 +481,7 @@ class Ticket(SQLModel, table=True):
     triaged_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
     # Set when it was triaged into "Other": after it is resolved a super admin
     # reviews it and gives it a proper category.
-    needs_category_review: bool = Field(default=False)
+    needs_category_review: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
 
     # Set when triaged (and editable after). Impact x urgency gives the priority
     # (app/sla.py). Stored as text: the values are the Level and Priority enums there.
@@ -447,7 +513,7 @@ class Ticket(SQLModel, table=True):
     # One level only: a parent is never itself linked to anything.
     linked_parent_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
 
-    is_escalated: bool = Field(default=False)
+    is_escalated: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     escalation_reason: Optional[str] = Field(default=None)
     escalated_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
     escalated_at: Optional[datetime] = Field(default=None)
@@ -479,6 +545,20 @@ class Message(SQLModel, table=True):
     __table_args__ = (
         Index("ix_message_deleted", "deleted_at", postgresql_where=text("deleted_at IS NOT NULL")),
         Index("ix_message_created_at", "created_at"),
+        # A ticket's thread, in order: the ticket page, the portal, search, merging and anonymisation.
+        Index("ix_message_ticket_id", "ticket_id", "created_at"),
+        # Search (app/search.py), which only looks at messages that are not deleted: the full-text match and the trigram index
+        # behind its ILIKE fallback. Keep the expressions exactly what search.py writes.
+        Index(
+            "ix_message_body_fts", text("to_tsvector('english', body)"), postgresql_using="gin",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_message_body_trgm", "body", postgresql_using="gin", postgresql_ops={"body": "gin_trgm_ops"},
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        one_of("message", "channel", ("email", "portal", "teams", "agent", "system")),  # app.reply_channel.MESSAGE_CHANNELS
+        one_of("message", "msp_forward", ("not_needed", "pending", "forwarded", "dismissed", "internal")),  # app.msp.FORWARD_STATES
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -496,7 +576,8 @@ class Message(SQLModel, table=True):
     # comments and outgoing mail, whose id sendMail does not return. A reply can be threaded onto it.
     graph_message_id: Optional[str] = Field(default=None, index=True)
     # Set only on a message that came from the MSP (app/msp.py): "not_needed" (the requester was on the mail),
-    # "pending" (the MSP left them off; agents-only until forwarded), "forwarded" or "dismissed".
+    # "pending" (the MSP left them off; agents-only until forwarded), "forwarded", "dismissed" or "internal" (the
+    # MSP's acknowledgement: agents only, never forwarded).
     msp_forward: Optional[str] = Field(default=None)
     # An MSP message whose sender check did not pass (Microsoft's compauth was not "pass"): never forwarded automatically.
     msp_unverified: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
@@ -534,7 +615,7 @@ class Attachment(SQLModel, table=True):
     __table_args__ = (Index("ix_attachment_ticket_hash", "ticket_id", "content_hash"),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    ticket_id: int = Field(foreign_key="ticket.id", index=True)
+    ticket_id: int = Field(foreign_key="ticket.id")  # indexed by ix_attachment_ticket_hash, which starts with it
     # The message it arrived with or was attached to; None for a file added to the ticket itself.
     message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
     filename: str
@@ -547,7 +628,7 @@ class Attachment(SQLModel, table=True):
     blob_key: str
     # Picture embedded in the body (a signature logo) rather than a file someone attached.
     is_inline: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
-    uploaded_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    uploaded_by_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -559,13 +640,16 @@ class TicketFollower(SQLModel, table=True):
     an agent (today: whoever escalated the ticket) who is copied while they follow, including
     on MSP mail. It grants no access to the ticket: that follows its team."""
 
-    __table_args__ = (UniqueConstraint("ticket_id", "email", name="uq_ticketfollower_ticket_email"),)
+    __table_args__ = (
+        UniqueConstraint("ticket_id", "email", name="uq_ticketfollower_ticket_email"),  # also the index for ticket_id
+        lower_case("ticketfollower", "email"),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    ticket_id: int = Field(foreign_key="ticket.id", index=True)
+    ticket_id: int = Field(foreign_key="ticket.id")
     email: str  # lower case
-    user_id: Optional[int] = Field(default=None, foreign_key="user.id")
-    is_internal: bool = Field(default=False)
+    user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
+    is_internal: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     added_by_email: str
     # Set when a merge put this follower on the ticket (#381): the merged ticket they followed, or whose requester they are. The
     # followers box says "added by merge". None for every other follower.
@@ -582,14 +666,14 @@ class Category(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str
-    parent_id: Optional[int] = Field(default=None, foreign_key="category.id", index=True)
-    team_id: Optional[int] = Field(default=None, foreign_key="team.id")  # main categories only
+    parent_id: Optional[int] = Field(default=None, foreign_key="category.id")  # indexed by uq_category_parent_name
+    team_id: Optional[int] = Field(default=None, foreign_key="team.id", index=True)  # main categories only
     # Where escalating a ticket in this category sends it (app/escalation.py). A team,
     # or None for the MSP. A sub-category follows its parent's unless it overrides.
     escalation_team_id: Optional[int] = Field(default=None, foreign_key="team.id")
     escalation_inherits: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
-    is_other: bool = Field(default=False)
-    is_active: bool = Field(default=True)
+    is_other: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    is_active: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -609,7 +693,7 @@ class CannedResponse(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str = Field(unique=True, index=True)
     body: str
-    is_active: bool = Field(default=True)
+    is_active: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -631,6 +715,8 @@ class NeverFollowAddress(SQLModel, table=True):
     distribution list). Managed by admins in app/never_follow.py; the address is stored
     normalised (lower case) and matched exactly."""
 
+    __table_args__ = (lower_case("neverfollowaddress", "email"),)
+
     id: Optional[int] = Field(default=None, primary_key=True)
     email: str = Field(unique=True, index=True)
     reason: str = Field(default="")
@@ -644,11 +730,13 @@ class ThanksRule(SQLModel, table=True):
     starts_with, contains or ends_with; pattern is stored normalised (lower case, no punctuation or emoji)
     and may use * as a wildcard; max_length is the longest normalised reply it applies to."""
 
+    __table_args__ = (one_of("thanksrule", "match_type", MATCH_TYPES),)
+
     id: Optional[int] = Field(default=None, primary_key=True)
     match_type: str
     pattern: str
     max_length: int
-    enabled: bool = Field(default=True)
+    enabled: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_by: str  # the admin's email, or "system" for a seeded rule
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -658,10 +746,12 @@ class TreatAsEmptyRule(SQLModel, table=True):
     matches an enabled rule does not count as text when the forward rules decide the requester (app/forwards.py). Same
     match types and patterns as ThanksRule; pattern is stored normalised and may use * as a wildcard."""
 
+    __table_args__ = (one_of("treatasemptyrule", "match_type", MATCH_TYPES),)
+
     id: Optional[int] = Field(default=None, primary_key=True)
     match_type: str
     pattern: str
-    enabled: bool = Field(default=True)
+    enabled: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_by: str  # the admin's email, or "system" for a seeded rule
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -670,6 +760,8 @@ class ThanksCandidate(SQLModel, table=True):
     """A reply an agent reclosed as "user said thanks", waiting for an admin to make it a rule or dismiss
     it (app/thanks_rules.py). One row per distinct normalised text; occurrences counts how often it came
     up while pending. status is pending, dismissed or rule."""
+
+    __table_args__ = (one_of("thankscandidate", "status", ("pending", "dismissed", "rule")),)  # app.thanks_rules CANDIDATE_*
 
     id: Optional[int] = Field(default=None, primary_key=True)
     normalised_text: str = Field(unique=True, index=True)
@@ -696,10 +788,10 @@ class ApprovalGroup(SQLModel, table=True):
 
 
 class ApprovalGroupMember(SQLModel, table=True):
-    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_approvalgroupmember"),)
+    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_approvalgroupmember"),)  # also the index for group_id
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    group_id: int = Field(foreign_key="approvalgroup.id", index=True)
+    group_id: int = Field(foreign_key="approvalgroup.id")
     user_id: int = Field(foreign_key="user.id", index=True)
 
 
@@ -707,10 +799,10 @@ class UserPermission(SQLModel, table=True):
     """An extra permission a super admin has granted (app/permissions.py holds the registry of keys).
     Super admins need no row: they hold every permission. Whether a row counts also depends on the
     person's role (see app.visibility.has_permission)."""
-    __table_args__ = (UniqueConstraint("user_id", "permission", name="uq_userpermission"),)
+    __table_args__ = (UniqueConstraint("user_id", "permission", name="uq_userpermission"),)  # also the index for user_id
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="user.id", index=True)
+    user_id: int = Field(foreign_key="user.id")
     permission: str = Field(index=True)
     granted_by: Optional[str] = Field(default=None)  # the super admin's email
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -721,10 +813,16 @@ class RequestType(SQLModel, table=True):
     group that approves it. Managed by admins in app/request_types.py. Switching one off hides
     it from the request form; it is never deleted, so tickets keep their request type."""
 
+    __table_args__ = (
+        one_of("requesttype", "default_impact", LEVELS),
+        one_of("requesttype", "default_urgency", LEVELS),
+        one_of("requesttype", "mailbox_action", ("forwarding", "full_access", "send_as")),  # MAILBOX_KINDS
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
     description: str = Field(default="")
-    is_active: bool = Field(default=True)
+    is_active: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     approval_group_id: Optional[int] = Field(default=None, foreign_key="approvalgroup.id", index=True)
     # Share of the voters that must approve for the request to pass, 1 to 100 (app/approvals.py);
     # it fails as soon as that can no longer be reached.
@@ -772,6 +870,8 @@ class RequestSubTemplate(SQLModel, table=True):
     the named agent or the parent's assignee when they are available, and a Due date `due_days_before` days before the
     parent's Required by (blank: the Due date setting)."""
 
+    __table_args__ = (one_of("requestsubtemplate", "impact", LEVELS), one_of("requestsubtemplate", "urgency", LEVELS))
+
     id: Optional[int] = Field(default=None, primary_key=True)
     request_type_id: int = Field(foreign_key="requesttype.id", index=True)
     position: int = Field(default=0)
@@ -785,7 +885,7 @@ class RequestSubTemplate(SQLModel, table=True):
     assignee_id: Optional[int] = Field(default=None, foreign_key="user.id")
     assign_to_parent_assignee: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     due_days_before: Optional[int] = Field(default=None)
-    condition_groups: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]"))
+    condition_groups: list = Field(default_factory=list, sa_column=Column(JSONB, nullable=False, server_default="[]"))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -795,11 +895,13 @@ class RequestTypeQuestion(SQLModel, table=True):
     off (`is_active` false), never deleted, so tickets keep their answers; its id is stable, which is what
     conditions on the answers (part 2) refer to."""
 
+    __table_args__ = (one_of("requesttypequestion", "kind", ("text", "choice", "yes_no", "date")),)  # app.request_questions.KINDS
+
     id: Optional[int] = Field(default=None, primary_key=True)
     request_type_id: int = Field(foreign_key="requesttype.id", index=True)
     label: str
     kind: str  # text, choice, yes_no, date
-    options: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]"))
+    options: list = Field(default_factory=list, sa_column=Column(JSONB, nullable=False, server_default="[]"))
     is_required: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     is_active: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     position: int = Field(default=0)
@@ -813,10 +915,10 @@ class TicketAnswer(SQLModel, table=True):
     kind are copied as they were when answered (`question_label`, `question_kind`), so the ticket keeps reading
     the same after an admin renames or retires the question; `question_id` is the stable reference."""
 
-    __table_args__ = (UniqueConstraint("ticket_id", "question_id", name="uq_ticketanswer_ticket_question"),)
+    __table_args__ = (UniqueConstraint("ticket_id", "question_id", name="uq_ticketanswer_ticket_question"),)  # also indexes ticket_id
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    ticket_id: int = Field(foreign_key="ticket.id", index=True)
+    ticket_id: int = Field(foreign_key="ticket.id")
     question_id: int = Field(foreign_key="requesttypequestion.id", index=True)
     question_label: str
     question_kind: str
@@ -831,6 +933,7 @@ class TicketApproval(SQLModel, table=True):
 
     __table_args__ = (
         Index("uq_ticketapproval_one_pending", "ticket_id", unique=True, postgresql_where=text("status = 'pending'")),
+        one_of("ticketapproval", "status", ("pending", "approved", "declined", "waived", "withdrawn", "superseded")),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -838,7 +941,7 @@ class TicketApproval(SQLModel, table=True):
     group_id: int = Field(foreign_key="approvalgroup.id", index=True)
     pass_percent: int
     voters: int  # fixed when the approval starts
-    status: str = Field(default="pending")  # pending, approved, declined, waived, withdrawn
+    status: str = Field(default="pending")  # pending, approved, declined, waived, withdrawn, superseded (app/approvals.py)
     # Copied from the request type when the round starts (#311): the first answer settles it (RequestType.any_one_approver).
     any_one: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -851,10 +954,13 @@ class ApprovalVote(SQLModel, table=True):
     """One voter's say on an approval, created for every voter when it starts. pending until they
     decide; not_needed once the outcome was settled without them."""
 
-    __table_args__ = (UniqueConstraint("approval_id", "voter_id", name="uq_approvalvote"),)
+    __table_args__ = (
+        UniqueConstraint("approval_id", "voter_id", name="uq_approvalvote"),  # also the index for approval_id
+        one_of("approvalvote", "decision", ("pending", "approved", "declined", "not_needed")),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    approval_id: int = Field(foreign_key="ticketapproval.id", index=True)
+    approval_id: int = Field(foreign_key="ticketapproval.id")
     voter_id: int = Field(foreign_key="user.id", index=True)
     decision: str = Field(default="pending")  # pending, approved, declined, not_needed
     comment: str = Field(default="")
@@ -873,6 +979,8 @@ class ActionToken(SQLModel, table=True):
     """An emailed one-time link (phase 4F): the feedback or reopen link in the resolution email. Only the
     hash of the token is stored, so the database cannot be used to build a working link; the link itself is
     made when the email is sent and never kept (app/action_links.py)."""
+
+    __table_args__ = (one_of("actiontoken", "kind", ("feedback", "reopen")),)  # app.action_links FEEDBACK, REOPEN
 
     id: Optional[int] = Field(default=None, primary_key=True)
     ticket_id: int = Field(foreign_key="ticket.id", index=True)
@@ -912,7 +1020,10 @@ class BotMessage(SQLModel, table=True):
     a message an agent wrote, which one (`message_id`)."""
 
     __tablename__ = "bot_message"
-    __table_args__ = (UniqueConstraint("conversation_id", "activity_id", name="uq_bot_message_activity"),)
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "activity_id", name="uq_bot_message_activity"),
+        one_of("bot_message", "kind", REACTION_MESSAGE_KINDS),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     activity_id: str
@@ -941,6 +1052,9 @@ class TicketReaction(SQLModel, table=True):
             "ix_ticket_reaction_open_negative", "ticket_id",
             postgresql_where=text("sentiment = 'negative' AND removed_at IS NULL AND dismissed_at IS NULL AND by_party"),
         ),
+        one_of("ticket_reaction", "channel", ("teams", "email")),  # app.reactions.CHANNELS
+        one_of("ticket_reaction", "message_kind", REACTION_MESSAGE_KINDS),
+        one_of("ticket_reaction", "sentiment", ("positive", "negative", "neutral")),  # app.reactions.SENTIMENTS
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -982,11 +1096,19 @@ class Notification(SQLModel, table=True):
         ),
         # The purge job looks only for dismissed rows (app/notification_purge.py).
         Index("ix_notification_dismissed", "dismissed_at", postgresql_where=text("dismissed_at IS NOT NULL")),
+        one_of(
+            "notification", "kind",  # app.notifications.KINDS
+            ("assigned", "mentioned", "replied", "reopened", "approval_withdrawn", "approval_overdue", "approval_waiting",
+                "due_today", "ticket_merged", "mailbox_change_failed", "approval_no_active_approvers", "link_requested",
+                "outage_mode", "break_glass_sign_in", "account_deactivated", "chase_given_up", "msp_unacknowledged",
+                "msp_handoff_warning", "msp_handed_off", "agent_emailed", "awaiting_you", "ticket_resolved", "ticket_closed",
+                "approval_outcome", "subrequest_created"),
+        ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
-    kind: str  # assigned, mentioned
+    kind: str  # one of app.notifications.KINDS
     ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     # The note an @mention came from (#255), so deleting the note can withdraw the mention. None for every other kind.
     message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
@@ -1013,11 +1135,21 @@ class NotificationPreference(SQLModel, table=True):
     """One person's choice to differ from the default for one event on one channel
     (app/notification_settings.py). A row exists only while it differs from the default."""
 
-    __table_args__ = (UniqueConstraint("user_id", "kind", "channel"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "channel"),  # also the index for user_id
+        one_of(
+            "notificationpreference", "kind",  # app.notification_settings.EVENT_TYPES
+            ("assigned", "mentioned", "replied", "reopened", "due_today", "mailbox_change_failed", "msp_unacknowledged",
+                "msp_handoff_warning", "msp_handed_off", "agent_emailed", "awaiting_you", "ticket_resolved", "ticket_closed",
+                "approval_outcome", "subrequest_created", "raised_for_you", "follower_update", "approval_request",
+                "approval_waiting", "approval_overdue"),
+        ),
+        one_of("notificationpreference", "channel", ("in_app", "teams", "email")),  # app.notification_settings.CHANNELS
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="user.id", index=True)
-    kind: str  # an event type: assigned, mentioned, raised_for_you
+    user_id: int = Field(foreign_key="user.id")
+    kind: str  # an event type (app/notification_settings.py EVENT_TYPES)
     channel: str  # in_app, teams, email
     enabled: bool
 
@@ -1028,7 +1160,10 @@ class TeamsPost(SQLModel, table=True):
     forgotten. The worker sends it and marks it sent."""
 
     # The sender looks for unsent rows only; this keeps that cheap however many were sent.
-    __table_args__ = (Index("ix_teamspost_unsent", "id", postgresql_where=text("sent_at IS NULL")),)
+    __table_args__ = (
+        Index("ix_teamspost_unsent", "id", postgresql_where=text("sent_at IS NULL")),
+        one_of("teamspost", "kind", ("new_ticket", "notification", "requester_message")),  # app.teams.POST_KINDS
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     kind: str  # new_ticket, notification, requester_message
@@ -1055,11 +1190,18 @@ class OutboundEmail(SQLModel, table=True):
     __table_args__ = (
         Index("ix_outboundemail_unsent", "id", postgresql_where=text("sent_at IS NULL")),
         # One follower update per person per message, so a replay can never tell anyone twice.
-        UniqueConstraint("about_message_id", "to_address", name="uq_outboundemail_about_message_to"),
+        UniqueConstraint("about_message_id", "to_address", name="uq_outboundemail_about_message_to"),  # also indexes about_message_id
+        one_of(
+            "outboundemail", "kind",  # app.outbox.KINDS
+            ("reply", "notice", "raised_for_you", "approval", "approval_reminder", "approval_overdue", "approval_withdrawn",
+                "acknowledgement", "merge_notice", "split_notice", "chase", "msp_handoff", "msp_release", "msp_forward",
+                "emergency_reset", "requester_changed", "mailbox_change", "forward_already_logged", "follower_update"),
+        ),
+        one_of("outboundemail", "reaction_kind", REACTION_MESSAGE_KINDS),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    kind: str  # reply, notice, raised_for_you, requester_changed, approval, approval_reminder, approval_withdrawn, approval_overdue, acknowledgement, follower_update, chase, msp_handoff, msp_release, msp_forward, emergency_reset
+    kind: str  # one of app.outbox.KINDS
     # Empty only for an email that is not about a ticket (emergency_reset, #164).
     ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     # For a reply or notice: the message it carries. Unique, so one message can never be emailed twice.
@@ -1068,7 +1210,7 @@ class OutboundEmail(SQLModel, table=True):
     vote_id: Optional[int] = Field(default=None, foreign_key="approvalvote.id", index=True)
     # For a follower update: the inbound message being passed on. Not unique by itself (one message is
     # passed to several people); the pair with to_address is.
-    about_message_id: Optional[int] = Field(default=None, foreign_key="message.id", index=True)
+    about_message_id: Optional[int] = Field(default=None, foreign_key="message.id")
     to_address: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     sent_at: Optional[datetime] = Field(default=None)
@@ -1079,8 +1221,9 @@ class OutboundEmail(SQLModel, table=True):
     subject: Optional[str] = Field(default=None)
     cc: Optional[str] = Field(default=None)
     body: Optional[str] = Field(default=None)
-    # An email to the MSP: the ids of the ticket's attachments sent with it (comma separated), fixed when it was queued.
-    attachment_ids: Optional[str] = Field(default=None)
+    # An email with files (an agent's reply, an email to the MSP): the ids of the attachments sent with it, fixed when it was
+    # queued. No foreign key: a file deleted or anonymised since is skipped when the email is built (app/mail.py).
+    attachment_ids: Optional[list[int]] = Field(default=None, sa_column=Column(ARRAY(Integer), nullable=True))
     # What a reaction to this email counts as (app/reactions.py: resolution, awaiting_user, other), decided when it is SENT (a chase:
     # when queued), like the Teams copy's kind. Empty for an email nobody reacts meaningfully to (and every email sent before #299).
     reaction_kind: Optional[str] = Field(default=None)
@@ -1132,6 +1275,7 @@ class ScheduledJobRun(SQLModel, table=True):
     __table_args__ = (
         Index("ix_scheduled_job_run_job_started", "job_name", text("started_at DESC")),
         Index("ix_scheduled_job_run_started_at", "started_at"),
+        one_of("scheduled_job_run", "outcome", RUN_OUTCOMES),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -1140,8 +1284,8 @@ class ScheduledJobRun(SQLModel, table=True):
     finished_at: Optional[datetime] = Field(default=None)  # null while running
     duration_ms: Optional[int] = Field(default=None)
     outcome: str = Field(default=RUN_RUNNING)
-    summary_counts: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}"))
-    ticket_ids: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]"))
+    summary_counts: dict = Field(default_factory=dict, sa_column=Column(JSONB, nullable=False, server_default="{}"))
+    ticket_ids: list = Field(default_factory=list, sa_column=Column(JSONB, nullable=False, server_default="[]"))
     tickets_more: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     error: Optional[str] = Field(default=None)
     requested_by: Optional[str] = Field(default=None)  # the super admin's email for a Run now, else null
@@ -1204,6 +1348,11 @@ class InboundMail(SQLModel, table=True):
     Graph id and internet message id are what stop the same mail becoming two tickets or two replies, however
     often a notification or the catch-up job hands it over. Holds ids and the outcome, not the mail."""
 
+    # app.inbound.OUTCOMES: "processing" while the mail is being handled (inside the same transaction), then what came of it.
+    __table_args__ = (
+        one_of("inboundmail", "outcome", ("processing", "ticket_created", "reply_added", "forward_joined"), prefix="ignored_"),
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     graph_message_id: str = Field(unique=True)
     # The Message-ID header: the same email reaching the mailbox twice gets two Graph ids but one of these.
@@ -1215,7 +1364,7 @@ class InboundMail(SQLModel, table=True):
     # followers were not copied is worked out from the mail itself; these are the record of it.
     to_addresses: Optional[str] = Field(default=None)
     cc_addresses: Optional[str] = Field(default=None)
-    outcome: str  # ticket_created, reply_added or ignored_*
+    outcome: str  # processing, ticket_created, reply_added, forward_joined or ignored_*
     ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     message_id: Optional[int] = Field(default=None, foreign_key="message.id")
     # When the mail reached the mailbox (Graph's receivedDateTime). `created_at` is when the intake recorded it,
@@ -1231,9 +1380,17 @@ class TeamsIntake(SQLModel, table=True):
     slow) can never make a second ticket or reply, and one person pressing a choice card twice settles it once. It holds
     no name, address or words. The hourly limit per person counts the rows whose ticket is theirs."""
 
+    __table_args__ = (
+        one_of(  # app.teams_intake.OUTCOMES
+            "teamsintake", "outcome", ("processing", "ticket_created", "reply_added", "asked", "expired", "moved"), prefix="ignored_",
+        ),
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     activity_key: str = Field(unique=True)
-    outcome: str  # ticket_created, reply_added, asked (a card is waiting for the choice) or ignored_*
+    # processing (being handled), ticket_created, reply_added, asked (a card is waiting for the choice), expired (it waited too
+    # long), moved ("Not this one?" moved the reply to a new ticket) or ignored_*
+    outcome: str
     ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     message_id: Optional[int] = Field(default=None, foreign_key="message.id")
     # For a reply added to the person's only open ticket: the status the reply moved it from (Awaiting user), so "Not this
@@ -1286,7 +1443,7 @@ class TicketPresence(SQLModel, table=True):
     __tablename__ = "ticket_presence"
 
     ticket_id: int = Field(foreign_key="ticket.id", primary_key=True)
-    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    user_id: int = Field(foreign_key="user.id", primary_key=True, index=True)  # the key starts with ticket_id
     activity: str  # viewing, email, note or action (app/ticket_presence.py ACTIVITIES)
     action_name: Optional[str] = Field(default=None)  # for "action": what the open panel calls itself ("Re-assign")
     last_seen_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
@@ -1295,6 +1452,8 @@ class TicketPresence(SQLModel, table=True):
 class MspUnmatchedMail(SQLModel, table=True):
     """Mail from the MSP that matched no ticket (app/msp.py `park_unmatched`), kept for an agent to link to a ticket or
     dismiss. `status` is open, linked or dismissed. `verified` is whether Microsoft's compauth verdict was pass."""
+
+    __table_args__ = (one_of("mspunmatchedmail", "status", ("open", "linked", "dismissed")),)  # app.msp.UNMATCHED_STATUSES
 
     id: Optional[int] = Field(default=None, primary_key=True)
     graph_message_id: str = Field(unique=True)
@@ -1401,7 +1560,7 @@ class ActivityLog(SQLModel, table=True):
         default_factory=lambda: datetime.now(timezone.utc), index=True
     )
     event_type: str = Field(index=True)
-    actor_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    actor_user_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     # The signed-in user's email, or for a failed sign-in the address that was tried.
     actor_email: Optional[str] = Field(default=None, index=True)
     method: Optional[str] = Field(default=None)
@@ -1413,6 +1572,13 @@ class ActivityLog(SQLModel, table=True):
 
 
 class AuditLog(SQLModel, table=True):
+    # The Audit log page filters by entity, actor and time; app/intake.py looks up recent entries for one entity.
+    __table_args__ = (
+        Index("ix_auditlog_entity", "entity_type", "entity_id"),
+        Index("ix_auditlog_created_at", "created_at"),
+        Index("ix_auditlog_actor_email", "actor_email"),
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     entity_type: str
     entity_id: int
@@ -1514,6 +1680,7 @@ class MailboxChange(SQLModel, table=True):
     the raw Exchange text, which only ever goes in an internal note, never to the requester. All times are UTC."""
 
     __tablename__ = "mailbox_change"
+    __table_args__ = (one_of("mailbox_change", "kind", MAILBOX_KINDS), one_of("mailbox_change", "state", MAILBOX_STATES))
 
     id: Optional[int] = Field(default=None, primary_key=True)
     ticket_id: int = Field(foreign_key="ticket.id", index=True)

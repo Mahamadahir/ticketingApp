@@ -95,6 +95,9 @@ TICKET_CREATED = "ticket_created"
 REPLY_ADDED = "reply_added"
 MOVED = "moved"  # the message was added to a ticket and the person then moved it to a new one ("Not this one?")
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"
+PROCESSING = "processing"  # the claim row's outcome while the message is being handled
+# What `TeamsIntake.outcome` may hold (its CHECK constraint, app/models.py): these, or any word starting with "ignored_".
+OUTCOMES = (PROCESSING, TICKET_CREATED, REPLY_ADDED, ASKED, EXPIRED, MOVED)
 
 NEW_PREFIX = re.compile(r"^\s*new\s*:\s*", re.IGNORECASE)
 _REFERENCE_PREFIXES = "|".join(re.escape(v) for v in sorted(TICKET_TYPE_PREFIXES.values()))
@@ -471,7 +474,7 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
         if plan.kind == ASK:
             return _ask(session, activity, key, plan, offered, storage)
         files = load_files(session, activity) if offered else []  # before the claim: a slow download is not a lock
-        row = _claim(session, key, "processing")
+        row = _claim(session, key, PROCESSING)
         if row is None:
             session.rollback()
             return None

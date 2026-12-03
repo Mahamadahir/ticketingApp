@@ -34,6 +34,7 @@ log = logging.getLogger("app.teams")
 NEW_TICKET = "new_ticket"
 REQUESTER_MESSAGE = "requester_message"  # a public message on a ticket raised in Teams, passed to the requester's chat with the bot (8D)
 NOTIFICATION = "notification"  # a person's unread notification: a direct message from the bot, else a post that @mentions them
+POST_KINDS = (NEW_TICKET, REQUESTER_MESSAGE, NOTIFICATION)  # TeamsPost.kind
 DIRECT = "direct"
 CHANNEL = "channel"
 # A failed post waits 2, 4, 8, 16, 32, 60, 60 minutes before its next try, so a Teams outage of a few

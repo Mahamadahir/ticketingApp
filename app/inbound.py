@@ -133,6 +133,11 @@ IGNORED_DRAFT = "ignored_draft"
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"  # sent from an address on the never-follow list
 IGNORED_MSP = "ignored_msp"  # from the MSP address but not added to a ticket: failed the sender check (audited), or matched none (kept in the unmatched list)
 HANDLED = (TICKET_CREATED, REPLY_ADDED, FORWARD_JOINED)
+PROCESSING = "processing"  # the outcome of the claim row while the mail is being handled (the same transaction settles it)
+IGNORED_PREFIX = "ignored_"  # every IGNORED_* outcome starts with it
+# What `InboundMail.outcome` may hold (its CHECK constraint, app/models.py): these, or any word starting with IGNORED_PREFIX.
+# DUPLICATE and GONE are never stored: nothing is recorded for them.
+OUTCOMES = (PROCESSING,) + HANDLED
 
 MSP_AUDIT_ACTION = "msp_mail_ignored"
 EVENT_REFERENCE_NOT_USED = "mail_reference_not_used"
@@ -582,7 +587,7 @@ def _claim(session: Session, mail: IncomingMail) -> Optional[InboundMail]:
         sender=mail.sender[:254] or None,
         to_addresses=", ".join(mail.to[:MAX_STORED_RECIPIENTS]) or None,
         cc_addresses=", ".join(mail.cc[:MAX_STORED_RECIPIENTS]) or None,
-        outcome="processing",
+        outcome=PROCESSING,
         received_at=mail.received_at,
     )
     try:

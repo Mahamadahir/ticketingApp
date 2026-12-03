@@ -57,6 +57,12 @@ SUBREQUEST_CREATED = "subrequest_created"  # #118: sub-requests were made automa
 REQUESTER_KINDS = (AGENT_EMAILED, AWAITING_YOU, TICKET_RESOLVED, TICKET_CLOSED, APPROVAL_OUTCOME, SUBREQUEST_CREATED)
 # Kinds that open in the portal, where the person (agent or not) is the requester, follower or approver.
 PORTAL_KINDS = (APPROVAL_WAITING,) + REQUESTER_KINDS
+# Every kind above: what `Notification.kind` may hold (its CHECK constraint, app/models.py; tests/test_schema_values.py).
+KINDS = (
+    ASSIGNED, MENTIONED, REPLIED, REOPENED, APPROVAL_WITHDRAWN, APPROVAL_OVERDUE, APPROVAL_WAITING, DUE_TODAY, TICKET_MERGED,
+    MAILBOX_CHANGE_FAILED, NO_ACTIVE_APPROVERS, LINK_REQUESTED, OUTAGE_MODE, BREAK_GLASS_SIGN_IN, ACCOUNT_DEACTIVATED, CHASE_GIVEN_UP,
+    MSP_UNACKNOWLEDGED, MSP_HANDOFF_WARNING, MSP_HANDED_OFF,
+) + REQUESTER_KINDS
 AGENT_ROLES = (UserRole.AGENT, UserRole.SUPER_ADMIN)
 
 # Stored text names its ticket with this marker, never with the number or reference itself. The reference's
