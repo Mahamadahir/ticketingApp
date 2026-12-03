@@ -145,8 +145,8 @@ Add-RoleGroupMember -Identity 'Ticketing Mailbox Changes (staging)' -Member '<ma
 ## Roles that already exist (staging, since 26 Nov 2026): add the three inbox rule commands
 
 The custom role was created before forwarding moved to inbox rules (#403) and holds only the nine older commands, so the new
-ones go in with `Add-ManagementRoleEntry` (the entry must already exist in the role's parent role, Mail Recipients, and the parameters can only be a subset of the parent's entry; the
-second command then trims it as in step 5). Tested by hand on the tenant on 3 Dec 2026 with an admin account, not the robot:
+ones go in with `Add-ManagementRoleEntry` (the entry must already exist in the role's parent role, Mail Recipients, and the parameters can only be a subset of the parent's entry;
+`-Parameters` gives the trimmed list directly, as in step 5). Tested by hand on the tenant on 3 Dec 2026 with an admin account, not the robot:
 `Get-ManagementRole -Cmdlet` puts all three in **Mail Recipients**, the custom role's parent.
 
 `-Parameters` is the whole list, including the common ones:
