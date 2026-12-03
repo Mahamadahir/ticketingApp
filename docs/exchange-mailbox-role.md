@@ -145,7 +145,7 @@ Add-RoleGroupMember -Identity 'Ticketing Mailbox Changes (staging)' -Member '<ma
 ## Roles that already exist (staging, since 26 Nov 2026): add the three inbox rule commands
 
 The custom role was created before forwarding moved to inbox rules (#403) and holds only the nine older commands, so the new
-ones go in with `Add-ManagementRoleEntry` from the same parent role (the parent's entry carries the full parameter list; the
+ones go in with `Add-ManagementRoleEntry` (the entry must already exist in the role's parent role, Mail Recipients, and the parameters can only be a subset of the parent's entry; the
 second command then trims it as in step 5). Tested by hand on the tenant on 3 Dec 2026 with an admin account, not the robot:
 `Get-ManagementRole -Cmdlet` puts all three in **Mail Recipients**, the custom role's parent.
 
@@ -153,9 +153,9 @@ second command then trims it as in step 5). Tested by hand on the tenant on 3 De
 
 ```powershell
 $common = 'ErrorAction','WarningAction','Confirm','Verbose','Debug'
-Add-ManagementRoleEntry 'Ticketing Mailbox Changes\New-InboxRule'    -Parent 'Mail Recipients\New-InboxRule'    -Parameters ('Mailbox','Name','RedirectTo','StopProcessingRules','Force' + $common)
-Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Get-InboxRule'    -Parent 'Mail Recipients\Get-InboxRule'    -Parameters ('Mailbox','Identity' + $common)
-Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Remove-InboxRule' -Parent 'Mail Recipients\Remove-InboxRule' -Parameters ('Mailbox','Identity','Confirm' + $common)
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\New-InboxRule'    -Parameters ('Mailbox','Name','RedirectTo','StopProcessingRules','Force' + $common)
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Get-InboxRule'    -Parameters ('Mailbox','Identity' + $common)
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Remove-InboxRule' -Parameters ('Mailbox','Identity','Confirm' + $common)
 ```
 
 (Verify the exact `Add-ManagementRoleEntry` syntax and that each parameter name exists on the parent entry with
