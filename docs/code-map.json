@@ -654,6 +654,7 @@
         "tests/test_subject_access.py",
         "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_edit_forms.py",
+        "tests/test_ticket_page_fragments.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py"
@@ -2284,6 +2285,7 @@
         "checked_sort",
         "list_context",
         "sort_link",
+        "wants_fragment",
         "wants_results_only"
       ],
       "imported_by": [
@@ -2738,6 +2740,7 @@
         "follow",
         "into_itself",
         "linked_count",
+        "merge_card_context",
         "merge_context",
         "merge_tickets",
         "not_found",
@@ -3511,6 +3514,7 @@
         "tests/test_ticket_emails.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_page_edit_forms.py",
+        "tests/test_ticket_page_fragments.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
@@ -7013,7 +7017,8 @@
       "tests": [
         "tests/test_queue_live_filters.py",
         "tests/test_queue_requester_assignee_sort.py",
-        "tests/test_queue_status_sort.py"
+        "tests/test_queue_status_sort.py",
+        "tests/test_ticket_page_fragments.py"
       ]
     },
     {
@@ -7638,6 +7643,7 @@
         "tests/test_teams_intake.py",
         "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_edit_forms.py",
+        "tests/test_ticket_page_fragments.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
@@ -8382,6 +8388,7 @@
       "summary": "The action chips of the agent ticket page (#254): which actions the header offers for a ticket in its present state, and",
       "tables": [],
       "tests": [
+        "tests/test_ticket_page_fragments.py",
         "tests/test_ticket_redesign.py",
         "tests/test_tp_cards.py"
       ]
@@ -9672,6 +9679,7 @@
     "tests/test_ticket_emails.py",
     "tests/test_ticket_page.py",
     "tests/test_ticket_page_edit_forms.py",
+    "tests/test_ticket_page_fragments.py",
     "tests/test_ticket_page_queries.py",
     "tests/test_ticket_presence.py",
     "tests/test_ticket_redesign.py",

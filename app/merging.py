@@ -500,6 +500,13 @@ def _tell_assignee(session: Session, source: Ticket, survivor: Ticket, user: Use
         notify(session, assignee, TICKET_MERGED, survivor, f"{REF} {survivor.subject}: {source.tag} was merged into it", user.email)
 
 
+def merge_card_context(session: Session, ticket: Ticket, user: User, levels: AccessContext, card_values: Optional[dict]) -> dict:
+    """What the open Merge into card alone reads: why this ticket cannot be merged (None when it can) and the number typed so far.
+    `merge_context` includes it, so the whole page and the card on its own agree."""
+    problem = refusal(session, user, levels, ticket)
+    return {"merge_refusal": problem.reason if problem is not None else None, "merge_into": str((card_values or {}).get("into") or "")}
+
+
 def merge_context(
     session: Session, ticket: Ticket, user: User, levels: AccessContext, card: Optional[str], card_values: Optional[dict],
     merge_result: Optional[dict],
@@ -515,9 +522,7 @@ def merge_context(
         "merged_moved": None, "merge_notice": None, "merge_follower_refs": {}, "merged_by": None,
     }
     if card == "merge":
-        problem = refusal(session, user, levels, ticket)
-        out["merge_refusal"] = problem.reason if problem is not None else None
-        out["merge_into"] = str((card_values or {}).get("into") or "")
+        out.update(merge_card_context(session, ticket, user, levels, card_values))
     if ticket.merged_into_id is not None:
         target = session.get(Ticket, ticket.merged_into_id)
         visible = target is not None and ticket_access(user, target, levels) >= Access.READ
