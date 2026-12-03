@@ -67,7 +67,8 @@ starting a phase, and `README.md` for how to run it.
   `app/admin_people.py` (#322, replacing 9I's panel); the Scheduled jobs page with readable errors and
   fixed result keys instead of `?message=` text, and boosted htmx requests always get the full frame
   (#323); Percent to pass shown only with an approval group (#324); self-service mailbox changes
-  (tracker #305). Open follow-ups: #339, #340.
+  (tracker #305); an agent's forward with `Resolved - <category>` logs a finished job, already triaged and resolved, with no email
+  (#415, `app/logged_resolved.py`). Open follow-ups: #339, #340.
 - Phase 1 progress: 1A, 1B, 1C (messages and followers) are merged. 1D is split in
   two: **1D-i** (explicit triage, categories with the "Other" review queue,
   settings, the re-assign control) is built in `app/triage.py`,

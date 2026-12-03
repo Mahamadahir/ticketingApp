@@ -16,7 +16,7 @@ from app.models import Setting
 class SettingDef:
     key: str
     label: str
-    kind: str  # "team": a team id, empty for none; "minutes": a whole number; "percent": 1 to 99; "vote_percent": 1 to 100; "flag": on or off; "count": a whole number, 1 to 1000; "hour": a whole number, 0 to 23; "clock": a time of day written 09:00 or 17:30; "time_zone": an IANA time zone name, blank for the default; "email": one email address, blank for none; "domains": email domains separated by commas or spaces, blank for none; "emails": a list of email addresses separated by commas or spaces, blank for none; "region": one of england-and-wales, scotland, northern-ireland; "dates": a list of dates (2026-12-25, separated by commas or spaces), blank for none; "off_minutes": a whole number of minutes, 0 is off; "off_days": a whole number of days, 0 to 3650, 0 is off; "regex": a regular expression with the named groups the setting says; "reaction_map": reaction=positive|negative|neutral pairs separated by commas
+    kind: str  # "team": a team id, empty for none; "minutes": a whole number; "percent": 1 to 99; "vote_percent": 1 to 100; "flag": on or off; "count": a whole number, 1 to 1000; "hour": a whole number, 0 to 23; "clock": a time of day written 09:00 or 17:30; "time_zone": an IANA time zone name, blank for the default; "email": one email address, blank for none; "domains": email domains separated by commas or spaces, blank for none; "emails": a list of email addresses separated by commas or spaces, blank for none; "region": one of england-and-wales, scotland, northern-ireland; "dates": a list of dates (2026-12-25, separated by commas or spaces), blank for none; "off_minutes": a whole number of minutes, 0 is off; "off_days": a whole number of days, 0 to 3650, 0 is off; "regex": a regular expression with the named groups the setting says; "reaction_map": reaction=positive|negative|neutral pairs separated by commas; "words": words or short phrases separated by commas, blank for none; "ticket_type": incident, service_request or problem; "level": low, medium or high; "note": a line of text that cannot be blank
     description: str
     default: str = ""
     group: str = ""  # one of GROUP_KEYS: the group of the Settings page this belongs to, declared with the setting (a test fails if it is missing)
@@ -87,6 +87,12 @@ AUTOMATIC_EMAIL_CAP = "automatic_email_cap_per_ticket"
 SPLIT_EMAIL_ENABLED = "split_email_enabled"
 MERGE_EMAIL_ENABLED = "merge_email_enabled"
 FORWARD_JOIN_EMAIL_ENABLED = "forward_join_email_enabled"
+FORWARD_RESOLVED_ENABLED = "forward_resolved_enabled"
+FORWARD_RESOLVED_WORDS = "forward_resolved_words"
+FORWARD_RESOLVED_TYPE = "forward_resolved_type"
+FORWARD_RESOLVED_IMPACT = "forward_resolved_impact"
+FORWARD_RESOLVED_URGENCY = "forward_resolved_urgency"
+FORWARD_RESOLVED_NOTE = "forward_resolved_note"
 INBOUND_MAX_PER_SENDER_HOUR = "inbound_max_per_sender_hour"
 INBOUND_MAX_ATTACHMENTS = "inbound_max_attachments"
 INBOUND_MAX_CC = "inbound_max_cc"
@@ -399,6 +405,62 @@ REGISTRY: dict[str, SettingDef] = {
             "logged). Off: the forward still joins the ticket, but nobody is emailed."
         ),
         default="on",
+    ),
+    FORWARD_RESOLVED_ENABLED: SettingDef(
+        key=FORWARD_RESOLVED_ENABLED,
+        group=GROUP_MAIL,
+        label="Logging a finished job: let an agent forward an email to log it as already resolved",
+        kind="flag",
+        description=(
+            "On: when an agent forwards an email to the support mailbox with a first line like \"Resolved - Email Forwarding\" (a trigger "
+            "word, then a category), the app opens a ticket for the original sender, triages it into that category, assigns it to the "
+            "agent and resolves it with the notes written below that line. Nobody is emailed. Off: such a forward is handled like any "
+            "other forward (the words above it make the agent the requester)."
+        ),
+        default="on",
+    ),
+    FORWARD_RESOLVED_WORDS: SettingDef(
+        key=FORWARD_RESOLVED_WORDS,
+        group=GROUP_MAIL,
+        label="Logging a finished job: trigger words",
+        kind="words",
+        description=(
+            "The first line of the agent's words must start with one of these as a whole word (capitals do not matter), "
+            "followed by the category. Separate them with commas. Blank means no word starts it."
+        ),
+        default="resolved, done, sorted, fixed, completed",
+    ),
+    FORWARD_RESOLVED_TYPE: SettingDef(
+        key=FORWARD_RESOLVED_TYPE,
+        group=GROUP_MAIL,
+        label="Logging a finished job: ticket type",
+        kind="ticket_type",
+        description="The type given to the ticket when it is triaged: incident, service_request or problem.",
+        default="incident",
+    ),
+    FORWARD_RESOLVED_IMPACT: SettingDef(
+        key=FORWARD_RESOLVED_IMPACT,
+        group=GROUP_MAIL,
+        label="Logging a finished job: impact",
+        kind="level",
+        description="The impact given to the ticket when it is triaged: low, medium or high.",
+        default="low",
+    ),
+    FORWARD_RESOLVED_URGENCY: SettingDef(
+        key=FORWARD_RESOLVED_URGENCY,
+        group=GROUP_MAIL,
+        label="Logging a finished job: urgency",
+        kind="level",
+        description="The urgency given to the ticket when it is triaged: low, medium or high.",
+        default="low",
+    ),
+    FORWARD_RESOLVED_NOTE: SettingDef(
+        key=FORWARD_RESOLVED_NOTE,
+        group=GROUP_MAIL,
+        label="Logging a finished job: resolution note when the agent wrote none",
+        kind="note",
+        description="Used as the resolution notes when nothing is written below the category. {agent} becomes the agent's name.",
+        default="Resolved by {agent} on request; logged by forwarding the original email.",
     ),
     INBOUND_MAX_PER_SENDER_HOUR: SettingDef(
         key=INBOUND_MAX_PER_SENDER_HOUR,

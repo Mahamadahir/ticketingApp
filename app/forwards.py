@@ -11,6 +11,8 @@ rules (27 Nov 2026) and returns who is the requester and who follows; app/inboun
 - Nothing written above the forwarded block ("Treat as empty" rules and the forwarder's own signature lines do not count as
   writing, app/treat_as_empty.py, #359): the original sender is the requester, even an outside one, and the forwarder
   follows. Words above it: the forwarder is the requester and the original sender follows.
+- An agent whose first line is a trigger word and a category (`Resolved - Email Forwarding`) logs a finished job instead
+  (app/logged_resolved.py, #415): a ticket for the original sender, triaged, assigned to the agent and resolved, with no email.
 - The original sender is read from the block's "From:" line (`Name <address>`, `Name [mailto:address]` or a bare address). A
   line with only a name is looked up in the directory and used when exactly one enabled person has that name. When no single
   address can be found, or it is the shared mailbox, the MSP or a never-follow address, the forwarder stays the requester and
@@ -29,7 +31,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from app import identity, people_directory
+from app import identity, logged_resolved, people_directory
 from app.config import settings
 from app.followers import InvalidEmail, normalise_email
 from app.intake import ticket_subject
@@ -164,6 +166,9 @@ class ForwardDecision:
     never_reply: bool = False
     empty: bool = False  # nothing was written above the block (after the "Treat as empty" rules): the forward may join a ticket
     fingerprint: Optional[str] = None  # "the same email" (fingerprint_of), stored on the ticket the forward opens; None when unreadable
+    # An agent's "Resolved - category" forward (#415, app/logged_resolved.py): the ticket is triaged, assigned and resolved at once and
+    # nobody is emailed. None for every other forward.
+    logged: Optional["logged_resolved.LoggedResolved"] = None
 
 
 def original_address(session: Session, from_text: str) -> tuple[Optional[str], str]:
@@ -241,6 +246,14 @@ def decide(session: Session, forwarder: str, subject: str, body: str, authentica
     judged = judge_above(session, parts.above, (who.name, who.job_title, who.department))
     ignored = f" ({judged.ignored} line{'s' if judged.ignored != 1 else ''} treated as empty)" if judged.ignored else ""
     fingerprint = fingerprint_of(address, parts)
+    logged = logged_resolved.read(session, identity.person_for_address(session, forwarder), judged.text, parts.sent) if judged.text else None
+    if logged is not None:
+        # An agent logging a finished job: the original sender is the requester and the agent follows, but unlike an empty forward it
+        # never joins an open ticket (the same email forwarded twice makes two tickets). The event is written by `logged_resolved.apply`.
+        return ForwardDecision(
+            requester=address, follower=forwarder, applied=True, never_reply=True, fingerprint=fingerprint, logged=logged,
+            detail=f"Forwarded by {forwarder}; {address} is the requester{ignored}.",
+        )
     if judged.text:
         # Something typed: always a new ticket, never a join (the forwarder's words are for IT, not for the original sender).
         return ForwardDecision(

@@ -84,6 +84,7 @@ from app.intake import (
     record_first_message, record_reply, store_files, ticket_subject,
 )
 from app.never_follow import is_listed
+from app.logged_resolved import apply as apply_logged_resolved
 from app.forwards import EVENT_MAIL_FORWARDED, ForwardDecision, decide as decide_forward
 from app.identity import addresses_of, person_for_address
 from app.models import (
@@ -777,7 +778,9 @@ def ingest_mail(
         # `forward` was decided by process_message before the claim (it needs the directory, so Graph): it may name
         # another requester (app/forwards.py).
         new = create_ticket(
-            session, subject=_new_ticket_subject(mail), requester_email=forward.requester if forward else sender, source=TicketSource.EMAIL
+            session, subject=_new_ticket_subject(mail), requester_email=forward.requester if forward else sender, source=TicketSource.EMAIL,
+            # A job logged as already resolved is not announced as new (#415); one with no category matched is, as it needs triage.
+            announce=not (forward is not None and forward.logged is not None and forward.logged.category_id is not None),
         )
     if ticket is not None:
         record_event(
@@ -793,6 +796,7 @@ def ingest_mail(
         record_event(session, new, EVENT_FOLLOWS, None, to_value=finished.tag, detail="The same email was forwarded after the earlier ticket was finished")
         record_event(session, finished, EVENT_FOLLOWED_BY, None, to_value=new.tag, detail="The same email was forwarded after it was finished, so a new ticket was opened")
     opening_followers: list[str] = []  # who the acknowledgement copies (#375): only those added from this mail
+    logged_note = ""
     if forward is not None:
         detail = forward.detail
         if forward.follower:
@@ -801,7 +805,9 @@ def ingest_mail(
                     opening_followers.append(forward.follower.strip().lower())
             except (InvalidEmail, NeverFollowListed, TooManyFollowers):
                 detail += f" {forward.follower} could not be added as a follower."
-        if detail:
+        if forward.logged is not None:
+            logged_note = detail.removeprefix(forward.detail).strip()  # only what went wrong adding the follower
+        elif detail:
             record_event(session, new, EVENT_MAIL_FORWARDED, sender, to_value=new.requester_email, detail=detail)
     message = record_first_message(
         session, new, sender=sender, body=_body_of(mail, opening=True), author_id=author_id, action="created_by_email",
@@ -820,6 +826,14 @@ def ingest_mail(
         except TooManyFollowers:
             break
     _store_files(session, storage, new, message, files)
+    if forward is not None and forward.logged is not None:
+        # An agent logging a finished job (#415): triaged, assigned and resolved here, with the one event saying so, and no email of any
+        # kind, so no receipt either.
+        record_event(
+            session, new, EVENT_MAIL_FORWARDED, sender, to_value=new.requester_email,
+            detail=apply_logged_resolved(session, new, forward.logged, now, logged_note),
+        )
+        return settle(TICKET_CREATED, new, message)
     # A receipt to a real person only: automatic mail, bounces, our own mail, floods and mail from a
     # never-follow address (a list or shared mailbox) were all set aside above.
     if is_on() and (sender == new.requester_email or (forward is not None and forward.applied)):

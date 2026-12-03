@@ -2200,6 +2200,15 @@ def _clean_setting_value(session: Session, definition, value: str, submitted: di
         raise ValueError("Enter an IANA time zone name such as Europe/London")
     if definition.kind == "flag" and value not in ("on", "off"):
         raise ValueError("Choose on or off")
+    if definition.kind == "words" and value:
+        words = list(dict.fromkeys(" ".join(part.split()).lower() for part in value.split(",") if part.strip()))
+        value = ", ".join(words)
+    if definition.kind == "ticket_type" and value not in ("incident", "service_request", "problem"):
+        raise ValueError("Choose incident, service_request or problem")
+    if definition.kind == "level" and value not in ("low", "medium", "high"):
+        raise ValueError("Choose low, medium or high")
+    if definition.kind == "note" and not value:
+        raise ValueError("Write the note: it cannot be blank")
     if definition.kind == "vote_percent":
         if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 100:
             raise ValueError("Enter a whole number from 1 to 100")
