@@ -481,11 +481,16 @@ against fake Exchange cmdlets only; nothing Azure-specific has run). Test mailbo
 - [ ] Throttling: start several changes at once and check what Exchange does (and that a throttled run comes back
       `retryable` and is retried by the job). Check the runbook's read-back wait (4 reads, 5 seconds apart) is long enough.
 - [ ] Forwarding is one inbox rule per change (#403; hand-tested on the tenant 3 Dec 2026 with an admin account, not the robot):
+  - [ ] Order of the switch: the three commands in the role first, then the deploy (it publishes the runbooks and rolls out the
+        app together); an app and runbooks of different versions fail each other's forwarding calls (`ChangeId` against
+        `KeepCopy`). Check that no forwarding change failed in the gap. Changes still scheduled with the old "no copy" choice
+        are made with a copy kept now.
   - [ ] The three commands are in the custom role (`Add-ManagementRoleEntry`, `docs/exchange-mailbox-role.md`, "Roles that
         already exist"). The robot (managed identity, custom role) can run `New-InboxRule`, `Get-InboxRule` and
         `Remove-InboxRule` on a test mailbox in scope, and is refused (`access_denied`) on one outside the scope. Also
         check `Get-InboxRule` on a forwarding TARGET outside the scope (the loop check reads the target's rules): if it is
-        refused, forwarding to people outside the scope fails as permanent and the check needs another way.
+        refused, the runbook skips the target's rules and checks only its `ForwardingAddress`, so a loop through the target's
+        inbox rule is not caught for such targets (best effort).
   - [ ] `Remove-InboxRule -Mailbox <mailbox> -Identity "IT Support forwarding #<id>"` (the rule's name) works for the robot,
         and `Get-InboxRule -Mailbox` lists the rule with `RedirectTo` as `"Name" [EX:/o=...]` that `Get-Recipient` resolves.
   - [ ] Two overlapping forwards on one test mailbox, to two different people, end to end through the app (portal and the

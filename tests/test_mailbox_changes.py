@@ -155,7 +155,7 @@ def test_the_requesters_email_says_a_copy_stays_and_that_an_outlook_rule_appears
     run(db_session, change.starts_at + timedelta(minutes=1))
     body = notes(db_session, ticket, visible=True)[-1].body
     assert "A copy stays in your mailbox." in body and "not** keeping" not in body
-    assert 'rule called "IT Support forwarding"' in body and "Outlook rules" in body and "the forwarding stops" in body
+    assert 'rule whose name starts with "IT Support forwarding"' in body and "Outlook rules" in body and "the forwarding stops" in body
 
 
 def test_the_scheduled_morning_job_leaves_a_ticket_with_a_pending_change_alone(db_session):

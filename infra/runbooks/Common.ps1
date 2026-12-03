@@ -173,7 +173,7 @@ function Get-ForwardingRuleState {
     return $state
 }
 
-# Is this the rule as we made it: enabled, redirecting to exactly the target? A target that has left ($Wanted is $null) is matched by a
+# Is this the rule as we made it: redirecting to exactly the target? (Callers check `enabled` where it matters.) A target that has left ($Wanted is $null) is matched by a
 # rule whose one recipient no longer resolves.
 function Test-RuleRedirectsTo {
     param($State, $Wanted)
@@ -187,7 +187,14 @@ function Test-SendsMailTo {
     param([string]$Mailbox, [string]$Address)
     $state = Get-ForwardingState $Mailbox
     if ($state.present -and ($state.forwarding_to -ieq $Address)) { return $true }
-    foreach ($rule in @(Get-InboxRule -Mailbox $Mailbox -ErrorAction Stop)) {
+    # A target outside the robot's write scope may refuse Get-InboxRule: then only ForwardingAddress (read above) could be checked, and the
+    # forward goes ahead rather than failing every forward to such a person. Any other error is thrown (throttling is retried).
+    try { $rules = @(Get-InboxRule -Mailbox $Mailbox -ErrorAction Stop) }
+    catch {
+        if ((Get-ErrorCategory $_) -eq 'access_denied') { return $false }
+        throw
+    }
+    foreach ($rule in $rules) {
         if (-not $rule.Enabled) { continue }
         foreach ($list in @($rule.RedirectTo, $rule.ForwardTo, $rule.ForwardAsAttachmentTo)) {
             if (@(Resolve-RuleRecipients $list) -contains $Address) { return $true }

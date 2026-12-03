@@ -6,7 +6,7 @@
 <form class="nr-form card" id="mb-form" method="post" action="/portal/mailbox-change" data-zone="{{ mailbox_zone }}" data-me="{{ user.display_name or user.email }}">
   <div class="nr-form-head">
     <h2>2. {{ chosen_title }}</h2>
-    <p class="nr-hint">Mail sent to you is also sent to a colleague for the time you choose, and you keep a copy. A rule called "IT Support forwarding" will appear in your Outlook rules; if you delete or move it, the forwarding stops. You can also stop it early from the request page.</p>
+    <p class="nr-hint">Mail sent to you is also sent to a colleague for the time you choose, and you keep a copy. A rule whose name starts with "IT Support forwarding" will appear in your Outlook rules; if you delete or move it, the forwarding stops. You can also stop it early from the request page.</p>
   </div>
   <input type="hidden" name="request_type_id" value="{{ chosen.id }}" />
 

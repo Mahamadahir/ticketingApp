@@ -590,3 +590,21 @@ def test_the_loop_check_only_reads_the_target(built, tmp_path):
     _, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes)
     assert state["called"].count("New-InboxRule") == 1  # the one write is the owner's own rule
     assert state["mailboxes"][TARGET] == {"forwarding": "", "keep_copy": False, "rules": []}
+
+
+@needs_pwsh
+def test_the_loop_check_still_reads_the_targets_forwarding_address_when_its_inbox_rules_are_out_of_scope(built, tmp_path):
+    # Review of #403: a target outside the robot's write scope may refuse Get-InboxRule. The forward then goes ahead (the rules cannot be
+    # checked) but ForwardingAddress is still read, so that loop is still refused.
+    boxes = {OWNER: {"forwarding": "", "keep_copy": False}, TARGET: {"forwarding": "", "keep_copy": False}}
+    result, state = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, deny_rules_for=[TARGET])
+    assert result["outcome"] == "succeeded" and rules_of(state) == [("IT Support forwarding #42", [TARGET], True)]
+    boxes[TARGET]["forwarding"] = OWNER
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=boxes, deny_rules_for=[TARGET])
+    assert result["outcome"] == "permanent" and result["error_category"] == "loop"
+
+
+@needs_pwsh
+def test_the_owners_own_inbox_rules_being_refused_is_still_access_denied(built, tmp_path):
+    result, _ = run(built, tmp_path, "Set-MailForwarding", FWD, mailboxes=BOXES, recipients=[TARGET], deny_rules_for=[OWNER])
+    assert result["outcome"] == "permanent" and result["error_category"] == "access_denied"

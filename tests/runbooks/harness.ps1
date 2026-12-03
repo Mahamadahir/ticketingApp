@@ -10,7 +10,8 @@
 #                  "recipients": ["b@contoso.com"], "recipient_types": { "c@contoso.com": "MailContact" },   # default UserMailbox
 #                  "full_access": [["mailbox", "trustee"]], "send_as": [["mailbox", "trustee"]],
 #                  "fail": { "Set-Mailbox": "message to throw" },
-#                  "ignore": ["Add-MailboxPermission"] }     # cmdlets that succeed but change nothing
+#                  "ignore": ["Add-MailboxPermission"],      # cmdlets that succeed but change nothing
+#                  "deny_rules_for": ["b@contoso.com"] }     # Get-InboxRule is refused (out of write scope) on these mailboxes
 # Inbox rules are faked as Exchange shows them: a rule's recipients read back as legacy DNs ("Name" [EX:/o=Fake/cn=addr]), a new rule goes in
 # at the top, and Remove-InboxRule refuses -Mailbox together with a full rule identity (one with a backslash), as the real one does.
 # Output: the runbook's output lines, then one line "STATE {json}" with the fake Exchange afterwards and the cmdlets called.
@@ -37,6 +38,7 @@ foreach ($e in @($s.send_as)) { if ($e) { [void]$global:SendAs.Add("$($e[0])|$($
 $global:Fail = if ($s.fail) { $s.fail } else { @{} }
 $global:Ignore = if ($s.ignore) { @($s.ignore) } else { @() }
 $global:Called = [System.Collections.ArrayList]@()
+$global:DenyRules = if ($s.deny_rules_for) { @($s.deny_rules_for) } else { @() }
 $global:ConnectArgs = @{}
 
 function Enter-Fake([string]$Name) {
@@ -86,6 +88,7 @@ function Set-Mailbox {
 function Get-InboxRule {
     param([string]$Mailbox, [string]$Identity)
     Enter-Fake 'Get-InboxRule'
+    if ($global:DenyRules -contains $Mailbox) { throw "The operation on mailbox `"$Mailbox`" failed because it's out of the current user's write scope." }
     if (-not $global:Mailboxes.ContainsKey($Mailbox)) {
         if ($global:Recipients -contains $Mailbox) { return }   # a mailbox that is not listed has no rules
         throw "The operation couldn't be performed because object '$Mailbox' couldn't be found on 'x'."
