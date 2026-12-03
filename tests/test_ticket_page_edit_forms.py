@@ -50,6 +50,14 @@ def test_each_box_edit_mode_draws_one_form_with_save_and_cancel(client, db_sessi
         assert '<button type="submit" class="btn btn-primary">Save</button>' in form
 
 
+def test_the_status_form_of_an_ordinary_ticket_keeps_its_scheduled_fields_and_has_no_save(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)  # an incident: Scheduled asks for a day and a reason
+    [form] = edit_forms(client.get(f"/tickets/{ticket.number}?edit=status").text)
+
+    assert f'action="/tickets/{ticket.number}/status"' in form and "Scheduled for" in form and 'name="due_reason"' in form
+    assert 'btn btn-primary">Save' not in form and "Cancel</a>" in form
+
+
 def test_a_file_rename_draws_the_same_form(client, db_session, tmp_path):
     ticket, _ = triaged_ticket(client, db_session)
     file = store_attachment(db_session, LocalStorage(tmp_path), ticket=ticket, filename="a.png", data=PNG)
