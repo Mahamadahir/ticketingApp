@@ -9665,7 +9665,6 @@
     "tests/test_wiring_3f.py",
     "tests/test_with_supplier.py",
     "tests/test_withdraw.py",
-    "tests/test_worker.py",
-    "tests/zz_capture407.py"
+    "tests/test_worker.py"
   ]
 }
