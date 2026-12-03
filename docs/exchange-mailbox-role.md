@@ -96,13 +96,16 @@ on the entry first (`(Get-ManagementRoleEntry 'Ticketing Mailbox Changes\Set-Mai
 
 ```powershell
 $common = 'ErrorAction','WarningAction','Confirm','Verbose','Debug'
+# The three inbox rule entries: the parent entries have no Debug or Verbose (and Get-InboxRule no Confirm), so their lists are written out in full.
+$explicit = @{
+  'New-InboxRule'    = @('Mailbox','Name','RedirectTo','StopProcessingRules','Force','ErrorAction','WarningAction','Confirm')
+  'Get-InboxRule'    = @('Mailbox','Identity','ErrorAction','WarningAction')
+  'Remove-InboxRule' = @('Mailbox','Identity','Confirm','ErrorAction','WarningAction')
+}
 $params = @{
   'Get-Recipient'              = @('Identity')
   'Get-Mailbox'                = @('Identity')
   'Set-Mailbox'                = @('Identity','ForwardingAddress','ForwardingSmtpAddress','DeliverToMailboxAndForward')
-  'New-InboxRule'              = @('Mailbox','Name','RedirectTo','StopProcessingRules','Force')
-  'Get-InboxRule'              = @('Mailbox','Identity')
-  'Remove-InboxRule'           = @('Mailbox','Identity','Confirm')
   'Get-MailboxPermission'      = @('Identity','User')
   'Add-MailboxPermission'      = @('Identity','User','AccessRights','InheritanceType')
   'Remove-MailboxPermission'   = @('Identity','User','AccessRights','InheritanceType')
@@ -110,8 +113,9 @@ $params = @{
   'Add-RecipientPermission'    = @('Identity','Trustee','AccessRights')
   'Remove-RecipientPermission' = @('Identity','Trustee','AccessRights')
 }
-foreach ($c in $params.Keys) {
-  Set-ManagementRoleEntry "Ticketing Mailbox Changes\$c" -Parameters ($params[$c] + $common)
+foreach ($c in ($params.Keys + $explicit.Keys)) {
+  $list = if ($explicit.ContainsKey($c)) { $explicit[$c] } else { $params[$c] + $common }
+  Set-ManagementRoleEntry "Ticketing Mailbox Changes\$c" -Parameters $list
 }
 ```
 
@@ -149,18 +153,17 @@ ones go in with `Add-ManagementRoleEntry` (the entry must already exist in the r
 `-Parameters` gives the trimmed list directly, as in step 5). Tested by hand on the tenant on 3 Dec 2026 with an admin account, not the robot:
 `Get-ManagementRole -Cmdlet` puts all three in **Mail Recipients**, the custom role's parent.
 
-`-Parameters` is the whole list, including the common ones:
+`-Parameters` is the whole list. These exact lines were run on the staging tenant on 3 Dec 2026 and are what the staging role
+holds now. The Mail Recipients parent entries have no `Debug` or `Verbose` (and `Get-InboxRule` has no `Confirm`), so those are
+not in the lists, and a name listed twice is refused (`Remove-InboxRule` already lists `Confirm`):
 
 ```powershell
-$common = 'ErrorAction','WarningAction','Confirm','Verbose','Debug'
-Add-ManagementRoleEntry 'Ticketing Mailbox Changes\New-InboxRule'    -Parameters ('Mailbox','Name','RedirectTo','StopProcessingRules','Force' + $common)
-Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Get-InboxRule'    -Parameters ('Mailbox','Identity' + $common)
-Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Remove-InboxRule' -Parameters ('Mailbox','Identity','Confirm' + $common)
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\New-InboxRule'    -Parameters 'Mailbox','Name','RedirectTo','StopProcessingRules','Force','ErrorAction','WarningAction','Confirm'
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Get-InboxRule'    -Parameters 'Mailbox','Identity','ErrorAction','WarningAction'
+Add-ManagementRoleEntry 'Ticketing Mailbox Changes\Remove-InboxRule' -Parameters 'Mailbox','Identity','Confirm','ErrorAction','WarningAction'
 ```
 
-(Verify the exact `Add-ManagementRoleEntry` syntax and that each parameter name exists on the parent entry with
-`(Get-ManagementRoleEntry 'Mail Recipients\New-InboxRule').Parameters` before running: this was not run against the
-robot's role when this was written.) Keep `Set-Mailbox` (the forwarding parameters) for now: `Clear-MailForwarding` still uses it
+Keep `Set-Mailbox` (the forwarding parameters) for now: `Clear-MailForwarding` still uses it
 to clear a forward that was made the old way, until none is live; then it can be removed from the role and the runbook.
 
 Forwarding set by hand on a mailbox (`ForwardingAddress` / `ForwardingSmtpAddress`) is left alone by the app, except that
