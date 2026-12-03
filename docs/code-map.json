@@ -3520,6 +3520,7 @@
         "tests/test_ticket_urls.py",
         "tests/test_tickets_rbac.py",
         "tests/test_time_zones.py",
+        "tests/test_tp_cards.py",
         "tests/test_treat_as_empty.py",
         "tests/test_triage.py",
         "tests/test_visibility.py",
@@ -7383,6 +7384,7 @@
         "tests/test_ticket_thread.py",
         "tests/test_ticket_types.py",
         "tests/test_time_zones.py",
+        "tests/test_tp_cards.py",
         "tests/test_triage.py"
       ]
     },
@@ -8383,7 +8385,8 @@
       "summary": "The action chips of the agent ticket page (#254): which actions the header offers for a ticket in its present state, and",
       "tables": [],
       "tests": [
-        "tests/test_ticket_redesign.py"
+        "tests/test_ticket_redesign.py",
+        "tests/test_tp_cards.py"
       ]
     },
     {
@@ -9680,6 +9683,7 @@
     "tests/test_ticket_urls.py",
     "tests/test_tickets_rbac.py",
     "tests/test_time_zones.py",
+    "tests/test_tp_cards.py",
     "tests/test_treat_as_empty.py",
     "tests/test_triage.py",
     "tests/test_visibility.py",

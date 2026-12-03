@@ -1,0 +1,10 @@
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/assign" hx-post="/tickets/{{ ticket.number }}/assign" hx-target="main" hx-swap="innerHTML">
+    <label>Assign to (without triaging)
+      <select name="agent_id">
+        {% for agent in team_agents %}
+        <option value="{{ agent.id }}" {{ "selected" if assigned_agent and agent.id == assigned_agent.id else "" }}>{{ agent_label(agent) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">Assign</button>
+  </form>

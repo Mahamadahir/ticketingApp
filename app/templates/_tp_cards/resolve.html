@@ -1,0 +1,20 @@
+  <form class="tp-form" hx-post="/tickets/{{ ticket.number }}/resolve/preview" hx-target="#resolve-preview" hx-swap="innerHTML"
+        hx-on:input="document.getElementById('resolve-preview').innerHTML = ''">
+    <label>Resolution notes (what was done to fix it; they go into the email to the requester)
+      <textarea name="resolution_notes" rows="4" maxlength="{{ max_message_length }}" required>{{ card_values.get('resolution_notes', '') }}</textarea>
+    </label>
+    {% if cc_candidates %}
+    <fieldset>
+      <legend>Copy the resolution email to</legend>
+      <input type="hidden" name="cc_form" value="1" />
+      {% for f in cc_candidates %}
+      <label>
+        <input type="checkbox" name="cc" value="{{ f.email }}" {{ "checked" if f.is_internal or not (card_error and card_values.get("cc_form")) or f.email in card_values.get("cc", []) else "" }} {{ "disabled" if f.is_internal else "" }} />
+        {{ f.email }}{% if f.is_internal %} <i>(internal, always copied)</i>{% endif %}
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
+    <button type="submit" class="btn btn-primary">Preview resolution</button>
+  </form>
+  <div id="resolve-preview"></div>

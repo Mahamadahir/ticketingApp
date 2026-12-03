@@ -1,0 +1,18 @@
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/reassign" hx-post="/tickets/{{ ticket.number }}/reassign" hx-target="main" hx-swap="innerHTML">
+    <label>Team
+      <select name="team_id" hx-get="/tickets/agents-for-team" hx-trigger="change" hx-target="#reassign-agent">
+        {% for t in teams %}
+        <option value="{{ t.id }}" {{ "selected" if (card_values.get('team_id') if card_values.get('team_id') is not none else ticket.team_id) == t.id else "" }}>{{ t.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Agent
+      <select name="agent_id" id="reassign-agent">
+        <option value="">Leave unassigned</option>
+        {% for agent in reassign_agents %}
+        <option value="{{ agent.id }}" {{ "selected" if assigned_agent and agent.id == assigned_agent.id else "" }}>{{ agent_label(agent) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">{{ "Re-assign" if assigned_agent else "Assign" }}</button>
+  </form>

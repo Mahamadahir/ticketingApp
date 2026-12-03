@@ -1,0 +1,71 @@
+  <p class="note">Classify this ticket. The category decides the team. Assigning is optional: leave it as is and the team can pick it up.</p>
+  <form id="triage-form" class="tp-form" method="post" action="/tickets/{{ ticket.number }}/triage" hx-post="/tickets/{{ ticket.number }}/triage" hx-target="main" hx-swap="innerHTML">
+    {% from "_triage_selects.html" import impact_select, urgency_select, category_select %}
+    <div class="tp-grid">
+    <label>Type
+      <select name="ticket_type">
+        {% for type in ticket_types %}
+        <option value="{{ type.value }}" {{ "selected" if (triage_kept.ticket_type or ticket.type.value) == type.value else "" }}>{{ type.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Impact
+      {{ impact_select(impact_options, triage_kept.impact or "") }}
+    </label>
+    <label>Urgency
+      {{ urgency_select(urgency_options, triage_kept.urgency or "") }}
+    </label>
+    {% set sr_form = (triage_kept.ticket_type or ticket.type.value) == "service_request" %}
+    {% if request_types %}
+    <label data-sr-only {{ "" if sr_form else "hidden" }}>Kind of request (service requests)
+      <select name="request_type_id"
+        hx-get="/tickets/triage-dates?number={{ ticket.number }}" hx-trigger="change" hx-target="#triage-dates" hx-swap="outerHTML"
+        hx-include="closest form">
+        <option value="">Leave as is{{ " (" ~ request_info[0].name ~ ")" if request_info else " (none)" }}</option>
+        {% for rt in request_types %}<option value="{{ rt.id }}" {{ "selected" if rt.id == triage_kept.request_type_id else "" }}>{{ rt.name }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label>Category
+      {{ category_select(category_options, triage_kept.category_id) }}
+    </label>
+    <label>Assign to
+      <select name="agent_id" id="triage-agent">
+        {% if triage_kept and triage_kept.members %}
+        {% with members = triage_kept.members, blank_label = "Leave as is", selected_id = triage_kept.agent_id %}{% include "_agent_options.html" %}{% endwith %}
+        {% else %}
+        <option value="">Leave as is{{ " (" ~ assigned_agent.display_name ~ (", inactive" if not assigned_agent.is_active else "") ~ ")" if assigned_agent else " (unassigned)" }}</option>
+        {% endif %}
+      </select>
+    </label>
+    </div>
+    {% with sr = sr_form, offers = offers_required_by, required_by = triage_kept.required_by if triage_kept else (ticket.required_by.isoformat() if ticket.required_by else ""), due_on = triage_kept.due_on if triage_kept else (ticket.due_on.isoformat() if ticket.due_on else ""), due_reason = triage_kept.due_reason if triage_kept else "", has_due = ticket.due_on is not none %}{% include "_triage_dates.html" %}{% endwith %}
+    {% with div_id = "triage-questions", rows = triage_questions, oob = false, sr = sr_form %}{% include "_request_questions.html" %}{% endwith %}
+    {% with rows = triage_subrequests, sr = sr_form %}{% include "_triage_subrequests.html" %}{% endwith %}
+    {% if can_create_category %}
+    <details class="tp-item" {{ "open" if triage_kept.new_category_name else "" }}>
+      <summary>Create a new category instead</summary>
+      <div class="tp-item-body">
+      <p class="note">Leave the category above on "Choose a category". A new main category needs a team; a sub-category uses its parent's.</p>
+      <label>Name <input type="text" name="new_category_name" maxlength="80" value="{{ triage_kept.new_category_name or '' }}" /></label>
+      <label>Under
+        <select name="new_category_parent_id">
+          <option value="">Nothing: a new main category</option>
+          {% for main in main_categories %}
+          <option value="{{ main.id }}" {{ "selected" if main.id == triage_kept.new_category_parent_id else "" }}>{{ main.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Team (main category only)
+        <select name="new_category_team_id">
+          <option value="">Choose a team</option>
+          {% for t in teams %}
+          <option value="{{ t.id }}" {{ "selected" if t.id == triage_kept.new_category_team_id else "" }}>{{ t.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      </div>
+    </details>
+    {% endif %}
+    <button type="submit" class="btn btn-primary">Triage</button>
+  </form>
