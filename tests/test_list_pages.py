@@ -55,9 +55,9 @@ def test_chips_use_the_one_status_and_priority_markup():
         status, priority, triaged_at, merged_into_id = "awaiting_user", "p1", NOW, None
 
     assert 'class="chip t-amber">Awaiting user</span>' in render("{{ status_chip(t) }}", t=T)
-    assert 'class="chip t-red">P1</span>' in render("{{ priority_chip(t) }}", t=T)
+    assert 'class="chip t-gray chip-strong">P1</span>' in render("{{ priority_chip(t) }}", t=T)  # neutral, P1 bold (#422)
     T.priority = "p2"
-    assert "t-amber" in render("{{ priority_chip(t) }}", t=T)
+    assert 'class="chip t-gray">P2</span>' in render("{{ priority_chip(t) }}", t=T)
     T.priority, T.triaged_at = None, None
     assert ">Untriaged</span>" in render("{{ priority_chip(t) }}", t=T)
     T.triaged_at = NOW

@@ -33,7 +33,7 @@
           {% for ticket in page.items %}
           {% set clock = sla[ticket.id] %}
           {% set agent = agents_by_id[ticket.assigned_agent_id] if ticket.assigned_agent_id and ticket.assigned_agent_id in agents_by_id else none %}
-          <tr class="{{ 'escalated-row' if ticket.is_escalated else '' }}">
+          <tr class="{{ 'escalated-row' if ticket.is_escalated else '' }}{{ ' stripe-' ~ clock.tone if clock.tone != 'gray' else '' }}">
             <td><input type="checkbox" name="number" value="{{ ticket.number }}" aria-label="Select {{ ticket.reference }}" /></td>
             <td>
               <div class="ticket-cell">

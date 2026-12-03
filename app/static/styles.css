@@ -492,6 +492,13 @@ label { cursor: pointer; }
 .badge { padding: 0.1rem 0.5rem; border-radius: 4px; background: var(--gray-bg); color: var(--gray); font-size: 0.8rem; }
 .badge-escalated { background: var(--red-bg); color: var(--red); }
 .escalated-row { border-left: 3px solid var(--red); }
+/* Queue row stripe (#422): the left edge of a row in the tone of its Time to breach chip; none for gray. An inset shadow on the
+   first cell, so it sits beside .escalated-row's own border. */
+.stripe-red > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.stripe-amber > td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+.stripe-green > td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+.stripe-blue > td:first-child { box-shadow: inset 3px 0 0 var(--blue); }
+.chip-strong { font-weight: 700; }
 
 .actions { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; margin: 1rem 0; }
 

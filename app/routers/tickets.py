@@ -140,6 +140,7 @@ from app.sla import (
     urgency_options,
     Level,
     at_risk_percent,
+    dated_rule,
     describe_priority,
     breach_order,
     queue_order,
@@ -278,7 +279,7 @@ def _count(session: Session, query) -> int:
     return session.exec(select(func.count()).select_from(query.subquery())).one()
 
 
-def _queue_figures(session: Session, user: User, visible, now: datetime, threshold: int) -> dict:
+def _queue_figures(session: Session, user: User, visible, now: datetime, threshold: int, dated=None) -> dict:
     """The queue's header and tab counts. Every figure counts only tickets this person can see, with no search or
     filter applied, and each tab's count is the size of the list its link opens."""
     everything = select(Ticket.id)
@@ -292,7 +293,7 @@ def _queue_figures(session: Session, user: User, visible, now: datetime, thresho
     )
     if visible is not None:
         clocked = clocked.where(visible)
-    states = [sla_view(t, now, threshold).state for t in session.exec(clocked).all()]
+    states = [sla_view(t, now, threshold, dated).state for t in session.exec(clocked).all()]
     untriaged = _count(session, open_tickets.where(Ticket.triaged_at.is_(None)))
     return {
         "breached": states.count("breached"),
@@ -382,10 +383,11 @@ def list_tickets(
     )
     now = datetime.now(timezone.utc)
     threshold = at_risk_percent(session)
-    views = {t.id: sla_view(t, now, threshold) for t in tickets_page.items}
+    dated = dated_rule(session)
+    views = {t.id: sla_view(t, now, threshold, dated) for t in tickets_page.items}
     results_only = wants_results_only(request, RESULTS_TARGET)
     # The header figures and tab counts ignore the filters, so a results-only swap leaves them alone (and skips the queries).
-    figures = None if results_only else _queue_figures(session, user, visible, now, threshold)
+    figures = None if results_only else _queue_figures(session, user, visible, now, threshold, dated)
     category_ids = {t.category_id for t in tickets_page.items if t.category_id}
     categories_by_id = (
         {c.id: path_of(session, c) for c in session.exec(select(Category).where(Category.id.in_(category_ids))).all()}
@@ -2826,9 +2828,10 @@ def _fill_triage_box(ctx: dict, session: Session, ticket: Ticket) -> None:
 def _fill_sla(ctx: dict, session: Session, ticket: Ticket, now: datetime) -> None:
     """The clocks the header chip and the Service level box draw."""
     at_risk = at_risk_percent(session)
-    sla_now = sla_view(ticket, now, at_risk)
+    dated = dated_rule(session)
+    sla_now = sla_view(ticket, now, at_risk, dated)
     ctx.update(
-        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk),
+        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk, dated),
         acknowledged=acknowledged_views(session, [ticket], now).get(ticket.id),
     )
 

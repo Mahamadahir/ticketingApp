@@ -3514,6 +3514,7 @@
         "tests/test_queue_page.py",
         "tests/test_queue_requester_assignee_sort.py",
         "tests/test_queue_status_sort.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_raising.py",
         "tests/test_reactions.py",
         "tests/test_reopening.py",
@@ -7415,6 +7416,7 @@
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_presence.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_raising.py",
         "tests/test_reactions.py",
         "tests/test_reply_files.py",
@@ -7460,6 +7462,8 @@
         "apply_impact_urgency",
         "at_risk_percent",
         "breach_order",
+        "dated_rule",
+        "dated_target_open",
         "describe_priority",
         "due_date_is_target",
         "follow_type_change",
@@ -7515,6 +7519,7 @@
       "tests": [
         "tests/test_backdating.py",
         "tests/test_queue_page.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
         "tests/test_required_by.py",
         "tests/test_resolution.py",
@@ -8321,6 +8326,7 @@
         "tests/test_admin_mail_pages.py",
         "tests/test_htmx_partials.py",
         "tests/test_list_pages.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_reply_files.py",
         "tests/test_ticket_page.py"
       ]
@@ -8773,6 +8779,7 @@
         "tests/test_msp.py",
         "tests/test_msp_mail.py",
         "tests/test_portal_home.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
         "tests/test_schema_values.py",
         "tests/test_time_zones.py"
@@ -9687,6 +9694,7 @@
     "tests/test_queue_page.py",
     "tests/test_queue_requester_assignee_sort.py",
     "tests/test_queue_status_sort.py",
+    "tests/test_queue_urgency_colour.py",
     "tests/test_raising.py",
     "tests/test_reactions.py",
     "tests/test_reopening.py",
