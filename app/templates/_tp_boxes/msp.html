@@ -1,0 +1,24 @@
+{# The MSP card. #}
+  <section class="card tp-card" aria-labelledby="msp-heading">
+    <h2 id="msp-heading">MSP</h2>
+    {% if ticket.status.value == "with_msp" %}<p>With the MSP.</p>{% endif %}
+    {% if ticket.msp_ticket_number %}<p>With MSP as MSP ticket #{{ ticket.msp_ticket_number }}</p>{% endif %}
+    {% if can_work and msp_pending %}
+    <div class="msp-pending">
+      <h3>The MSP replied without copying the user</h3>
+      <p class="note">Check what they wrote in the timeline, then pass it on to {{ ticket.requester_email }} or leave it with the agents. In business hours nothing is forwarded until you do; out of hours it is forwarded automatically.</p>
+      {% for m in msp_pending %}
+      <div>
+        <pre class="message-body">{{ email_body(m, m.body) }}</pre>
+        <form hx-post="/tickets/{{ ticket.number }}/msp-forward/{{ m.id }}/preview" hx-target="#msp-forward-preview-{{ m.id }}" hx-swap="innerHTML" style="display:inline">
+          <button type="submit" class="btn">Preview the forward</button>
+        </form>
+        <form hx-post="/tickets/{{ ticket.number }}/msp-forward/{{ m.id }}/dismiss" hx-target="main" hx-swap="innerHTML" style="display:inline">
+          <button type="submit" class="btn">Do not forward</button>
+        </form>
+        <div id="msp-forward-preview-{{ m.id }}"></div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
