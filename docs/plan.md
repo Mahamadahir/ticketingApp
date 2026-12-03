@@ -859,6 +859,7 @@ prefilled and can be changed.
   days). The email that carries it comes with phase 3; the link, its page and the token are built.
   It is internet-facing, so it belongs with the public routers when `APP_ROLE` splits them.
 - **A super admin can waive** a pending approval (an approver has left); agents cannot.
+- **Approval groups pause the SLA (#421, owner decision 3 Dec 2026, tracker #419).** Each group has a **Waiting for this group pauses the SLA** switch (`ApprovalGroup.pauses_sla`, on by default; turn it off for groups of IT staff), copied onto each approval when its round starts (`TicketApproval.pauses_sla`), so editing the group never changes a request already waiting. Awaiting approval stops the SLA clock when the pending approval has it on (`ticket_types.pauses_sla_for`; with no round yet, the group's own switch); the end of the wait pushes both deadlines out like Awaiting user, and Awaiting approval into Awaiting user is one pause. An IT manager's informal sign-off for an agent's own work is not this status. The chip and Service level box read "Paused · awaiting approval"; the reports leave the time out of resolution times.
 - **Approval groups (decided 21 and 22 Oct 2026; built in 4C-1).** Approvals go to **approval groups** (Admin > Approval groups:
   create, rename, add and remove members by email, all audited). A request type points at one group and carries one percentage a
   super admin sets: **pass %** (1 to 100; there is no fail %). The voters are the group's members when the approval starts, minus the requester, and
