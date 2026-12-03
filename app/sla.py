@@ -31,7 +31,7 @@ from sqlmodel import Session
 from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketEvent, TicketStatus, TicketType
 from app.settings_store import SLA_AT_RISK_PERCENT, get_int_setting, sla_key
 from app.time_zones import end_of_day_for_email
-from app.ticket_types import pauses_sla, scheduled_date
+from app.ticket_types import pauses_sla_for, scheduled_date
 from app.ticket_service import EVENT_PRIORITY_CHANGED, EVENT_SLA_START_CHANGED, record_event
 
 
@@ -221,11 +221,26 @@ def on_status_change(
         _restart_resolution(session, ticket, now, resolved_at_before)
     if previous == TicketStatus.SCHEDULED and new != TicketStatus.SCHEDULED:
         ticket.scheduled_for = ticket.scheduled_reason = None
-    if pauses_sla(ticket.type, new):
+    if pauses_sla_for(session, ticket, new):
         if ticket.sla_paused_at is None:
             ticket.sla_paused_at = now
     elif ticket.sla_paused_at is not None:
         _end_pause(session, ticket, now)
+
+
+def sync_approval_pause(session: Session, ticket: Ticket, now: Optional[datetime] = None) -> None:
+    """Makes the clock match the pending approval's switch (#421). Called by `approvals.start_approvals` once the round
+    exists: the ticket entered Awaiting approval before the approval row did, so that status change used the group's
+    switch, which the round has just copied. Nothing changes when they agree (the usual case)."""
+    if ticket.status != TicketStatus.AWAITING_APPROVAL:
+        return
+    now = now or datetime.now(timezone.utc)
+    if pauses_sla_for(session, ticket, ticket.status):
+        if ticket.sla_paused_at is None:
+            ticket.sla_paused_at = now
+    elif ticket.sla_paused_at is not None:
+        _end_pause(session, ticket, now)
+    session.add(ticket)
 
 
 def _end_pause(session: Session, ticket: Ticket, now: datetime) -> None:
@@ -242,7 +257,7 @@ def follow_type_change(session: Session, ticket: Ticket, now: Optional[datetime]
     that starts here counts from when the ticket went into its status (its latest status event), not from the retype, so the
     time already spent Scheduled is not counted against the new type's target."""
     now = now or datetime.now(timezone.utc)
-    should_pause = pauses_sla(ticket.type, ticket.status)
+    should_pause = pauses_sla_for(session, ticket, ticket.status)
     if should_pause and ticket.sla_paused_at is None:
         entered = session.exec(
             sa_select(func.max(TicketEvent.created_at)).where(
@@ -330,7 +345,7 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int) -> SlaView:
             text += f" ({_date_label(ticket)})"
         return SlaView("breached" if late else "met", text, due, _date_which(ticket))
     if ticket.sla_paused_at is not None:  # the wait is shown, but a Due date does not move for it
-        return SlaView("paused", "paused (awaiting user)" if ticket.status != TicketStatus.SCHEDULED else f"paused ({paused_text(ticket)})")
+        return SlaView("paused", f"paused ({paused_text(ticket)})")
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None:
         due, which = ticket.first_response_due_at, "first response"
     elif ticket.resolution_due_at is not None:
@@ -399,10 +414,12 @@ class SlaRow:
 
 
 def paused_text(ticket: Ticket) -> str:
-    """Why the clock is stopped, in words: "scheduled for 5 Dec 2026" or "waiting on requester"."""
+    """Why the clock is stopped, in words: "scheduled for 5 Dec 2026", "awaiting approval" or "waiting on requester"."""
     if ticket.status == TicketStatus.SCHEDULED:
         day = scheduled_date(ticket)
         return f"scheduled for {day:%d %b %Y}" if day is not None else "scheduled"
+    if ticket.status == TicketStatus.AWAITING_APPROVAL:
+        return "awaiting approval"
     return "waiting on requester"
 
 

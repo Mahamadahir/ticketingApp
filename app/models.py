@@ -784,6 +784,9 @@ class ApprovalGroup(SQLModel, table=True):
     # The sentence a requester reads on the New request form for a kind that this group approves (#206); blank: the
     # default wording in app/request_types.py.
     request_notice: Optional[str] = Field(default=None)
+    # On by default (#421): the SLA clock stops while a request waits for this group, because its approvers are outside IT.
+    # Off for a group of IT staff, whose approval is part of IT's own time. Copied onto each approval when the round starts.
+    pauses_sla: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -944,6 +947,8 @@ class TicketApproval(SQLModel, table=True):
     status: str = Field(default="pending")  # pending, approved, declined, waived, withdrawn, superseded (app/approvals.py)
     # Copied from the request type when the round starts (#311): the first answer settles it (RequestType.any_one_approver).
     any_one: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Copied from the group when the round starts (#421): whether the SLA clock stops while this approval is pending.
+    pauses_sla: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     settled_at: Optional[datetime] = Field(default=None)
     # Set once when the super admins were told this approval has waited too long (app/approval_reminders.py).

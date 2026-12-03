@@ -47,6 +47,7 @@ EVENT_REQUIRED_BY_CHANGED = "required_by_changed"  # a service request's Require
 EVENT_DUE_CHANGED = "due_changed"  # the Due date was set, moved or cleared (detail: the reason)
 EVENT_SCHEDULED_FOR_CHANGED = "scheduled_for_changed"  # an incident, major incident or problem was Scheduled for a day (detail: the reason)
 EVENT_SLA_START_CHANGED = "sla_start_changed"  # the SLA clock was set to start later than the ticket (from: before, to: after)
+EVENT_SLA_PAUSED = "sla_paused"  # the SLA clock stopped outside a status change (detail: why; the #421 migration: awaiting approval)
 EVENT_ANSWER_CHANGED = "answer_changed"  # a form answer was given or changed (detail: the question)
 EVENT_SUBREQUEST = "subrequest_created"  # on the request: to_value is the sub-ticket made from a template (#118)
 EVENT_SUBREQUEST_SKIPPED = "subrequest_skipped"  # on the request: to_value is the subject, detail why it was not made
