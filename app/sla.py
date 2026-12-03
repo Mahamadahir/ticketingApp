@@ -31,7 +31,7 @@ from sqlmodel import Session
 
 from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketEvent, TicketStatus, TicketType
 from app.settings_store import REQUIRED_BY_LEAD_DAYS, SLA_AT_RISK_PERCENT, count_setting, get_int_setting, sla_key
-from app.time_zones import end_of_day_for_email, zone_for_email
+from app.time_zones import end_of_day_for_email, valid_zone, zone_for_email
 from app.ticket_types import pauses_sla, scheduled_date
 from app.ticket_service import EVENT_PRIORITY_CHANGED, EVENT_SLA_START_CHANGED, record_event
 
@@ -352,7 +352,7 @@ def _dated_position(ticket: Ticket, now: datetime, rule: DatedRule) -> "tuple[bo
     """(amber, due today) of a dated target that has not been missed: amber from the start of the day `lead days` before
     the Due date, and "due today" on the Due day itself, both by the date where the requester is."""
     lead, zone = rule(ticket)
-    today = now.astimezone(ZoneInfo(zone)).date()
+    today = now.astimezone(ZoneInfo(valid_zone(zone) or "UTC")).date()
     return today >= ticket.due_on - timedelta(days=lead), today == ticket.due_on
 
 
@@ -494,7 +494,11 @@ def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
         (ticket.resolved_at or ticket.closed_at) if ticket.status in FINISHED_STATUSES else None,
         ticket, now, at_risk_percent, 0 if has_due_date else resolution_paused_seconds(ticket), minus_pause=not has_due_date,
         start=resolution_start(ticket),
-        dated_position=_dated_position(ticket, now, dated) if dated is not None and dated_target_open(ticket) else None,
+        dated_position=(
+            _dated_position(ticket, now, dated)
+            if dated is not None and dated_target_open(ticket) and ticket.sla_paused_at is None
+            and ticket.resolution_due_at is not None and _aware(ticket.resolution_due_at) > now else None
+        ),
     )
     if resolution is not None and (note := restart_note(ticket)):
         resolution.text += f" · {note}"
