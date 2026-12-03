@@ -252,7 +252,7 @@ def decide(session: Session, forwarder: str, subject: str, body: str, authentica
         # never joins an open ticket (the same email forwarded twice makes two tickets). The event is written by `logged_resolved.apply`.
         return ForwardDecision(
             requester=address, follower=forwarder, applied=True, never_reply=True, fingerprint=fingerprint, logged=logged,
-            detail=f"Forwarded by {forwarder}; {address} is the requester{ignored}.",
+            detail=ignored.strip(),  # the event is written by `logged_resolved.apply`; this is only what it adds to it
         )
     if judged.text:
         # Something typed: always a new ticket, never a join (the forwarder's words are for IT, not for the original sender).

@@ -391,3 +391,46 @@ def test_admin_setting_values_are_checked(client, db_session):
         with pytest.raises(ValueError):
             clean(key, bad)
     assert logged_resolved.trigger_words(db_session) == ["resolved", "done", "sorted", "fixed", "completed"]
+
+
+# ---- Review follow-ups -------------------------------------------------------------------------------------------------
+
+
+def test_words_after_the_category_on_the_same_line_are_kept_as_notes(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Done - Hardware: swapped the keyboard for a new one\nIt was sticking." + SIGNATURE))
+    assert ticket.category_id == world.hardware.id
+    assert ticket.resolution_notes == "swapped the keyboard for a new one\nIt was sticking."
+
+
+def test_a_category_named_in_the_middle_of_a_sentence_leaves_the_sentence_whole(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Fixed\nThe new hardware was installed"))
+    assert ticket.category_id == world.hardware.id and ticket.resolution_notes == "The new hardware was installed"
+
+
+def test_the_start_of_the_clock_is_an_event_and_lines_treated_as_empty_are_still_said(db_session, world):
+    forwarded, sent = recent_block(timedelta(minutes=30))
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nDone." + SIGNATURE, body_block=forwarded))
+    [started] = events_of(db_session, ticket, "sla_start_changed")
+    assert started.actor_email == AGENT and started.to_value == f"{sent:%Y-%m-%d %H:%M} UTC"
+    assert "lines treated as empty" in event_text(db_session, ticket)
+
+
+def test_a_matched_ticket_is_not_announced_in_teams_but_one_that_fell_back_is(db_session, world, monkeypatch):
+    from app.models import TeamsPost
+
+    monkeypatch.setattr(settings, "teams_new_ticket_enabled", True)
+    create_category(db_session, None, "Orphan")
+    log(db_session, "Resolved - Email Forwarding\nDone.", message_id="ok")
+    db_session.expire_all()
+    assert db_session.exec(select(TeamsPost)).all() == []
+    refreshed(db_session, log(db_session, "Resolved - Orphan\nTried.", message_id="fallback"))
+    assert len(db_session.exec(select(TeamsPost)).all()) == 1  # the untriaged one is announced, once
+
+
+def test_a_ticket_with_no_category_match_is_announced_once(db_session, world, monkeypatch):
+    from app.models import TeamsPost
+
+    monkeypatch.setattr(settings, "teams_new_ticket_enabled", True)
+    log(db_session, "Resolved - Nonsense")
+    db_session.expire_all()
+    assert len(db_session.exec(select(TeamsPost)).all()) == 1

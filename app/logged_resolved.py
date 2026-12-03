@@ -39,6 +39,7 @@ from app.settings_store import (
     FORWARD_RESOLVED_WORDS, REGISTRY, get_flag, get_setting,
 )
 from app.sla import Level
+from app.ticket_service import EVENT_SLA_START_CHANGED, record_event
 from app.time_zones import MomentError, parse_local_moment, zone_for_user
 from app.visibility import ASSIGNEE_ROLES
 
@@ -66,12 +67,15 @@ class LoggedResolved:
 
 
 def _norm(text: str) -> str:
-    """Lower case, path separators written one way, spaces collapsed: names and the agent's words are compared in this form."""
+    """Lower case, path separators written one way, spaces collapsed: the form in which two matches are compared for length."""
     return " ".join(_PATH_SEPARATOR.sub(" / ", (text or "").lower()).split())
 
 
-def _contains_word(text: str, candidate: str) -> bool:
-    return re.search(r"(?<!\w)" + re.escape(candidate) + r"(?!\w)", text) is not None
+def _pattern(form: str) -> "re.Pattern[str]":
+    """A regular expression for a normalised name or path that finds it in the agent's own words: any case, any spacing, any of
+    the path separators, and only as whole words."""
+    parts = [r"\s+".join(re.escape(word) for word in part.split()) for part in form.split(" / ")]
+    return re.compile(r"(?<!\w)" + _PATH_SEPARATOR.pattern.join(parts) + r"(?!\w)", re.IGNORECASE)
 
 
 def trigger_words(session: Session) -> list[str]:
@@ -79,25 +83,22 @@ def trigger_words(session: Session) -> list[str]:
     return [w for w in dict.fromkeys(words) if w]
 
 
-def match_category(session: Session, text: str) -> tuple[Optional[Category], list[str]]:
-    """(the category the text names, the paths of the categories tied when it names more than one). The longest whole-word match
-    wins; a tie between different categories is no match."""
-    wanted = _norm(text)
-    if not wanted:
-        return None, []
-    best: dict[int, tuple[int, Category, str]] = {}
+def match_category(session: Session, text: str) -> tuple[Optional[Category], list[str], int]:
+    """(the category the text names, the paths of the categories tied when it names more than one, where the match ends in `text`).
+    The longest whole-word match wins; a tie between different categories is no match."""
+    best: dict[int, tuple[int, Category, str, int]] = {}
     for category, label in selectable(session):
-        forms = {_norm(category.name), _norm(label)}
-        longest = max((len(f) for f in forms if f and _contains_word(wanted, f)), default=0)
-        if longest:
-            best[category.id] = (longest, category, label.replace(" / ", " > "))
+        for form in {_norm(category.name), _norm(label)}:
+            found = _pattern(form).search(text) if form else None
+            if found is not None and len(form) > best.get(category.id, (0,))[0]:
+                best[category.id] = (len(form), category, label.replace(" / ", " > "), found.end() if found.start() == 0 else 0)
     if not best:
-        return None, []
-    top = max(length for length, _, _ in best.values())
-    winners = [(category, path) for length, category, path in best.values() if length == top]
+        return None, [], 0
+    top = max(entry[0] for entry in best.values())
+    winners = [entry for entry in best.values() if entry[0] == top]
     if len(winners) == 1:
-        return winners[0][0], []
-    return None, sorted(path for _, path in winners)
+        return winners[0][1], [], winners[0][3]
+    return None, sorted(entry[2] for entry in winners), 0
 
 
 def _is_agent(user: Optional[User]) -> bool:
@@ -133,11 +134,14 @@ def read(session: Session, agent: Optional[User], written: str, sent_text: str) 
     else:
         wrote, below = (lines[1], lines[2:]) if len(lines) > 1 else ("", [])
     log = LoggedResolved(agent_id=agent.id, agent_name=agent.display_name or agent.email, wrote=wrote, sent=read_sent(sent_text))
-    category, tied = match_category(session, wrote)
+    category, tied, ends = match_category(session, wrote) if wrote else (None, [], 0)
     if category is not None:
         log.category_id = category.id
         log.category_path = next(label.replace(" / ", " > ") for c, label in selectable(session) if c.id == category.id)
-        lines_for_notes = below
+        # Words after the category on the same line are notes ("Done - Hardware: swapped the keyboard"); a category named in the middle
+        # of a sentence leaves the sentence whole.
+        leftover = wrote[ends:].lstrip(_SEPARATORS + ",.;").strip() if ends else wrote
+        lines_for_notes = ([leftover] if leftover else []) + below
     else:
         log.candidates = tied
         lines_for_notes = lines[1:]  # the second line was not a category either: keep it for the agent
@@ -223,6 +227,7 @@ def _triage_and_resolve(session: Session, ticket, agent: User, category: Categor
     moment, why = clock_start(session, agent, log.sent, now)
     if moment is not None:
         ticket.reported_at = ticket.sla_starts_at = moment
+        record_event(session, ticket, EVENT_SLA_START_CHANGED, agent.email, f"{_aware(ticket.created_at):%Y-%m-%d %H:%M} UTC", f"{moment:%Y-%m-%d %H:%M} UTC")
         details.append(f"the SLA clock started at the email's Sent time, {moment:%Y-%m-%d %H:%M} UTC")
     else:
         ticket.is_backdated = True  # counts in volume, not in SLA figures

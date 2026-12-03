@@ -113,7 +113,7 @@ from app.msp import (
 from app.outbox import is_on, queue_acknowledgement, queue_forward_already_logged
 from app.storage import Storage
 from app.subscriptions import parse_graph_time
-from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES
+from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES, queue_new_ticket
 from app.merging import follow as follow_merged
 from app.ticket_service import create_ticket, get_by_number, record_event
 from app.time_zones import note_requester
@@ -806,7 +806,7 @@ def ingest_mail(
             except (InvalidEmail, NeverFollowListed, TooManyFollowers):
                 detail += f" {forward.follower} could not be added as a follower."
         if forward.logged is not None:
-            logged_note = detail.removeprefix(forward.detail).strip()  # only what went wrong adding the follower
+            logged_note = detail.strip()  # `forward.detail` is only the lines treated as empty, then what went wrong adding the follower
         elif detail:
             record_event(session, new, EVENT_MAIL_FORWARDED, sender, to_value=new.requester_email, detail=detail)
     message = record_first_message(
@@ -833,6 +833,8 @@ def ingest_mail(
             session, new, EVENT_MAIL_FORWARDED, sender, to_value=new.requester_email,
             detail=apply_logged_resolved(session, new, forward.logged, now, logged_note),
         )
+        if forward.logged.category_id is not None and new.status not in FINISHED_STATUSES:
+            queue_new_ticket(session, new)  # triage or resolving was refused: it needs someone, so it is announced after all
         return settle(TICKET_CREATED, new, message)
     # A receipt to a real person only: automatic mail, bounces, our own mail, floods and mail from a
     # never-follow address (a list or shared mailbox) were all set aside above.

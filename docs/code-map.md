@@ -965,7 +965,7 @@ File: `app/logged_resolved.py`
 
 - Classes: `LoggedResolved`
 - Functions: `apply`, `clock_start`, `default_note`, `match_category`, `read`, `trigger_words`
-- Imports: `app.backdating`, `app.categories`, `app.forms`, `app.forwards`, `app.models`, `app.resolution`, `app.settings_store`, `app.sla`, `app.time_zones`, `app.triage`, `app.visibility`
+- Imports: `app.backdating`, `app.categories`, `app.forms`, `app.forwards`, `app.models`, `app.resolution`, `app.settings_store`, `app.sla`, `app.ticket_service`, `app.time_zones`, `app.triage`, `app.visibility`
 - Imported by: `app.forwards`, `app.inbound`
 - Tests: `test_logged_resolved.py`
 
@@ -1957,7 +1957,7 @@ File: `app/ticket_service.py`
 - Classes: `AwaitingApproval`, `ClosingNeedsNotes`, `NotTriaged`, `ResolutionRequired`, `ScheduledNeedsDate`
 - Functions: `create_ticket`, `event_group`, `find_ticket`, `get_by_number`, `parse_ticket_number`, `record_event`, `set_status`
 - Imports: `app.approvals`, `app.models`, `app.notifications`, `app.settings_store`, `app.sla`, `app.splitting`, `app.teams`, `app.ticket_types`, `app.time_zones`
-- Imported by: `app.agent_mailbox`, `app.anonymisation`, `app.approvals`, `app.attachment_retries`, `app.auto_close_chase`, `app.backdating`, `app.bulk_resolve`, `app.closing`, `app.due_today`, `app.email_reactions`, `app.followers`, `app.inbound`, `app.intake`, `app.linked_identities`, `app.linking`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.msp`, `app.msp_actions`, `app.raising`, `app.reactions`, `app.reopening`, `app.reports`, `app.request_questions`, `app.requester_change`, `app.required_by`, `app.resolution`, `app.routers.admin`, `app.routers.bulk_resolve`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.portal`, `app.routers.tickets`, `app.search`, `app.sla`, `app.splitting`, `app.subrequests`, `app.teams_intake`, `app.ticket_deletion`, `app.ticket_emails`, `app.triage`
+- Imported by: `app.agent_mailbox`, `app.anonymisation`, `app.approvals`, `app.attachment_retries`, `app.auto_close_chase`, `app.backdating`, `app.bulk_resolve`, `app.closing`, `app.due_today`, `app.email_reactions`, `app.followers`, `app.inbound`, `app.intake`, `app.linked_identities`, `app.linking`, `app.logged_resolved`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.msp`, `app.msp_actions`, `app.raising`, `app.reactions`, `app.reopening`, `app.reports`, `app.request_questions`, `app.requester_change`, `app.required_by`, `app.resolution`, `app.routers.admin`, `app.routers.bulk_resolve`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.portal`, `app.routers.tickets`, `app.search`, `app.sla`, `app.splitting`, `app.subrequests`, `app.teams_intake`, `app.ticket_deletion`, `app.ticket_emails`, `app.triage`
 - Tests: `test_acknowledged_backstop.py`, `test_auto_close_chase.py`, `test_category_admin.py`, `test_due_date.py`, `test_email_preview.py`, `test_email_reactions.py`, `test_inbound_mail.py`, `test_linked_identities.py`, `test_mailbox_third_person.py`, `test_merging.py`, `test_msp_mail.py`, `test_portal.py`, `test_reactions.py`, `test_reopening.py`, `test_reply_notification.py`, `test_request_questions.py`, `test_request_type_defaults.py`, `test_requester_bell.py`, `test_requester_change.py`, `test_resolution.py`, `test_sla_reopen.py`, `test_split_family.py`, `test_subject_access.py`, `test_subrequests.py`, `test_teams.py`, `test_thanks_rules.py`, `test_ticket_core.py`, `test_ticket_deletion.py`, `test_ticket_thread.py`, `test_ticket_types.py`, `test_triage.py`
 
 ### `app.ticket_types`

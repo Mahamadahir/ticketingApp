@@ -2360,6 +2360,7 @@
         "app.resolution",
         "app.settings_store",
         "app.sla",
+        "app.ticket_service",
         "app.time_zones",
         "app.triage",
         "app.visibility"
@@ -8589,6 +8590,7 @@
         "app.intake",
         "app.linked_identities",
         "app.linking",
+        "app.logged_resolved",
         "app.mailbox_changes",
         "app.merging",
         "app.messages",
