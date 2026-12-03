@@ -10,7 +10,7 @@
     <p class="note">What kind of change is this? The card then shows only that kind.</p>
     <div class="rq-actions">
       {% for key, label in (("forwarding", "Forward mail"), ("access", "Mailbox access")) %}
-      <a class="btn" href="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-get="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-target="#tp-card" hx-select="#tp-card" hx-select-oob="#tp-chips" hx-push-url="false">{{ label }}</a>
+      <a class="btn" href="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-get="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-target="#tp-card" hx-swap="outerHTML" hx-push-url="false">{{ label }}</a>
       {% endfor %}
     </div>
   </div>

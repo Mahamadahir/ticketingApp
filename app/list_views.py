@@ -2,7 +2,7 @@
 A list page names its sortable columns once (`SORTS`: key -> (label, the direction a first click gives)), calls
 `checked_sort` on what the request sent, and asks `wants_results_only` whether to answer with the results partial."""
 
-from typing import Callable, Mapping
+from typing import Callable, Collection, Mapping, Optional
 from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
@@ -21,6 +21,14 @@ def wants_results_only(request: Request, results_id: str) -> bool:
         and request.headers.get("HX-Target") == results_id
         and "HX-History-Restore-Request" not in request.headers
     )
+
+
+def wants_fragment(request: Request, fragment_ids: Collection[str]) -> Optional[str]:
+    """The id of the page part (a box, the action card) an htmx request wants alone, or None for the full page. The same rule as
+    `wants_results_only` (htmx, not boosted, not a history restore) with the target one of `fragment_ids`; a request aimed at
+    anything else (the page's <main>, a form post's swap) gets the whole page, as it always did."""
+    target = request.headers.get("HX-Target")
+    return target if target in fragment_ids and wants_results_only(request, target) else None
 
 
 def checked_sort(sort: str | None, direction: str | None, sorts: Mapping[str, tuple], default: str = "") -> tuple[str, str]:

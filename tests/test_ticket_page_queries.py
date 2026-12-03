@@ -264,3 +264,49 @@ def test_an_agent_without_access_to_the_ticket_is_listed_no_files(db_session, st
     add_file(db_session, storage, ticket, "a.txt", db_session.get(User, inside))
     assert len(files_for(inside, ticket)[0]) == 1
     assert files_for(outside, ticket)[0] == []
+
+
+# ---- #411 a box or the card on its own -------------------------------------------------------------------------
+
+
+def page_cost(client, url, headers=None):
+    with Counter() as counter:
+        response = client.get(url, headers=headers or {})
+    assert response.status_code == 200
+    return counter.count
+
+
+# What each open or cancel request may cost (the whole page was about 66 for the same request before #411, and grows with the
+# thread, files, linked tickets and followers). The ceilings leave a little room; they are not the exact counts.
+FRAGMENT_CEILING = 26
+FRAGMENTS = [
+    ("tp-card", ""), ("tp-card", "?action=note"), ("tp-card", "?action=email"), ("tp-card", "?action=resolve"),
+    ("tp-card", "?action=reassign"), ("tp-card", "?action=split"), ("tp-card", "?action=triage"),
+    ("box-triage", ""), ("box-triage", "?edit=type"), ("box-triage", "?edit=category"), ("box-sla", "?edit=status"),
+    ("box-sla", ""), ("box-files", ""),
+]
+
+
+def test_the_card_and_the_boxes_cost_far_less_than_the_page(client, db_session):
+    from tests.test_sla import triaged_ticket
+
+    ticket, _ = triaged_ticket(client, db_session)
+    page = page_cost(client, f"/tickets/{ticket.number}", {"HX-Request": "true"})
+    for target, query in FRAGMENTS:
+        cost = page_cost(client, f"/tickets/{ticket.number}{query}", {"HX-Request": "true", "HX-Target": target})
+        assert cost <= FRAGMENT_CEILING and cost * 2 < page, (target, query, cost, page)
+
+
+def test_the_card_and_the_boxes_do_not_cost_more_for_a_longer_ticket(client, db_session, storage):
+    from tests.test_sla import triaged_ticket
+
+    ticket, _ = triaged_ticket(client, db_session)
+    headers = [{"HX-Request": "true", "HX-Target": target} for target, _ in FRAGMENTS]
+    before = [page_cost(client, f"/tickets/{ticket.number}{query}", h) for (target, query), h in zip(FRAGMENTS, headers)]
+    page_before = page_cost(client, f"/tickets/{ticket.number}", {"HX-Request": "true"})
+    for number in range(12):  # a long thread, many files
+        add_message(db_session, ticket, f"agent{number}@example.com", MessageDirection.INTERNAL)
+        add_file(db_session, storage, ticket, f"f{number}.txt")
+    after = [page_cost(client, f"/tickets/{ticket.number}{query}", h) for (target, query), h in zip(FRAGMENTS, headers)]
+    assert after == before  # nothing here reads the thread
+    assert page_cost(client, f"/tickets/{ticket.number}", {"HX-Request": "true"}) > page_before  # the whole page does
