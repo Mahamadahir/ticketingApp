@@ -2,7 +2,7 @@
 <svg aria-hidden="true" focusable="false" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ width }}" stroke-linecap="round" stroke-linejoin="round"><path d="{{ path }}"></path></svg>
 {%- endmacro %}
 {% macro nav_item(item) -%}
-<a href="{{ item.href }}" class="navlink"{% if item.key == "activity" %} data-act-open aria-haspopup="dialog"{% endif %}{% if item.active %} aria-current="page"{% endif %}>
+<a href="{{ item.href }}" class="navlink"{% if item.key == "activity" %} data-act-open hx-boost="false" aria-haspopup="dialog"{% endif %}{% if item.active %} aria-current="page"{% endif %}>
   {{ icon(item.icon) }}
   <span class="navlink-label">{{ item.label }}</span>
   {% if item.count %}<span class="chip t-{{ item.tone }}"><span class="sr-only">{{ item.label }}: </span>{{ item.count }}</span>{% endif %}
@@ -25,12 +25,12 @@
     <nav aria-label="Account">
       {% for item in shell.person_menu %}{{ nav_item(item) }}{% endfor %}
     </nav>
-    <form method="post" action="/auth/logout"><button type="submit" class="btn btn-block">Sign out</button></form>
+    <form method="post" action="/auth/logout" hx-boost="false"><button type="submit" class="btn btn-block">Sign out</button></form>
   </div>
 </details>
 {%- endmacro %}
 {% macro topbar_actions(shell, theme, with_raise) -%}
-<form method="post" action="/settings/theme" class="inline-form">
+<form method="post" action="/settings/theme" class="inline-form" hx-boost="false">
   <input type="hidden" name="theme" value="{{ next_theme(theme) }}" />
   {# Return to this page (its address without the query, which can hold a person's search) after the change, when the page can be fetched again: one drawn by a POST cannot. #}
   {% if request and request.method == "GET" %}<input type="hidden" name="return_to" value="{{ request.url.path }}" />{% endif %}
@@ -72,7 +72,11 @@
   <link rel="stylesheet" href="{{ static_url('styles.css') }}" />
   <script src="/static/vendor/htmx-2.0.11.min.js"></script>
 </head>
-<body>
+<body hx-boost="true">
+  {# hx-boost (#410): every link and plain form in the frame is fetched with htmx and swaps <body>, so moving between pages
+     does not reload the stylesheet, htmx and fonts. Where the browser itself must make the request (sign-in and sign-out, which
+     redirect to Microsoft or set cookies; file downloads; the colour theme, which changes <html>) the link or form says
+     hx-boost="false". The scripts at the foot run again after each swap, so each binds once and looks its elements up when it runs. #}
   <a class="skip-link" href="#main-content">Skip to main content</a>
   {% include "_outage_banner.html" %}
   {# The frame. The navigation comes from app/navigation.py (one definition, roles and permissions applied there); this
@@ -186,21 +190,26 @@
     </main>
   </div>
   {% endif %}
+  {# The scripts below sit in <body>, which an hx-boost navigation swaps: htmx runs them again after each swap. Each one that adds a
+     listener to the document or window starts with a guard on `window` so it binds once, and looks its elements up when it
+     runs (never keeps one from an earlier page, which the swap has thrown away). #}
   {% if user %}
   <script>
     // Tell the server the browser's time zone, so times follow the person as they travel. Only when it
     // differs from what is stored, never when they chose one by hand, and not again in this browser session
     // once the server has ignored a name (one it does not know). The page is fetched again so
     // the times already on it are shown in the new zone, unless the person has already typed something.
+    // This block is drawn again by every boosted page, with what is stored by then: window.timeZoneSent keeps it to one request per zone.
     (function () {
       var source = {{ (user.time_zone_source or "")|tojson }};
       var stored = {{ (user.time_zone or "")|tojson }};
       var zone;
       try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return; }
-      if (!zone || source === "manual" || zone === stored) { return; }
+      if (!zone || source === "manual" || zone === stored || window.timeZoneSent === zone) { return; }
       try {
         if (sessionStorage.getItem("ignoredTimeZone") === zone) { return; }
       } catch (e) {}
+      window.timeZoneSent = zone;
       fetch("/settings/time-zone/browser", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -222,66 +231,92 @@
   {% endif %}
   {% if shell.kind == "console" %}
   <script>
-    // The Team activity drawer (console only). The sidebar item is a link to the full page; a plain click opens the drawer instead.
+    // The Team activity drawer (console only). The sidebar item is a link to the full page (hx-boost="false", so a modifier-click or
+    // no script is an ordinary link); a plain click opens the drawer instead. Bound once, on the document: the drawer and its opener
+    // are found when something happens, because a boosted page swap replaces them.
     (function () {
-      var drawer = document.getElementById("activity-drawer");
-      var opener = document.querySelector("[data-act-open]");
-      if (!drawer || !opener) { return; }
-      var sheet = drawer.querySelector(".act-sheet");
-      function focusable() { return Array.prototype.slice.call(sheet.querySelectorAll("a[href], button:not([disabled])")); }
-      function open() {
+      if (window.activityDrawerBound) { return; }
+      window.activityDrawerBound = true;
+      function drawerOf() { return document.getElementById("activity-drawer"); }
+      function sheetOf(drawer) { return drawer.querySelector(".act-sheet"); }
+      function focusable(sheet) { return Array.prototype.slice.call(sheet.querySelectorAll("a[href], button:not([disabled])")); }
+      function open(drawer) {
         drawer.hidden = false;
         document.documentElement.classList.add("act-open");
-        sheet.focus();
+        sheetOf(drawer).focus();
         if (window.htmx) { htmx.trigger("#activity-body", "act-open"); }
       }
-      function close() {
+      function close(drawer, giveFocusBack) {
         if (drawer.hidden) { return; }
         drawer.hidden = true;
         document.documentElement.classList.remove("act-open");
-        opener.focus();
+        var opener = document.querySelector("[data-act-open]");
+        if (giveFocusBack && opener) { opener.focus(); }
       }
-      opener.addEventListener("click", function (event) {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
-        event.preventDefault();
-        open();
-      });
-      drawer.addEventListener("click", function (event) {
-        if (event.target.closest("[data-act-close]")) { close(); }
+      document.addEventListener("click", function (event) {
+        var drawer = drawerOf();
+        var target = event.target && event.target.closest ? event.target : null;
+        if (!drawer || !target) { return; }
+        if (target.closest("[data-act-open]")) {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+          event.preventDefault();
+          open(drawer);
+        } else if (drawer.contains(target) && target.closest("[data-act-close]")) {
+          close(drawer, true);
+        }
       });
       document.addEventListener("keydown", function (event) {
-        if (drawer.hidden) { return; }
-        if (event.key === "Escape") { event.preventDefault(); close(); return; }
+        var drawer = drawerOf();
+        if (!drawer || drawer.hidden) { return; }
+        var sheet = sheetOf(drawer);
+        if (event.key === "Escape") { event.preventDefault(); close(drawer, true); return; }
         if (event.key !== "Tab") { return; }
         // Keep Tab inside the open drawer.
-        var items = focusable();
+        var items = focusable(sheet);
         if (!items.length) { return; }
         var first = items[0], last = items[items.length - 1];
         if (event.shiftKey && (document.activeElement === first || document.activeElement === sheet)) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       });
+      // Leaving the page by a link inside the drawer: shut it before htmx keeps a copy of the page for Back, and clear the scroll lock
+      // that sits on <html>, which a body swap does not touch.
+      document.addEventListener("htmx:beforeHistorySave", function () {
+        var drawer = drawerOf();
+        if (drawer) { drawer.hidden = true; }
+        document.documentElement.classList.remove("act-open");
+      });
+      function unlockWhenShut() {
+        var drawer = drawerOf();
+        if (!drawer || drawer.hidden) { document.documentElement.classList.remove("act-open"); }
+      }
+      document.addEventListener("htmx:afterSettle", unlockWhenShut);
+      document.addEventListener("htmx:historyRestore", unlockWhenShut);
     })();
   </script>
   {% endif %}
   <script>
     // The person menu and the bell are <details>: close one on a click elsewhere or Escape, and only one is open at a time.
+    // Bound once, on the document; the menus are looked up each time, because a boosted page swap replaces them.
     (function () {
-      var menus = Array.prototype.slice.call(document.querySelectorAll("details.person-menu, details.bell-menu"));
-      if (!menus.length) { return; }
-      menus.forEach(function (menu) {
-        menu.addEventListener("toggle", function () {
-          if (menu.open) { menus.forEach(function (other) { if (other !== menu) { other.open = false; } }); }
-        });
-      });
+      if (window.shellMenusBound) { return; }
+      window.shellMenusBound = true;
+      var selector = "details.person-menu, details.bell-menu";
+      function menus() { return Array.prototype.slice.call(document.querySelectorAll(selector)); }
+      // toggle does not bubble, so listen while it travels down.
+      document.addEventListener("toggle", function (event) {
+        var menu = event.target;
+        if (!menu.matches || !menu.matches(selector) || !menu.open) { return; }
+        menus().forEach(function (other) { if (other !== menu) { other.open = false; } });
+      }, true);
       // A click outside closes it, and so does choosing a link (one to a place on the page you are already on changes nothing else).
       document.addEventListener("click", function (event) {
-        menus.forEach(function (menu) {
+        menus().forEach(function (menu) {
           if (menu.open && (!menu.contains(event.target) || event.target.closest(".person-menu-panel a, .bell-panel a"))) { menu.open = false; }
         });
       });
       document.addEventListener("keydown", function (event) {
         if (event.key !== "Escape") { return; }
-        menus.forEach(function (menu) {
+        menus().forEach(function (menu) {
           if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
         });
       });
@@ -290,8 +325,10 @@
   <script>
     // The ⋯ menu on a thread note (ticket page, _tp_thread.html) closes the same way: on a click elsewhere or Escape (focus goes back
     // to its ⋯ button), and only one is open at a time. The notes are redrawn by htmx, so the open ones are looked up when the event
-    // happens. Without scripts the menu is still a plain <details>.
+    // happens. Without scripts the menu is still a plain <details>. Bound once.
     (function () {
+      if (window.noteMenusBound) { return; }
+      window.noteMenusBound = true;
       var open = "details.tp-note-menu[open]";
       document.addEventListener("click", function (event) {
         document.querySelectorAll(open).forEach(function (menu) { if (!menu.contains(event.target)) { menu.open = false; } });
@@ -313,42 +350,60 @@
     })();
   </script>
   <script>
-    // Forms swap <main> with htmx. Clear any earlier message when one is sent, and
+    // Forms swap <main> with htmx, and links and plain forms (hx-boost) swap <body>. Clear any earlier message when one is sent, and
     // let our error messages (4xx responses that name #flash as their target) show,
-    // because htmx ignores 4xx responses by default.
+    // because htmx ignores 4xx responses by default. The same for the full error page a boosted request is given (a 4xx page).
     // The bell polls in the background (data-poll) and fills its dropdown (data-quiet): neither is the person acting.
-    function inBackground(elt) { return !!elt && (elt.hasAttribute("data-poll") || elt.hasAttribute("data-quiet")); }
-    document.body.addEventListener("htmx:beforeRequest", function (event) {
-      // That must not wipe a message the person is reading.
-      if (inBackground(event.detail.elt)) { return; }
-      var flash = document.getElementById("flash");
-      if (flash) { flash.innerHTML = ""; }
-    });
-    document.body.addEventListener("htmx:beforeSwap", function (event) {
-      var xhr = event.detail.xhr;
-      // The bell polls on its own. If the session has ended it is redirected to the sign-in page,
-      // which must not be swapped into the menu.
-      if (inBackground(event.detail.elt) && /\/auth\//.test(xhr.responseURL || "")) {
-        event.detail.shouldSwap = false;
-        return;
-      }
-      if (xhr.status >= 400 && xhr.status < 500 && xhr.getResponseHeader("HX-Retarget")) {
-        event.detail.shouldSwap = true;
-        event.detail.isError = false;
-      }
-    });
-    document.body.addEventListener("htmx:afterSwap", function (event) {
-      // The bell's text is "Notifications (3)"; the red number on the icon follows it.
-      // The event is fired on the swap target (the label), not on the element that asked, so find the bell from the target.
-      var elt = event.target && event.target.closest ? event.target.closest("[data-poll]") : null;
-      if (!elt) { return; }
-      var label = elt.querySelector(".bell-label");
-      var badge = document.getElementById("bell-count");
-      if (!label || !badge) { return; }
-      var found = /\((\d+)\)/.exec(label.textContent);
-      badge.textContent = found ? found[1] : "";
-      badge.hidden = !found;
-    });
+    // Bound once, on the document (the events bubble up to it from whatever element asked).
+    (function () {
+      if (window.htmxShellBound) { return; }
+      window.htmxShellBound = true;
+      function inBackground(elt) { return !!elt && (elt.hasAttribute("data-poll") || elt.hasAttribute("data-quiet")); }
+      document.addEventListener("htmx:beforeRequest", function (event) {
+        // That must not wipe a message the person is reading.
+        if (inBackground(event.detail.elt)) { return; }
+        var flash = document.getElementById("flash");
+        if (flash) { flash.innerHTML = ""; }
+      });
+      document.addEventListener("htmx:beforeSwap", function (event) {
+        var xhr = event.detail.xhr;
+        // The bell polls on its own. If the session has ended it is redirected to the sign-in page,
+        // which must not be swapped into the menu.
+        if (inBackground(event.detail.elt) && /\/auth\//.test(xhr.responseURL || "")) {
+          event.detail.shouldSwap = false;
+          return;
+        }
+        if (xhr.status >= 400 && xhr.status < 500 && xhr.getResponseHeader("HX-Retarget")) {
+          event.detail.shouldSwap = true;
+          event.detail.isError = false;
+        } else if (xhr.status >= 400 && event.detail.boosted && /text\/html/.test(xhr.getResponseHeader("Content-Type") || "")) {
+          // A link or form followed with hx-boost that the server refused: its answer is the whole error page.
+          event.detail.shouldSwap = true;
+          event.detail.isError = false;
+        }
+      });
+      document.addEventListener("htmx:afterSwap", function (event) {
+        // The bell's text is "Notifications (3)"; the red number on the icon follows it.
+        // The event is fired on the swap target (the label), not on the element that asked, so find the bell from the target.
+        var elt = event.target && event.target.closest ? event.target.closest("[data-poll]") : null;
+        if (!elt) { return; }
+        var label = elt.querySelector(".bell-label");
+        var badge = document.getElementById("bell-count");
+        if (!label || !badge) { return; }
+        var found = /\((\d+)\)/.exec(label.textContent);
+        badge.textContent = found ? found[1] : "";
+        badge.hidden = !found;
+      });
+      // After a boosted navigation focus goes to the page's content (the skip link's target) and the page starts at the top, as after a
+      // reload. A link to a place on a page (#section) keeps htmx's own scroll to it.
+      document.addEventListener("htmx:afterSettle", function (event) {
+        var config = event.detail && event.detail.requestConfig;
+        if (!config || !config.boosted || window.location.hash) { return; }
+        var main = document.getElementById("main-content");
+        if (main) { main.focus({ preventScroll: true }); }
+        window.scrollTo(0, 0);
+      });
+    })();
   </script>
 </body>
 </html>

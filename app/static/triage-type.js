@@ -3,6 +3,8 @@
    fields disabled so a hidden box is never sent, unless the Type is Service request. The server draws the same state on
    the first render and in every htmx redraw (the `sr` flag of the partials); this only makes the switch immediate. */
 (function () {
+  if (window.triageTypeBound) { syncAll(); return; }
+  window.triageTypeBound = true;
   function sync(form) {
     var select = form.querySelector('select[name="ticket_type"]');
     if (!select) return;

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+{# What a link or form followed with hx-boost shows when the server refuses it: the whole page, so the frame stays and the
+   person sees why. (A plain request gets the JSON the framework sends; an htmx form gets the small message for #flash.) #}
+<h2>{{ heading }}</h2>
+<p class="error" role="alert">{{ message }}</p>
+{% endblock %}

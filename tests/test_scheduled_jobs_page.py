@@ -209,7 +209,7 @@ def test_a_boosted_request_gets_the_full_frame_and_a_plain_htmx_one_stays_partia
 def test_the_run_now_confirm_form_is_a_plain_post(client, monkeypatch):
     page_for(client, monkeypatch)
     confirm = client.get("/admin/scheduled-jobs/count/run").text
-    assert 'action="/admin/scheduled-jobs/count/run"' in confirm and "hx-boost" not in confirm
+    assert 'action="/admin/scheduled-jobs/count/run"' in confirm and "hx-post" not in confirm
 
 
 def test_every_outage_refusal_has_its_own_key():

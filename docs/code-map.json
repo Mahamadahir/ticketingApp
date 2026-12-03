@@ -8190,7 +8190,8 @@
       "file": "app/templating.py",
       "functions": [
         "is_boosted",
-        "is_htmx"
+        "is_htmx",
+        "wants_full_page"
       ],
       "imported_by": [
         "app.admin_people",
@@ -8238,6 +8239,7 @@
       "tables": [],
       "tests": [
         "tests/test_admin_mail_pages.py",
+        "tests/test_htmx_partials.py",
         "tests/test_list_pages.py",
         "tests/test_reply_files.py",
         "tests/test_ticket_page.py"

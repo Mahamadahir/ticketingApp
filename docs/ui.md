@@ -54,6 +54,19 @@ the theme so form controls and scrollbars match.
 `base.html` draws one of three frames and puts the page into `<main id="main-content">` (an htmx form still swaps
 `main`, so the frame stays put; an htmx partial carries no frame at all).
 
+**Page navigation (#410).** `<body hx-boost="true">`: every link and plain form is fetched by htmx and swaps `<body>`, so the
+stylesheet, htmx and fonts are not fetched again; the address, title, Back and Forward still work, and after a swap focus goes to
+`#main-content` and the page starts at the top. A boosted request is htmx but wants the whole page: `is_htmx` (`app/templating.py`)
+is false for it and for a history restore (`wants_full_page`), so every route gives it what a plain request gets (a redirect for a
+plain form, the full page, and for a refusal the full error page, `error_page.html` or `no_access.html`; `base.html` lets htmx swap
+that 4xx). **Opt out with `hx-boost="false"`** on anything that needs the browser itself: every `/auth/...` link and form, sign out,
+downloads (report CSV, the subject access export, attachment links), the colour theme form (it changes `<html>`, which a body swap
+does not), and the Team activity sidebar item (the drawer's script opens it). **Scripts run again after each swap**, so a script that
+adds a `document` or `window` listener starts with a `window.x` guard and looks its elements up when something happens, never keeps
+them; a script that needs to know a page arrived listens for `htmx:load` (the base.html scripts, `split-card.js`,
+`ticket-presence.js`, which checks out when the ticket page is swapped away or restored over). Only `<body>` changes: anything a page
+needs in `<head>` would not arrive.
+
 - **Console** (agents and super admins): a left sidebar fixed to the viewport (the app mark, the navigation with counts, which scrolls on its own when it is taller than the screen, and the person row, always in view; below 800px it stacks above the page and scrolls with it), a top bar (search, theme button, bell, Raise ticket) and the outage banner above both.
 - **Admin frame** (9H, every `/admin` page in the console): `.admin-frame` puts `nav.admin-nav[aria-label="Admin"]` beside `<main>`: the Admin home link, then a `.admin-group` per group (a `p.admin-group-title` over a `ul` of `a.admin-link`, the current one `aria-current="page"`). The groups and who gets each page are `ADMIN_GROUPS` and `allowed_admin_pages` in `app/navigation.py`, carried on `Shell.admin_home` and `Shell.admin_menu`. Beside the page the menu is sticky (`top: 0`, at most the viewport's height, its own scroll) while the column background and border are painted on `.admin-frame` so they run the full height; below 1000px the menu sits above the page, static, its groups side by side.
 - **Portal** (requesters on every page, and anyone on a `/portal` page): a top bar with the app mark, My requests, New
