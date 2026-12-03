@@ -207,9 +207,11 @@ def test_a_boosted_request_gets_the_full_frame_and_a_plain_htmx_one_stays_partia
 
 
 def test_the_run_now_confirm_form_is_a_plain_post(client, monkeypatch):
+    """No htmx attributes of its own: it posts and redirects, and the page's body-wide hx-boost carries it (#410)."""
     page_for(client, monkeypatch)
     confirm = client.get("/admin/scheduled-jobs/count/run").text
-    assert 'action="/admin/scheduled-jobs/count/run"' in confirm and "hx-post" not in confirm
+    form = next(tag for tag in re.findall(r"<form\b[^>]*>", confirm) if 'action="/admin/scheduled-jobs/count/run"' in tag)
+    assert "hx-" not in form
 
 
 def test_every_outage_refusal_has_its_own_key():

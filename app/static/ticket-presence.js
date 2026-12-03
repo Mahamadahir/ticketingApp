@@ -70,9 +70,15 @@
   // one, and (the saved copy of a page coming back on Back or Forward) once it has been swapped in. The page arriving checks in by
   // itself (its strip loads).
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (event.detail && event.detail.boosted && event.detail.shouldSwap) { checkOut(); }
+    // (shouldSwap is not read: base.html turns it on for an error page, and this listener may run first.)
+    var xhr = event.detail && event.detail.xhr;
+    if (event.detail && event.detail.boosted && xhr && (xhr.status < 400 || /text\/html/.test(xhr.getResponseHeader("Content-Type") || ""))) { checkOut(); }
   });
-  document.addEventListener("htmx:afterSettle", noteStrip);
+  // Only a boosted navigation changes the page; a card, box or presence swap never takes the strip away.
+  document.addEventListener("htmx:afterSettle", function (event) {
+    var config = event.detail && event.detail.requestConfig;
+    if (config && config.boosted) { noteStrip(); }
+  });
   document.addEventListener("htmx:historyRestore", noteStrip);
   // Coming back from the back/forward cache: the page was not reloaded, so say so.
   window.addEventListener("pageshow", function (event) { if (event.persisted) { checkInNow(); } });

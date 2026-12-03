@@ -356,8 +356,14 @@
     // The bell polls in the background (data-poll) and fills its dropdown (data-quiet): neither is the person acting.
     // Bound once, on the document (the events bubble up to it from whatever element asked).
     (function () {
+      // htmx keeps a copy of each page visited in this tab (for Back) in sessionStorage: drop it on the sign-in page and when signing out.
+      function forgetPages() { try { sessionStorage.removeItem("htmx-history-cache"); } catch (e) {} }
+      {% if not user %}forgetPages();{% endif %}
       if (window.htmxShellBound) { return; }
       window.htmxShellBound = true;
+      document.addEventListener("submit", function (event) {
+        if (event.target && event.target.matches && event.target.matches('form[action="/auth/logout"]')) { forgetPages(); }
+      });
       function inBackground(elt) { return !!elt && (elt.hasAttribute("data-poll") || elt.hasAttribute("data-quiet")); }
       document.addEventListener("htmx:beforeRequest", function (event) {
         // That must not wipe a message the person is reading.

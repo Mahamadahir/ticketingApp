@@ -232,3 +232,9 @@ def test_attachment_links_opt_out_of_boost(client, db_session):
     page = client.get(f"/tickets/{ticket.number}").text
     assert_opted_out(page, 'href="/attachments/')
     assert tags_with(page, "?download=1")
+
+
+def test_the_microsoft_account_link_form_opts_out_of_boost(client, db_session):
+    """It answers with a redirect to Microsoft, which an XHR cannot follow."""
+    agent(client, db_session)
+    assert_opted_out(client.get("/settings/link-account").text, 'action="/settings/link-account/sign-in"')
