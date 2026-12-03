@@ -113,6 +113,8 @@ WAIVED = "waived"
 WITHDRAWN = "withdrawn"
 # A round whose voters all became inactive before anyone voted: it ends and the ticket waits for approvers (#161).
 SUPERSEDED = "superseded"
+VOTE_DECISIONS = (PENDING, APPROVED, DECLINED, NOT_NEEDED)  # ApprovalVote.decision
+APPROVAL_STATUSES = (PENDING, APPROVED, DECLINED, WAIVED, WITHDRAWN, SUPERSEDED)  # TicketApproval.status
 AUDIT_ACTOR = "system"
 MAX_COMMENT_LENGTH = 1000
 SELF_APPROVED_COMMENT = "Self-approved (allowed for this request type)"

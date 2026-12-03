@@ -75,6 +75,7 @@ log = logging.getLogger(__name__)
 DECLINED = "declined"  # a request a super admin refused, or one the person took back
 ADMIN, SIGN_IN, EMAIL_CODE = "admin", "sign_in", "email_code"
 METHODS = (ADMIN, SIGN_IN, EMAIL_CODE, METHOD_EMAIL_CHANGED)
+STATUSES = (PENDING, ACTIVE, UNLINKED, DECLINED)  # LinkedIdentity.status
 CODE_DIGITS = 6
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 

@@ -4,6 +4,7 @@ list, assignment, Due offsets, the shared cap, the per-kind own-approval option 
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
 from app import approvals
@@ -783,18 +784,16 @@ def test_a_skipped_one_says_what_was_wrong_not_that_the_category_cannot_be_taken
     assert "no longer available" in skipped.detail and "category" not in skipped.detail
 
 
-def test_a_stored_impact_that_is_no_level_skips_that_template_only(client, db_session):
+def test_a_stored_impact_that_is_no_level_cannot_be_saved(client, db_session):
+    """The database keeps a template's impact to the levels (ck_requestsubtemplate_impact), so the skip for a bad stored
+    value in app/subrequests.py is now only a safety net."""
     request_type, name, _, _, it, laptops = starter(db_session)
     bad = template(db_session, request_type, it, laptops, "Bad {Name}")
-    template(db_session, request_type, it, laptops, "Good {Name}")
     bad.impact = "enormous"
     db_session.add(bad)
-    db_session.commit()
-    login_as(client, "jo@example.com")
-    raise_starter(client, request_type, name)
-    parent = parent_of(db_session)
-    assert [s.subject for s in subs_of(db_session, parent)] == ["Good Ann Lee"]
-    assert [e.to_value for e in events(db_session, parent, "subrequest_skipped")] == ["Bad Ann Lee"]
+    with pytest.raises(IntegrityError, match="ck_requestsubtemplate_impact"):
+        db_session.commit()
+    db_session.rollback()
 
 
 def test_a_question_named_in_a_subject_cannot_be_deleted_or_renamed_but_can_be_switched_off(db_session):

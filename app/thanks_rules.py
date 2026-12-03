@@ -49,6 +49,7 @@ MAX_SAMPLE_LENGTH = 200
 CANDIDATE_PENDING = "pending"
 CANDIDATE_DISMISSED = "dismissed"
 CANDIDATE_RULE = "rule"
+CANDIDATE_STATUSES = (CANDIDATE_PENDING, CANDIDATE_DISMISSED, CANDIDATE_RULE)  # ThanksCandidate.status
 
 EVENT_THANKS_IGNORED = "thanks_ignored"  # detail: what the reply said
 EVENT_REOPENED_BY_REPLY = "The requester replied"  # the reason apply_requester_reply gives reopen_ticket
