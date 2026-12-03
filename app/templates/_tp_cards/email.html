@@ -1,0 +1,41 @@
+  <div class="tp-compose tp-compose-email">
+    {% if can_email %}
+    <form class="tp-form" hx-post="/tickets/{{ ticket.number }}/email/preview" hx-target="#email-preview" hx-swap="innerHTML"
+          hx-encoding="multipart/form-data" hx-on:input="document.getElementById('email-preview').innerHTML = ''">
+      <p class="tp-hint">Goes to {{ ticket.requester_email }} and is copied to {{ cc_candidates|length }} follower{{ "" if cc_candidates|length == 1 else "s" }}.</p>
+      {% with body = compose.body if compose and compose.mode == "email" else card_values.get("body", "") %}{% include "_email_body.html" %}{% endwith %}
+      <input type="hidden" name="seen" value="{{ latest_post_id }}" />
+      {% if cc_candidates %}
+      <fieldset>
+        <legend>Copy this email to</legend>
+        <input type="hidden" name="cc_form" value="1" />
+        {% for f in cc_candidates %}
+        <label>
+          <input type="checkbox" name="cc" value="{{ f.email }}" {{ "checked" if f.is_internal or not (card_error and card_values.get("cc_form")) or f.email in card_values.get("cc", []) else "" }} {{ "disabled" if f.is_internal else "" }} />
+          {{ f.email }}{% if f.is_internal %} <i>(internal, always copied)</i>{% endif %}
+        </label>
+        {% endfor %}
+        <p class="note">Unticking someone only leaves them off this email. Remove them under Followers to stop copying them on future ones.</p>
+      </fieldset>
+      {% endif %}
+      {% with attach_id = "email-files" %}{% include "_attach_control.html" %}{% endwith %}
+      <div class="tp-compose-row">
+        {% if canned %}
+        <label class="tp-canned">Insert a canned response
+          <select name="canned_id" hx-get="/tickets/{{ ticket.number }}/canned" hx-trigger="change"
+                  hx-include="#email-body" hx-target="#email-body" hx-swap="outerHTML"
+                  hx-on::after-request="this.value = ''; document.getElementById('email-preview').innerHTML = ''">
+            <option value="">Choose one...</option>
+            {% for c in canned %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}
+          </select>
+        </label>
+        {% endif %}
+        {% with blank_label = "Default: " ~ email_default_status|status_label %}{% include "_next_status.html" %}{% endwith %}
+        <button type="submit" class="btn btn-primary">Preview message</button>
+      </div>
+    </form>
+    <div id="email-preview"></div>
+    {% else %}
+    <p class="note">Triage this ticket before emailing the requester. You can still add a note.</p>
+    {% endif %}
+  </div>
