@@ -90,7 +90,7 @@
     {% endif %}
     {% if box.files %}
     <ul class="tp-files" aria-label="Attachments">
-      {% for file in box.files %}<li class="chip t-gray tp-file"><a href="/attachments/{{ file.id }}">{{ file.display_name or file.filename }}</a> <span class="muted small">{{ file.size|file_size }}</span></li>{% endfor %}
+      {% for file in box.files %}<li class="chip t-gray tp-file"><a href="/attachments/{{ file.id }}" hx-boost="false">{{ file.display_name or file.filename }}</a> <span class="muted small">{{ file.size|file_size }}</span></li>{% endfor %}
     </ul>
     {% endif %}
     {% for line in box.extra %}<p class="muted small tp-extra">{{ line }}</p>{% endfor %}

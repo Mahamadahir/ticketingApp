@@ -7,7 +7,7 @@ from fastapi.exception_handlers import http_exception_handler, request_validatio
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from app.templating import is_htmx, templates
+from app.templating import is_htmx, templates, wants_full_page
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -72,7 +72,21 @@ def _htmx_error_in_preview(message: str, status_code: int, target: str) -> HTMLR
                         headers={"HX-Retarget": f"#{target}", "HX-Reswap": "innerHTML"})
 
 
+_HEADINGS = {403: "No access", 404: "Not found", 422: "Check what you entered"}
+
+
+def _boosted_error_page(request: Request, status_code: int, message: str):
+    """A link or form followed with hx-boost swaps the response into the whole <body>, so a refusal must be a full page (the frame
+    and the message), not the small fragment an htmx form gets. base.html lets htmx swap it although it is a 4xx."""
+    heading = _HEADINGS.get(status_code, "That did not work")
+    return templates.TemplateResponse(
+        request, "error_page.html", {"user": getattr(request.state, "user", None), "heading": heading, "message": message}, status_code=status_code
+    )
+
+
 async def handle_http_exception(request: Request, exc: StarletteHTTPException):
+    if wants_full_page(request) and 400 <= exc.status_code < 500:
+        return _boosted_error_page(request, exc.status_code, str(exc.detail))
     if is_htmx(request) and 400 <= exc.status_code < 500:
         target = request.headers.get("hx-target", "")
         if target.endswith("-preview") and target.replace("-", "").isalpha():
@@ -82,6 +96,8 @@ async def handle_http_exception(request: Request, exc: StarletteHTTPException):
 
 
 async def handle_validation_error(request: Request, exc: RequestValidationError):
+    if wants_full_page(request):
+        return _boosted_error_page(request, 422, "Check what you entered: a field is missing, too long or not valid.")
     if is_htmx(request):
         return _htmx_error("Check what you entered: a field is missing, too long or not valid.", 422)
     return await request_validation_exception_handler(request, exc)

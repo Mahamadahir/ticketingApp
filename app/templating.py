@@ -32,13 +32,22 @@ from app.visibility import has_permission, may_delete_tickets
 from app.time_zones import default_zone, format_date, format_moment, valid_zone, zone_for_user
 
 
-def is_htmx(request: Request) -> bool:
-    return request.headers.get("HX-Request") == "true"
-
-
 def is_boosted(request: Request) -> bool:
     """An hx-boost link or form: htmx swaps the response into the whole <body>, so it needs the full page."""
     return request.headers.get("HX-Boosted") == "true"
+
+
+def is_htmx(request: Request) -> bool:
+    """An htmx request that wants a fragment (a form or card swapping <main>, #flash or a box). A boosted request or a history
+    restore is sent by htmx too, but swaps the whole <body>: it is a plain page request here, so every route that answers an
+    htmx form with a fragment (or a plain form with a redirect) treats it like the plain one. See wants_full_page."""
+    return request.headers.get("HX-Request") == "true" and not wants_full_page(request)
+
+
+def wants_full_page(request: Request) -> bool:
+    """True for a request that swaps the whole <body>: an hx-boost link or form, or a history restore after Back. Such a request
+    is htmx, but it needs what a plain request gets (the full page, the full error page), never a fragment for <main> or #flash."""
+    return is_boosted(request) or "HX-History-Restore-Request" in request.headers
 
 
 def _htmx_partial(request: Request) -> dict:
@@ -47,7 +56,7 @@ def _htmx_partial(request: Request) -> dict:
     Every full page an htmx request gets today targets <main>; htmx sends no HX-Target for it
     because <main> has no id, so the header alone is the rule."""
     # A history restore (Back after a pushed address) asks for the whole page and swaps it into <body>.
-    return {"htmx_partial": is_htmx(request) and not is_boosted(request) and "HX-History-Restore-Request" not in request.headers}
+    return {"htmx_partial": is_htmx(request)}
 
 
 templates = Jinja2Templates(directory="app/templates", context_processors=[_htmx_partial])

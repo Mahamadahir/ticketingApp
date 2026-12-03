@@ -10,7 +10,7 @@
       in the environment), so sign-in is a plain form for local testing. Set those variables once the
       Entra ID app registration exists and this form stops being reachable.
     </p>
-    <form class="signin-form" method="post" action="/auth/dev-login">
+    <form class="signin-form" method="post" action="/auth/dev-login" hx-boost="false">
       <label class="field">
         Email
         <input type="email" name="email" required />
