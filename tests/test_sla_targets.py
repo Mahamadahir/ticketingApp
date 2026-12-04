@@ -48,9 +48,9 @@ def set_sr(db_session, minutes, days):
 # ---- targets_for ------------------------------------------------------------------------------------
 
 
-def test_an_incident_and_a_problem_take_their_targets_from_the_priority(db_session):
+def test_an_incident_takes_its_targets_from_the_priority_and_a_problem_its_first_response(db_session):
     assert targets_for(db_session, ticket_of(TicketType.INCIDENT, "p1")) == (15, 240)
-    assert targets_for(db_session, ticket_of(TicketType.PROBLEM, "p3")) == (240, 4320)
+    assert targets_for(db_session, ticket_of(TicketType.PROBLEM, "p3")) == (240, None)  # no resolution target: a Next review date (#424)
     assert targets_for(db_session, ticket_of(TicketType.INCIDENT, None, triaged=False)) == (None, None)
 
 

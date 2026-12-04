@@ -471,7 +471,7 @@ def test_existing_incidents_with_a_due_date_are_migrated(scratch):
     with connect() as connection, connection.cursor() as cursor:
         cursor.execute(SEED)
 
-    alembic("upgrade", "head")
+    alembic("upgrade", "b372c1a9d4e7")  # the migration under test; later ones (problem review dates, #424) move a problem's deadline
 
     got = {
         row[0]: row[1:] for row in rows(
