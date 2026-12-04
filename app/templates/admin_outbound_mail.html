@@ -1,20 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Admin: Outbound mail{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L: the queue as a table with a state chip per email. The app has no retry or cancel route for a queued email (the worker
    retries by itself, with longer waits), so none is drawn here. #}
-<header class="admin-head">
-  <h1>Outbound mail</h1>
-  <p>Emails queued from the shared mailbox, newest first.</p>
-</header>
+{{ page_head("Outbound mail", "Emails queued from the shared mailbox, newest first.") }}
+{# The sending mode is the current state, so it stays visible; the rules about retries and times are in the help. #}
 <p class="note">
   Sending is <strong>{{ mode }}</strong>:
   {% if mode == "off" %}nothing is queued.
   {% elif mode == "dev" %}emails are recorded here and nothing leaves this machine.
   {% else %}the worker sends them through Graph.{% endif %}
-  A failed email is retried with longer waits, and given up on after {{ max_attempts }} tries or at once
-  when it can never go. Approval emails show the text with the answer link left out. Times are in your time zone.
 </p>
+{% call page_help("How outbound mail works") %}
+  <p>
+    A failed email is retried with longer waits, and given up on after {{ max_attempts }} tries or at once
+    when it can never go. Approval emails show the text with the answer link left out. Times are in your time zone.
+  </p>
+{% endcall %}
 
 <form class="filter-bar" method="get" action="/admin/outbound-mail" role="search" aria-label="Filter outbound mail">
   <label class="field-check"><input type="checkbox" name="waiting" value="true" {{ "checked" if waiting else "" }} /> Waiting only</label>

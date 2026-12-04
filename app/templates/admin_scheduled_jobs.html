@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Admin: Scheduled jobs{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L, then issue 323: five columns (Job, Status, Last run, Next due, Run now). Run now (super admins, which this whole page is) only asks:
    it sets the job's next due time to now and the worker runs it on its next tick. Each cell carries data-label, which the
    narrow layout shows when a row becomes a card. A stored error is shown as a short summary; the full text is in a details. #}
-<header class="admin-head">
-  <h1>Scheduled jobs</h1>
-  <p>The recurring jobs that must not be missed: auto-close, chase, reminders and the rest.</p>
-</header>
-<p class="note">
-  Jobs that must not be missed are driven by a table: a late run happens once,
-  a failed run is retried, and a run the worker died in is picked up again. Times are in your time zone. The timings are under Settings.
-</p>
+{{ page_head("Scheduled jobs", "The recurring jobs that must not be missed: auto-close, chase, reminders and the rest.") }}
+{% call page_help("How scheduled jobs work") %}
+  <p>
+    Jobs that must not be missed are driven by a table: a late run happens once,
+    a failed run is retried, and a run the worker died in is picked up again. Times are in your time zone. The timings are under Settings.
+  </p>
+{% endcall %}
 
 <p class="job-status" role="status"><strong>{{ status }}</strong></p>
 {% if result %}<div class="notice-bar" role="status">{{ result }}</div>{% endif %}

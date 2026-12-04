@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Admin: Settings{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head %}
 {# The Settings page (9J). Which group a setting is in is declared with it in app/settings_store.py, never here. #}
-<header class="admin-head">
-  <h1>Settings</h1>
-  <p>Every change is audited. Values that differ from the default are marked.</p>
-</header>
+{{ page_head("Settings", "Every change is audited. Values that differ from the default are marked.") }}
 
 <form method="get" action="/admin/settings" role="search" class="filter-bar settings-search">
   <label class="field">Find a setting

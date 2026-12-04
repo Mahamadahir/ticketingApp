@@ -2,12 +2,13 @@
 {% from "_activity_card.html" import card %}
 {% block title %}Team activity{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Team activity (#243): steps folded into cards by app/team_activity.py, newest first under day headings. #}
 <div class="act-page">
-  <div class="admin-head">
-    <h1>Team activity</h1>
-    <p>What is happening on the tickets you can open, newest first. One person's steps on one ticket are one card, a line for each step. It follows the same access as the queue, so a ticket moved to another team leaves your feed.</p>
-  </div>
+  {{ page_head("Team activity", "What is happening on the tickets you can open, newest first.") }}
+  {% call page_help("How team activity works") %}
+    <p>One person's steps on one ticket are one card, a line for each step. It follows the same access as the queue, so a ticket moved to another team leaves your feed.</p>
+  {% endcall %}
 
   <div class="act-tabs" role="group" aria-label="Whose activity">
     {% for value, label in tabs %}

@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Admin: Run {{ job.name }} now{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head %}
 {# The Run now confirm step. Only a super admin reaches it. Confirming sets the job's next due time to now; the worker runs it. #}
-<header class="admin-head">
-  <h1>Run {{ job.name }} now</h1>
-  <p><a href="/admin/scheduled-jobs">Back to Scheduled jobs</a></p>
-</header>
+<p class="pp-crumb"><a href="/admin/scheduled-jobs">Back to Scheduled jobs</a></p>
+{{ page_head("Run " ~ job.name ~ " now") }}
 
 <section class="card job-run-card" aria-labelledby="run-what">
   <div class="card-header"><h2 id="run-what">What this job does</h2><span class="chip t-gray">Every {{ every }}</span></div>

@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Admin: Anonymise a requester{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head %}
 {# 9L: the preview and the typed confirmation, on cards. The steps, routes and field names are unchanged. #}
-<header class="admin-head">
-  <p><a href="/admin/data-protection">Back to Data protection</a></p>
-  <h1>Anonymise a requester</h1>
-</header>
+<p class="pp-crumb"><a href="/admin/data-protection">Back to Data protection</a></p>
+{{ page_head("Anonymise a requester") }}
 {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
 
 {% if result %}
