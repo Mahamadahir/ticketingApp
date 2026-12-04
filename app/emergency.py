@@ -7,6 +7,7 @@ accounts (they have their own sign-in) and for anyone without one. Failures coun
 as local accounts (app/auth.py). Nothing here logs, prints or audits a password.
 """
 
+import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -56,12 +57,53 @@ def set_password(session: Session, user: User, password: str) -> bool:
         raise PasswordRefused("Emergency passwords are for agents.")
     check_new_password(session, password)
     changed = user.emergency_password_hash is not None
+    _store(session, user, password)
+    log_action(session, user.email, "user", user.id, "emergency_password_changed" if changed else "emergency_password_set")
+    return changed
+
+
+def _store(session: Session, user: User, password: str) -> None:
+    """The one place a new emergency password is hashed and stored: a new password counts as unused."""
     user.emergency_password_hash = hash_password(password)
     user.emergency_password_set_at = datetime.now(timezone.utc)
     user.emergency_password_used_at = None
     session.add(user)
-    log_action(session, user.email, "user", user.id, "emergency_password_changed" if changed else "emergency_password_set")
-    return changed
+
+
+GENERATED_MIN_CHARS = 24
+_GENERATE_TRIES = 5
+
+
+def issue_for(session: Session, target: User, admin: User) -> str:
+    """A super admin sets (none yet) or resets the person's emergency password (#428). The app makes it up and returns
+    it so the caller can show it once; it is never stored in plain, audited or logged. Resetting also clears the
+    failed-attempt count and lock (emergency and local sign-in share them). Does not commit."""
+    if not may_hold_one(target):
+        raise PasswordRefused("Emergency passwords are for agents.")
+    minimum = count_setting(session, EMERGENCY_PASSWORD_MIN_LENGTH)
+    length = min(max(minimum, GENERATED_MIN_CHARS), BCRYPT_MAX_BYTES)  # urlsafe is ASCII: one byte a character
+    password = ""
+    for _ in range(_GENERATE_TRIES):
+        password = secrets.token_urlsafe(length)[:length]
+        try:
+            check_new_password(session, password)
+            break
+        except PasswordRefused as refused:
+            last = refused
+    else:
+        raise last
+    reset = target.emergency_password_hash is not None
+    _store(session, target, password)
+    detail = None
+    if reset:
+        detail = f"cleared {target.failed_login_count} failed attempts and any lock (shared with local sign-in)"
+        target.failed_login_count = 0
+        target.locked_until = None
+    log_action(
+        session, admin.email, "user", target.id,
+        "emergency_password_reset_by_admin" if reset else "emergency_password_set_by_admin", detail,
+    )
+    return password
 
 
 @dataclass
