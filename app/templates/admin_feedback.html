@@ -1,13 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Admin: Feedback{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% from "_list_macros.html" import filter_bar, results %}
 {# 9L: filters and a table. Who may open the page and what is shown are unchanged (app/feedback.py). From the list macros the filters
    apply as they change and the table (_feedback_results.html) is swapped alone; the Time and Rating headers sort. #}
-<header class="admin-head">
-  <h1>Feedback</h1>
-  <p>Ratings and comments from requesters, kept with the agent who resolved the ticket. Comments are personal data.</p>
-</header>
+{{ page_head("Feedback", "Ratings and comments from requesters, kept with the agent who resolved the ticket. Comments are personal data.") }}
 
 {% call filter_bar("/admin/feedback", results_id, "Filter feedback", id="feedback-filters") %}
   <label class="field">Agent

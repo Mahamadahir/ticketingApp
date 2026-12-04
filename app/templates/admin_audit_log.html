@@ -1,13 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Admin: Audit log{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% from "_list_macros.html" import filter_bar, results %}
 {# 9L: the filter bar in the 9G layout, then the table with paging. Filters and their names are unchanged. From the list macros the filters
    apply as they change and the table (_audit_log_results.html) is swapped alone; the Time header sorts. #}
-<header class="admin-head">
-  <h1>Audit log</h1>
-  <p>The named actions on tickets, users, teams and settings: who did what, and to what.</p>
-</header>
+{{ page_head("Audit log", "The named actions on tickets, users, teams and settings: who did what, and to what.") }}
 
 {% call filter_bar("/admin/audit-log", results_id, "Filter the audit log", id="audit-filters") %}
   <label class="field">Type

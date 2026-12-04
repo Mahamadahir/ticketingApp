@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Admin: Outage mode{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L: a status card with the on and off actions (their rules are unchanged: only a break-glass account switches it on, any
    super admin switches it off), then who is ready. #}
-<header class="admin-head">
-  <h1>Outage mode</h1>
-  <p>For when Microsoft (Entra) sign-in is down.</p>
-</header>
-<p class="note">
-  While it is on, agents can sign in on the sign-in page with the emergency
-  password they set in advance, and every page shows a banner. Only a break-glass account can switch it on; any super
-  admin can switch it off. Switching it off ends every emergency session, clears every emergency password that was used
-  during the outage and emails those agents asking for a new one. Every switch is audited and tells the super admins.
-</p>
+{{ page_head("Outage mode", "For when Microsoft (Entra) sign-in is down.") }}
+{% call page_help("How outage mode works") %}
+  <p>
+    While it is on, agents can sign in on the sign-in page with the emergency
+    password they set in advance, and every page shows a banner. Only a break-glass account can switch it on; any super
+    admin can switch it off. Switching it off ends every emergency session, clears every emergency password that was used
+    during the outage and emails those agents asking for a new one. Every switch is audited and tells the super admins.
+  </p>
+{% endcall %}
 {% if message %}<div class="notice-bar" role="status">{{ message }}</div>{% endif %}
 
 <div class="outage-cards">

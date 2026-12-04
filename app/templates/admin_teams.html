@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Admin: Teams{% endblock %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% block content %}
 {# Admin > Teams (9K): the list beside the panel of the team chosen (?team=<id>) or the new-team panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
-<header class="users-head">
-  <div class="admin-head">
-    <h1>Teams</h1>
-    <p>Choose a team to see its members and whether it is in the automatic MSP handoff.</p>
-  </div>
-  <a class="btn btn-primary users-new" href="/admin/teams?new=1">New team</a>
-</header>
+{% call page_head("Teams", "Choose a team to see its members and whether it is in the automatic MSP handoff.") %}
+  <a class="btn btn-primary" href="/admin/teams?new=1">New team</a>
+{% endcall %}
+{% call page_help("How the MSP handoff works") %}
+  <p>The automatic MSP handoff takes the open tickets of included teams that are due to breach before the next business morning, unless the assigned agent has put them on hold. Tickets of a team that is not included are never sent automatically; an agent can still send them by hand. The address, the time and the holidays are under Settings.</p>
+{% endcall %}
 
 <div class="users-cols">
   <div class="users-list">
@@ -38,7 +38,6 @@
         </tbody>
       </table>
     </div>
-    <p class="note">The automatic MSP handoff takes the open tickets of included teams that are due to breach before the next business morning, unless the assigned agent has put them on hold. Tickets of a team that is not included are never sent automatically; an agent can still send them by hand. The address, the time and the holidays are under Settings.</p>
   </div>
 
   {% if creating %}

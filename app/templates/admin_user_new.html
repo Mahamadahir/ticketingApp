@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Admin: New local account{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Admin > Users > New local account (#322): its own view. The form posts to the existing POST /admin/users. #}
 <p class="pp-crumb"><a href="/admin/users">&larr; All users</a></p>
-<section class="card pp-new" aria-labelledby="new-h">
-  <h1 id="new-h">New local account</h1>
-  <p class="note">For contractors or anyone without a Microsoft tenant identity.</p>
+{{ page_head("New local account", "For contractors or anyone without a Microsoft tenant identity.") }}
+<section class="card pp-new" aria-label="New local account">
   <form method="post" action="/admin/users">
     <div class="form-grid">
       <label class="field">Email <input type="email" name="email" required /></label>

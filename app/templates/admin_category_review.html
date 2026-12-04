@@ -1,14 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Admin: Category review{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% from "_list_macros.html" import status_chip %}
 {# Admin > Category review (9K): the queue of resolved "Other" tickets as a table, the reclassify form inline in each row. #}
-<header class="users-head">
-  <div class="admin-head">
-    <h1>Category review</h1>
-    <p>Tickets triaged as "Other" and now resolved: give each a proper category so the next one like it has a home.</p>
-  </div>
-</header>
+{{ page_head("Category review", 'Tickets triaged as "Other" and now resolved: give each a proper category so the next one like it has a home.') }}
 
 {% if tickets %}
 <div class="table-box">

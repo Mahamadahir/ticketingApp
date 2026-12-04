@@ -1,15 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Admin: Canned responses{% endblock %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% block content %}
 {# Admin > Canned responses (9K): the list beside the panel of the response chosen (?response=<id>) or the new-response panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
-<header class="users-head">
-  <div class="admin-head">
-    <h1>Canned responses</h1>
-    <p>Ready-made replies agents can drop into the email box on a ticket. Choose one to edit it.</p>
-  </div>
-  <a class="btn btn-primary users-new" href="/admin/canned?new=1">New canned response</a>
-</header>
+{% call page_head("Canned responses", "Ready-made replies agents can drop into the email box on a ticket. Choose one to edit it.") %}
+  <a class="btn btn-primary" href="/admin/canned?new=1">New canned response</a>
+{% endcall %}
+{% call page_help("How canned responses work") %}
+  <p>
+    Picking one only fills the box: the agent reads, edits and sends it. These placeholders are filled in for the ticket:
+    {% for p in placeholders %}<code>{{ p }}</code>{{ ", " if not loop.last else "" }}{% endfor %}.
+    Switching one off hides it from agents; the wording is kept here.
+  </p>
+{% endcall %}
 
 <div class="users-cols">
   <div class="users-list">
@@ -31,11 +35,6 @@
         </tbody>
       </table>
     </div>
-    <p class="note">
-      Picking one only fills the box: the agent reads, edits and sends it. These placeholders are filled in for the ticket:
-      {% for p in placeholders %}<code>{{ p }}</code>{{ ", " if not loop.last else "" }}{% endfor %}.
-      Switching one off hides it from agents; the wording is kept here.
-    </p>
   </div>
 
   {% if creating %}
