@@ -587,3 +587,81 @@ def test_an_agent_who_is_also_the_requester_is_not_offered_or_copied(client, db_
     assert "Copy this email to" not in client.get(f"/tickets/{ticket.number}").text
     emailed(client, ticket)
     assert last_cc(db_session) is None
+
+
+# ---- The Followers box and the portal card (#443) -------------------------------
+
+
+def add_follower_rows(db_session, ticket, merged_from):
+    for email, internal, merged in (
+        ("boss@example.org", False, None),
+        ("agent2@example.com", True, None),
+        ("colleague@example.org", False, merged_from.id),
+    ):
+        db_session.add(TicketFollower(
+            ticket_id=ticket.id, email=email, is_internal=internal, added_by_email="agent@example.com", merged_from_ticket_id=merged,
+        ))
+    db_session.commit()
+
+
+def followers_box(page):
+    return page.split('id="box-followers"', 1)[1].split("</section>", 1)[0]
+
+
+def test_the_followers_box_has_one_visible_line_and_the_rest_in_a_closed_details(client, db_session):
+    team = create_team(db_session, "Service Desk")
+    ticket = make_ticket(db_session, team.id)
+    other = make_ticket(db_session, team.id)
+    agent_for(client, db_session, team)
+    add_follower_rows(db_session, ticket, other)
+
+    box = followers_box(client.get(f"/tickets/{ticket.number}").text)
+    assert '<p class="note">Copied on every email to the requester.</p>' in box
+    help_block = box.split('<details class="page-help tp-follower-help">', 1)[1].split("</details>", 1)[0]
+    assert "<summary>Who followers are</summary>" in help_block
+    assert "External followers also see the ticket in the portal" in help_block
+    assert "following gives them no access to the ticket" in help_block
+    assert "External followers" not in box.split("<details", 1)[0]  # the long text is not in the visible part
+    # rows: address, a muted chip for internal, the merge line, then Remove
+    assert box.count('class="tp-follower"') == 3
+    assert box.count('<span class="chip t-gray tp-follower-tag">internal</span>') == 1 and "<i>(internal)</i>" not in box
+    assert f"Added by merge, from {other.reference}" in box
+    assert box.count("/remove") == 3
+    # the add form keeps its field and its one line
+    assert 'class="tp-form tp-inline-add"' in box and 'name="email"' in box and "Add follower" in box
+
+
+def test_the_followers_box_without_edit_rights_has_rows_but_no_remove_or_add(client, db_session):
+    from app.models import MembershipLevel
+
+    watched = create_team(db_session, "Watched")
+    ticket = make_ticket(db_session, watched.id)
+    other = make_ticket(db_session, watched.id)
+    add_follower_rows(db_session, ticket, other)
+    agent_id = login_as(client, "viewer@example.com")
+    set_role(db_session, agent_id, UserRole.AGENT)
+    add_membership(db_session, agent_id, watched.id, MembershipLevel.VIEWER)
+
+    box = followers_box(client.get(f"/tickets/{ticket.number}").text)
+    assert "boss@example.org" in box and "Who followers are" in box
+    assert "/remove" not in box and "Add follower" not in box
+
+
+def test_the_followers_box_with_no_followers_says_so(client, db_session):
+    team = create_team(db_session, "Service Desk")
+    ticket = make_ticket(db_session, team.id)
+    agent_for(client, db_session, team)
+    box = followers_box(client.get(f"/tickets/{ticket.number}").text)
+    assert "<li>No followers.</li>" in box and "tp-follower-tag" not in box
+
+
+def test_the_portal_card_keeps_one_line_and_a_one_line_copy_form(client, db_session):
+    ticket = make_ticket(db_session, requester="me@example.com")
+    db_session.add(TicketFollower(ticket_id=ticket.id, email="boss@example.org", added_by_email="me@example.com"))
+    db_session.commit()
+    login_as(client, "me@example.com")
+
+    card = client.get(f"/portal/{ticket.number}").text.split("Also kept up to date", 1)[1].split("rq-related", 1)[0]
+    assert '<p class="rq-hint">People listed here are copied on updates to this request.</p>' in card
+    assert 'class="rq-form rq-copy"' in card and "Copy someone on updates" in card and "Copy this person on updates" in card
+    assert f'hx-post="/portal/{ticket.number}/followers"' in card and "boss@example.org" in card
