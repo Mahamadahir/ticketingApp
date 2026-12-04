@@ -439,6 +439,7 @@ def list_tickets(
 
 
 ACTIVITY_TABS = (("team", "Whole team"), ("mine", "My activity"))
+ACTIVITY_RESULTS = "activity-results"  # the wrapper the Team activity filters swap (_activity_results.html)
 
 
 def _activity_tab(tab: Optional[str]) -> str:
@@ -511,10 +512,15 @@ def team_activity(
     }
     latest = "/tickets/activity" + ("?" + urlencode({k: v for k, v in filters.items() if v}) if any(filters.values()) else "")
     earlier = "?" + urlencode({**{k: v for k, v in filters.items() if v}, "before": timeline.earlier.isoformat()}) if timeline.earlier else None
+    results_only = wants_results_only(request, ACTIVITY_RESULTS)
     return templates.TemplateResponse(
         request,
-        "tickets_activity.html",
+        "_activity_results.html" if results_only else "tickets_activity.html",
         {
+            "results_id": ACTIVITY_RESULTS,
+            "oob": results_only,  # the tabs' links carry the filters: a results-only answer sends them again
+            "filtered": bool(team_choice or kind_choice or (tab_choice != "mine" and person_choice)),
+            "clear_link": "/tickets/activity" + ("?tab=mine" if tab_choice == "mine" else ""),  # the tab is not a filter
             "timeline": timeline,
             "teams": teams,
             "people": person_choices(session, chosen=None if tab_choice == "mine" else person_choice),
