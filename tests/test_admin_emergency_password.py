@@ -36,7 +36,7 @@ def audit_rows(db_session):
 
 
 def test_set_for_an_agent_with_none(client, db_session):
-    admin_id = boss(client, db_session)
+    boss(client, db_session)
     agent = person(db_session, "ann@example.com")
     assert "Set emergency password" in card(page(client, agent.id), "signin")
     response = client.post(url(agent), follow_redirects=False)
@@ -52,7 +52,6 @@ def test_set_for_an_agent_with_none(client, db_session):
     assert row.actor_email == "boss@example.com" and row.entity_id == agent.id
     outage_on(db_session)
     assert emergency.attempt_emergency_login(db_session, "ann@example.com", password).user is not None
-    assert db_session.get(User, admin_id)
 
 
 def test_reset_replaces_it_and_clears_used_and_lock(client, db_session):
@@ -101,7 +100,12 @@ def test_refused_in_the_sign_in_card(client, db_session):
         assert 'role="alert"' in card(response.text, "signin")
         assert "data-emergency-password" not in response.text
         db_session.expire_all()
-        assert db_session.get(User, target.id).emergency_password_hash is None or target.is_break_glass
+        assert db_session.get(User, target.id).emergency_password_hash is None
+
+
+def test_not_drawn_for_an_inactive_account(client, db_session):
+    boss(client, db_session)
+    assert "emergency-password" not in page(client, person(db_session, "old@example.com", is_active=False).id)
 
 
 def test_not_drawn_for_end_users_or_break_glass(client, db_session):

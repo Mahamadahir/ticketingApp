@@ -96,7 +96,12 @@ def issue_for(session: Session, target: User, admin: User) -> str:
     _store(session, target, password)
     detail = None
     if reset:
-        detail = f"cleared {target.failed_login_count} failed attempts and any lock (shared with local sign-in)"
+        cleared = []
+        if target.failed_login_count:
+            cleared.append(f"{target.failed_login_count} failed attempts")
+        if target.locked_until is not None:
+            cleared.append("the lock")
+        detail = f"cleared {' and '.join(cleared)} (shared with local sign-in)" if cleared else None
         target.failed_login_count = 0
         target.locked_until = None
     log_action(
