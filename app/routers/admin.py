@@ -2276,6 +2276,9 @@ def _settings_rows(session: Session, definitions, values=None, errors=None) -> l
     return rows
 
 
+SETTINGS_RESULTS = "settings-results"  # the wrapper the Settings search swaps (_settings_results.html)
+
+
 def _settings_page(request, session, user, group_key, q="", values=None, errors=None, saved=None, status_code=200):
     group = _group_of(group_key)
     query = q.strip()[:100]
@@ -2289,8 +2292,9 @@ def _settings_page(request, session, user, group_key, q="", values=None, errors=
         rows = _settings_rows(session, group_definitions(group[0]), values, errors)
     return templates.TemplateResponse(
         request,
-        "admin_settings.html",
+        "_settings_results.html" if wants_results_only(request, SETTINGS_RESULTS) else "admin_settings.html",
         {
+            "results_id": SETTINGS_RESULTS,
             "groups": GROUPS,
             "group": group,
             "rows": rows,
@@ -2508,6 +2512,9 @@ def view_activity_log(
 
 # ---- Outbound mail --------------------------------------------------------------
 
+OUTBOUND_RESULTS = "outbound-results"  # the wrapper the Outbound mail filter and paging swap (_outbound_mail_results.html)
+
+
 @router.get("/outbound-mail", response_class=HTMLResponse)
 def view_outbound_mail(
     request: Request,
@@ -2529,8 +2536,9 @@ def view_outbound_mail(
     } if rows_page.items else {}
     return templates.TemplateResponse(
         request,
-        "admin_outbound_mail.html",
+        "_outbound_mail_results.html" if wants_results_only(request, OUTBOUND_RESULTS) else "admin_outbound_mail.html",
         {
+            "results_id": OUTBOUND_RESULTS, "list_path": "/admin/outbound-mail",
             "page": rows_page, "tickets": tickets, "waiting": waiting, "mode": settings.mail_sending,
             "max_attempts": MAX_ATTEMPTS, "user": user,
         },
@@ -2642,6 +2650,9 @@ def view_scheduled_jobs(
     )
 
 
+JOB_RUNS_RESULTS = "job-runs-results"  # the wrapper the Job runs filters and paging swap (_job_runs_results.html)
+
+
 @router.get("/job-runs", response_class=HTMLResponse)
 def view_job_runs(
     request: Request,
@@ -2665,7 +2676,14 @@ def view_job_runs(
         query = query.where(ScheduledJobRun.requested_by.is_not(None))
     start, end = _parse_day(date_from), _parse_day(date_to)
     if start is not None and end is not None and end < start:
-        raise HTTPException(status_code=400, detail="'To' date is before the 'From' date")
+        message = "'To' date is before the 'From' date"
+        if not wants_results_only(request, JOB_RUNS_RESULTS):
+            raise HTTPException(status_code=400, detail=message)
+        # A live filter: htmx does not swap a bare 400, so the message goes into the results (HX-Retarget makes the swap happen).
+        return templates.TemplateResponse(
+            request, "_job_runs_results.html", {"date_error": message, "filtered": True, "list_path": "/admin/job-runs"},
+            status_code=400, headers={"HX-Retarget": "#" + JOB_RUNS_RESULTS, "HX-Reswap": "innerHTML"},
+        )
     if start is not None:
         query = query.where(ScheduledJobRun.started_at >= start)
     if end is not None:
@@ -2694,10 +2712,12 @@ def view_job_runs(
     ]
     return templates.TemplateResponse(
         request,
-        "admin_job_runs.html",
+        "_job_runs_results.html" if wants_results_only(request, JOB_RUNS_RESULTS) else "admin_job_runs.html",
         {
+            "results_id": JOB_RUNS_RESULTS, "list_path": "/admin/job-runs",
             "page": runs_page, "rows": rows, "jobs": jobs, "outcomes": OUTCOME_LABELS, "job": job or "", "outcome": outcome or "",
             "run_now_only": run_now_only, "date_from": date_from or "", "date_to": date_to or "", "user": user,
+            "filtered": bool(job or outcome in OUTCOME_LABELS or run_now_only or date_from or date_to),
         },
     )
 

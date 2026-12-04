@@ -1,0 +1,18 @@
+{# Team activity's results (#431): swapped alone into #activity-results by the live filters, and included by tickets_activity.html, so the
+   full page and the partial are one markup. `oob` (a results-only response) also sends the tabs again, their links carry the filters. #}
+{% from "_activity_card.html" import card %}
+{% if oob %}{% include "_activity_tabs.html" %}{% endif %}
+{% if filtered %}<p><a class="btn" href="{{ clear_link }}">Clear</a></p>{% endif %}
+{% if latest %}<p><a href="{{ latest }}">&larr; Back to the latest</a></p>{% endif %}
+{% for day in timeline.days %}
+<section class="act-day" aria-labelledby="act-day-{{ loop.index }}">
+  <h2 class="act-day-head" id="act-day-{{ loop.index }}">{{ day.label }}</h2>
+  <div class="act-cards">
+    {% for c in day.cards %}{{ card(c) }}{% endfor %}
+  </div>
+</section>
+{% else %}
+<div class="empty-state"><strong>Nothing yet</strong>No steps match.</div>
+{% endfor %}
+
+{% if earlier %}<p class="act-earlier"><a class="btn" href="{{ earlier }}">Show earlier</a></p>{% endif %}

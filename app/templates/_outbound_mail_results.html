@@ -1,0 +1,42 @@
+{# The outbound mail's results (#431): swapped alone into #outbound-results by the live filter and the paging, and included by
+   admin_outbound_mail.html, so the full page and the partial are one markup. #}
+{% if waiting %}<p><a class="btn" href="/admin/outbound-mail">Clear</a></p>{% endif %}
+{% if page.items %}
+<div class="table-box">
+  <table class="table mail-table">
+    <thead>
+      <tr><th>Queued</th><th>Kind</th><th>Ticket</th><th>To</th><th>Subject</th><th>State</th><th>Detail</th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.items %}
+      {% set ticket = tickets.get(row.ticket_id) %}
+      <tr>
+        <td>{{ row.created_at|local_time(seconds=True) }}</td>
+        <td>{{ row.kind.replace("_", " ") }}</td>
+        <td>{% if ticket %}<a href="/tickets/{{ ticket.number }}">{{ ticket.reference }}</a>{% endif %}</td>
+        <td>{{ row.to_address }}{% if row.cc %}<br /><span class="muted">cc {{ row.cc }}</span>{% endif %}</td>
+        <td>{{ row.subject or "" }}</td>
+        <td>
+          {% if row.sent_at %}<span class="chip t-green">Sent</span><br /><span class="muted small">sent {{ row.sent_at|local_time(seconds=True) }}</span>
+          {% elif row.attempts >= max_attempts %}<span class="chip t-red">Given up</span>
+          {% elif row.attempts %}<span class="chip t-amber">Retrying</span><br /><span class="muted small">try {{ row.attempts }}</span>
+          {% else %}<span class="chip t-gray">Waiting</span>{% endif %}
+        </td>
+        <td>
+          {% if row.last_error %}{{ row.last_error }}{% endif %}
+          {% if row.body %}<details><summary>Text</summary><pre>{{ row.body }}</pre></details>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{% if waiting %}
+<div class="empty-state"><strong>Nothing waiting.</strong><span>Every queued email has been sent or given up on.</span></div>
+{% else %}
+<div class="empty-state"><strong>No emails yet.</strong><span>Emails the app queues will be listed here.</span></div>
+{% endif %}
+{% endif %}
+
+{% include "_pagination.html" %}
