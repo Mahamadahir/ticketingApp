@@ -263,7 +263,10 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
         if ticket.split_from_id is not None:
             raise MailboxFormError("This ticket is itself a part of a split, so it cannot be split again. Set up one request on it")
         if ticket.category_id is None or (takes_priority(ticket.type) and (ticket.impact is None or ticket.urgency is None)):
-            raise MailboxFormError("This ticket has no category, impact and urgency to give its parts, so it cannot be split")
+            raise MailboxFormError(
+                "This ticket has no category, impact and urgency to give its parts, so it cannot be split" if takes_priority(ticket.type)
+                else "This ticket has no category to give its parts, so it cannot be split"
+            )
         limit = max_sub_tickets(session)
         if sub_ticket_count(session, ticket) + len(groups) > limit:
             raise MailboxFormError(f"These rows make {len(groups)} requests, but a ticket can have at most {limit} sub-tickets. Put the rest in another ticket")

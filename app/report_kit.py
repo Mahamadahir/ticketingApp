@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Mapping, Optional
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select as sa_select
+from sqlalchemy import and_, or_, select as sa_select
 from sqlmodel import Session
 
 from app.audit import log_action
@@ -179,7 +179,8 @@ def filter_conditions(filters: ReportFilters) -> list:
             )
         )
     if filters.priority:
-        conditions.append(Ticket.priority == filters.priority)
+        # A service request has no priority (#423), including one resolved before that and still holding the old value.
+        conditions.append(and_(Ticket.priority == filters.priority, Ticket.type != TicketType.SERVICE_REQUEST))
     if filters.source is not None:
         conditions.append(Ticket.source == filters.source)
     return conditions

@@ -410,14 +410,15 @@ def _triage_fields(events: list[TicketEvent], ticket: Ticket, n: Names) -> tuple
     automatic = None
     if "; triaged automatically from request type " in detail:
         detail, automatic = detail.split("; triaged automatically from request type ", 1)
-    match = re.match(r"^(?P<type>[a-z_]+), team (?P<team>.*), (?P<priority>P[1-4] \(.*\))$", detail)
+    match = re.match(r"^(?P<type>[a-z_]+), team (?P<team>.*?)(?:, (?P<priority>P[1-4] \(.*\)))?$", detail)
     fields: list[tuple[str, str]] = []
     if match:
         fields.append(("Type", _words(match["type"])))
     fields.append(("Category", triaged.to_value or "Not set"))
     if match:
         fields.append(("Team", match["team"]))
-        fields.append(("Priority", match["priority"]))
+        if match["priority"]:  # a service request has none (#423)
+            fields.append(("Priority", match["priority"]))
     else:  # an older or unusual detail: show it as it is rather than guess
         fields.append(("Details", n.scrub(detail)))
     assigned = next((e for e in events if e.event_type == "assigned"), None)

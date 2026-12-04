@@ -265,3 +265,22 @@ def test_the_migration_clears_an_open_service_request_but_keeps_its_deadlines_an
     # Run again: nothing more to do.
     run_data_migration(db_session)
     assert len(db_session.exec(select(TicketEvent).where(TicketEvent.ticket_id == open_request.id)).all()) == 1
+
+
+def test_the_thread_shows_a_service_requests_triage_with_type_and_team_and_no_priority(client, db_session):
+    from app.thread import _triage_fields
+
+    ticket = triaged_request(client, db_session)
+    db_session.expire_all()
+    evs = list(db_session.exec(select(TicketEvent).where(TicketEvent.ticket_id == ticket.id)).all())
+
+    class Names:
+        def of(self, value):
+            return value or ""
+
+        def scrub(self, value):
+            return value
+
+    fields, _ = _triage_fields(evs, ticket, Names())
+    names = [name for name, _ in fields]
+    assert "Type" in names and "Team" in names and "Priority" not in names and "Details" not in names
