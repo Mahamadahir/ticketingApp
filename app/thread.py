@@ -190,6 +190,12 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"Changed the Due date from {frm or 'none'} to {to or 'none'}.{_reason(detail)}"
     if t == "scheduled_for_changed":
         return f"Scheduled the ticket for {to}.{_reason(detail)}" if frm is None else f"Moved the Scheduled for date from {frm} to {to}.{_reason(detail)}"
+    if t == "problem_reviewed":
+        return f"Recorded a review of the problem. The Next review date moved from {frm or 'none'} to {to or 'none'}."
+    if t == "review_date_changed":
+        if not to:
+            return f"Cleared the Next review date (it was {frm}).{_reason(detail)}"
+        return f"Set the Next review date to {to}.{_reason(detail)}"
     if t == "sla_start_changed":
         return f"Changed when the SLA clock starts from {frm} to {to}."
     if t == "sla_paused":
@@ -313,7 +319,7 @@ def _sentence(e: TicketEvent, n: Names) -> str:
 
 _TITLES = {
     "assigned": "Assigned", "escalated": "Escalated", "team_changed": "Re-assigned", "type_changed": "Changed",
-    "category_changed": "Changed", "priority_changed": "Changed", "due_changed": "Changed", "scheduled_for_changed": "Changed", "required_by_changed": "Changed", "sla_start_changed": "Changed", "sla_paused": "Paused the SLA",
+    "category_changed": "Changed", "priority_changed": "Changed", "due_changed": "Changed", "scheduled_for_changed": "Changed", "required_by_changed": "Changed", "sla_start_changed": "Changed", "sla_paused": "Paused the SLA", "problem_reviewed": "Reviewed", "review_date_changed": "Changed",
     "status_changed": "Changed", "reopened": "Reopened", "reclosed": "Closed again", "created": "Created",
     "note_visibility_changed": "Changed a note", "attachment_renamed": "Renamed a file", "sent_to_msp": "Sent to the MSP",
     "taken_back_from_msp": "Took back from the MSP", "linked": "Linked", "unlinked": "Unlinked", "split": "Split",
