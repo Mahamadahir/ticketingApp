@@ -52,6 +52,7 @@ from app.approval_groups import (
     remove_member as remove_group_member,
     rename_group,
     set_notice,
+    set_pauses_sla,
     types_using,
 )
 from app.request_questions import (
@@ -166,6 +167,8 @@ from app.settings_store import (
     APPROVAL_DEFAULT_PASS_PERCENT,
     DUE_DAYS_BEFORE_REQUIRED_BY,
     REQUIRED_BY_LEAD_DAYS,
+    SR_FIRST_RESPONSE_MINUTES,
+    SR_FULFILMENT_DAYS,
     JOB_LATE_MINUTES,
     MIN_NOTIFICATION_DELETE_DAYS,
     MSP_BUSINESS_END,
@@ -1535,6 +1538,24 @@ def set_approval_group_notice(
     return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)
 
 
+@router.post("/approval-groups/{group_id}/pauses-sla")
+def set_approval_group_pauses_sla(
+    group_id: int,
+    pauses_sla: Optional[str] = Form(None),
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
+    group = session.get(ApprovalGroup, group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Approval group not found")
+    before = group.pauses_sla
+    set_pauses_sla(session, group, pauses_sla == "on")
+    if before != group.pauses_sla:
+        log_action(session, admin.email, "approval_group", group.id, "pauses_sla_changed", "pauses the SLA" if group.pauses_sla else "does not pause the SLA")
+    session.commit()
+    return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)
+
+
 @router.post("/approval-groups/{group_id}/members")
 def add_approval_group_member(
     group_id: int,
@@ -1587,7 +1608,7 @@ def _type_snapshot(session: Session, request_type: RequestType) -> tuple:
         request_type.due_days_before, request_type.queue_lead_days,
         _defaults_text(session, request_type), request_type.subrequests_need_own_approval,
         request_type.approvers_may_self_approve, request_type.is_featured, request_type.icon, request_type.mailbox_action,
-        request_type.any_one_approver,
+        request_type.any_one_approver, request_type.first_response_minutes, request_type.fulfilment_days,
     )
 
 
@@ -1640,6 +1661,8 @@ def list_request_types(
             "default_pass": get_setting(session, APPROVAL_DEFAULT_PASS_PERCENT),
             "default_due_days": get_setting(session, DUE_DAYS_BEFORE_REQUIRED_BY),
             "default_queue_days": get_setting(session, REQUIRED_BY_LEAD_DAYS),
+            "default_first_response": get_setting(session, SR_FIRST_RESPONSE_MINUTES),
+            "default_fulfilment_days": get_setting(session, SR_FULFILMENT_DAYS),
             "max_name_length": MAX_REQUEST_NAME_LENGTH,
             "max_description_length": MAX_REQUEST_DESCRIPTION_LENGTH,
             "icons": ICONS,
@@ -1682,6 +1705,8 @@ def add_request_type(
     offers_required_by: Optional[str] = Form(None),
     due_days_before: Optional[str] = Form(None),
     queue_lead_days: Optional[str] = Form(None),
+    first_response_minutes: Optional[str] = Form(None),
+    fulfilment_days: Optional[str] = Form(None),
     default_team_id: Optional[str] = Form(None),
     default_category_id: Optional[str] = Form(None),
     default_impact: Optional[str] = Form(None, max_length=20),
@@ -1707,6 +1732,7 @@ def add_request_type(
             approvers_may_self_approve=approvers_may_self_approve == "on",
             is_featured=is_featured == "on", icon=icon, mailbox_action=mailbox_action,
             any_one_approver=any_one_approver == "on",
+            first_response_minutes=optional_int(first_response_minutes), fulfilment_days=optional_int(fulfilment_days),
         )
     except RequestTypeError as error:
         session.rollback()
@@ -1727,6 +1753,8 @@ def edit_request_type(
     offers_required_by: Optional[str] = Form(None),
     due_days_before: Optional[str] = Form(None),
     queue_lead_days: Optional[str] = Form(None),
+    first_response_minutes: Optional[str] = Form(None),
+    fulfilment_days: Optional[str] = Form(None),
     default_team_id: Optional[str] = Form(None),
     default_category_id: Optional[str] = Form(None),
     default_impact: Optional[str] = Form(None, max_length=20),
@@ -1761,6 +1789,7 @@ def edit_request_type(
             approvers_may_self_approve=approvers_may_self_approve == "on",
             is_featured=is_featured == "on", icon=icon, set_icon=True, mailbox_action=mailbox_action, set_mailbox_action=True,
             any_one_approver=any_one_approver == "on",
+            first_response_minutes=optional_int(first_response_minutes), fulfilment_days=optional_int(fulfilment_days), set_targets=True,
         )
     except RequestTypeError as error:
         session.rollback()
@@ -1798,6 +1827,10 @@ def edit_request_type(
             changes.append(f"mailbox action {before[12] or '(none)'} -> {after[12] or '(none)'}")
         if before[13] != after[13]:
             changes.append(f"any one approver is enough {before[13]} -> {after[13]}")
+        if before[14] != after[14]:
+            changes.append(f"first response target {before[14] or '(setting)'} -> {after[14] or '(setting)'}")
+        if before[15] != after[15]:
+            changes.append(f"fulfilment days {before[15] or '(setting)'} -> {after[15] or '(setting)'}")
         log_action(session, admin.email, "request_type", request_type.id, "edited", "; ".join(changes))
     if request_type.is_active != was_active:
         log_action(
@@ -2154,6 +2187,9 @@ def _clean_setting_value(session: Session, definition, value: str, submitted: di
         # Up to a year; a blank value means the target is not tracked.
         if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 525600:
             raise ValueError("Enter a whole number of minutes, 1 to 525600, or leave it blank")
+    if definition.kind == "days" and value:
+        if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 3650:
+            raise ValueError("Enter a whole number of days, 1 to 3650, or leave it blank")
     if definition.kind == "count":
         if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 1000:
             raise ValueError("Enter a whole number from 1 to 1000")

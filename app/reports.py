@@ -11,7 +11,7 @@ What is measured and left out (stated on each page):
 - SLA compliance, times: tickets created in the range. Backdated tickets (their dates are entered, not measured) and
   tickets without an SLA are left out and counted in the notes.
 - Times are elapsed, not working time: the SLA clock is 24/7 (app/sla.py). Resolution time leaves out the time
-  spent in Awaiting user, and (incidents, major incidents and problems only, #372) in Scheduled, as the clock does;
+  spent in Awaiting user, in Awaiting approval when the approval group pauses the SLA (#421), and (incidents, major incidents and problems only, #372) in Scheduled, as the clock does;
   first response is plain elapsed time (the ticket stores only the total paused time, not when it was paused).
   Both reports read the same stored paused time (`sla_paused_seconds`, `sla_paused_at`), so Scheduled time on those
   types is excluded exactly as Awaiting user time is: it is inside the deadlines and taken off a resolution time. A
@@ -197,7 +197,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         ],
         description=(
             "Tickets created in the range. Met means done by the deadline; breached means done late, or not done and already "
-            "overdue; % met is met out of met plus breached. The Awaiting user pause, and the Scheduled pause of an incident, major incident or problem, are already in the deadlines "
+            "overdue; % met is met out of met plus breached. The Awaiting user pause, the Awaiting approval pause (approval groups outside IT), and the Scheduled pause of an incident, major incident or problem, are already in the deadlines "
             "(a service request's Due date does not move for a pause, so a ticket past its Due date is breached even while paused). A ticket finished without "
             "an email to the requester is judged by when it finished (resolving counts as the first response when there was none). "
             "A ticket that was reopened is counted once, for its first resolution against the deadline it had then; the later "
@@ -266,8 +266,8 @@ def times(session: Session, user: User, levels: AccessContext, filters: ReportFi
         rows=rows,
         notes=[("Left out: backdated tickets", str(backdated)), ("Left out: merged tickets", str(merged))],
         description=(
-            "Elapsed time, not working time: the SLA clock runs 24 hours a day, every day (it stops only in Awaiting user, and in Scheduled for an incident, major incident or problem). "
-            "Tickets created in the range. Resolution time leaves out time spent in Awaiting user, and in Scheduled for an incident, major incident or problem; first response is the plain "
+            "Elapsed time, not working time: the SLA clock runs 24 hours a day, every day (it stops only in Awaiting user, in Awaiting approval for approval groups outside IT, and in Scheduled for an incident, major incident or problem). "
+            "Tickets created in the range. Resolution time leaves out time spent in Awaiting user, in Awaiting approval (groups outside IT), and in Scheduled for an incident, major incident or problem; first response is the plain "
             "time to the first email an agent sent. Times run from when the SLA clock starts (creation, unless a later start was set; an answer given before it counts as 0). Only tickets that have had a first response, or are "
             "resolved or closed, are counted. A ticket that was reopened is counted once, for its first resolution."
         ),

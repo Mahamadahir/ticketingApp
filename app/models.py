@@ -784,6 +784,9 @@ class ApprovalGroup(SQLModel, table=True):
     # The sentence a requester reads on the New request form for a kind that this group approves (#206); blank: the
     # default wording in app/request_types.py.
     request_notice: Optional[str] = Field(default=None)
+    # On by default (#421): the SLA clock stops while a request waits for this group, because its approvers are outside IT.
+    # Off for a group of IT staff, whose approval is part of IT's own time. Copied onto each approval when the round starts.
+    pauses_sla: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -833,6 +836,10 @@ class RequestType(SQLModel, table=True):
     # ranks it (app/required_by.py, app/sla.py). Blank: the global setting is used.
     due_days_before: Optional[int] = Field(default=None)
     queue_lead_days: Optional[int] = Field(default=None)
+    # This kind's SLA targets (#420, app/sla.py `targets_for`): minutes to the first response and whole days to fulfil it
+    # (24/7). Blank: the Service level settings sr_first_response_minutes and sr_fulfilment_days are used.
+    first_response_minutes: Optional[int] = Field(default=None)
+    fulfilment_days: Optional[int] = Field(default=None)
     # Optional defaults (app/request_types.py). All four set: a portal request of this type triages itself
     # when raised (app/request_types.py `self_triage`); some set: they only prefill the triage form.
     default_team_id: Optional[int] = Field(default=None, foreign_key="team.id")
@@ -944,6 +951,8 @@ class TicketApproval(SQLModel, table=True):
     status: str = Field(default="pending")  # pending, approved, declined, waived, withdrawn, superseded (app/approvals.py)
     # Copied from the request type when the round starts (#311): the first answer settles it (RequestType.any_one_approver).
     any_one: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Copied from the group when the round starts (#421): whether the SLA clock stops while this approval is pending.
+    pauses_sla: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     settled_at: Optional[datetime] = Field(default=None)
     # Set once when the super admins were told this approval has waited too long (app/approval_reminders.py).

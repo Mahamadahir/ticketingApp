@@ -608,6 +608,22 @@ from Teams (and mail through Graph in phase 3) each of those paths must call
 built: breach notifications and Teams alerts (phase 3 and later), business hours,
 and SLA figures in reports (phase 7).
 
+*Targets by type (#420, tracker #419; owner decisions 2 and 3 Dec 2026).* Where a ticket's targets come from depends on its
+type, decided in one place (`app/sla.py` `targets_for`); the clock, the pauses, the reopen restart, the stored deadlines and
+the Due date are shared by every type. An **incident** and a **problem** take them from the priority (a problem's resolution
+is replaced later by a Next review date, #424). A **major incident is always P1**: making a ticket one (triage, the Type
+pencil, raising for someone) sets High impact, High urgency and P1 with a priority event (at triage the triaged event
+carries it), the priority pencil and the impact and urgency boxes are not offered, the server refuses a change ("A major
+incident is always P1") and the triage form hides Impact and Urgency. Retyping it away keeps High/High and unlocks them. A
+**service request** takes its targets from its kind of request, not from its priority: first response from the kind's
+`first_response_minutes`, else the setting `sr_first_response_minutes` (placeholder 480); resolution from the Due date when
+it is the target, else the start (or the latest reopen) plus the kind's `fulfilment_days`, else the setting
+`sr_fulfilment_days` (placeholder 5), 24/7 and plus the time paused. A service request with no kind of request is an
+"Other request" and uses the settings; a blank setting means not tracked. Admin > Request types edits the two fields (blank
+uses the setting). A service request keeps its impact, urgency and priority columns for now (#423 removes them) but they no
+longer feed its targets, so it has deadlines without a priority. Changing a kind's values never touches open tickets; a
+ticket's deadlines are worked out again when it is triaged, its kind of request, Due date or type changes, or a pause ends.
+
 **Priority queue.** Agents' queue sorts by time to breach, then priority,
 with a countdown that turns amber when at risk and red when breached.
 Untriaged tickets pin to the top.
@@ -859,6 +875,7 @@ prefilled and can be changed.
   days). The email that carries it comes with phase 3; the link, its page and the token are built.
   It is internet-facing, so it belongs with the public routers when `APP_ROLE` splits them.
 - **A super admin can waive** a pending approval (an approver has left); agents cannot.
+- **Approval groups pause the SLA (#421, owner decision 3 Dec 2026, tracker #419).** Each group has a **Waiting for this group pauses the SLA** switch (`ApprovalGroup.pauses_sla`, on by default; turn it off for groups of IT staff), copied onto each approval when its round starts (`TicketApproval.pauses_sla`), so editing the group never changes a request already waiting. Awaiting approval stops the SLA clock when the pending approval has it on (`ticket_types.pauses_sla_for`; with no round yet, the group's own switch); the end of the wait pushes both deadlines out like Awaiting user, and Awaiting approval into Awaiting user is one pause. An IT manager's informal sign-off for an agent's own work is not this status. The chip and Service level box read "Paused · awaiting approval"; the reports leave the time out of resolution times.
 - **Approval groups (decided 21 and 22 Oct 2026; built in 4C-1).** Approvals go to **approval groups** (Admin > Approval groups:
   create, rename, add and remove members by email, all audited). A request type points at one group and carries one percentage a
   super admin sets: **pass %** (1 to 100; there is no fail %). The voters are the group's members when the approval starts, minus the requester, and
