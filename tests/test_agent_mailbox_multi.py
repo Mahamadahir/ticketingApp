@@ -236,7 +236,7 @@ def test_more_requests_than_the_sub_ticket_limit_are_refused_at_the_check(client
 def test_a_ticket_without_a_category_cannot_be_split_and_the_check_says_so(client, db_session, world):
     rows = [row(world.alex, world.jane, 2, 3), row(world.alex, world.bee, 5, 6)]
     response = post_rows(client, world, rows)
-    assert response.status_code == 400 and "no category, impact and urgency" in response.text and nothing_made(db_session, world.ticket)
+    assert response.status_code == 400 and "no category" in response.text and nothing_made(db_session, world.ticket)
 
 
 # ---- One kind of change on a card ---------------------------------------------------------------------------------------------
@@ -254,7 +254,7 @@ def test_the_tickets_kind_of_request_decides_the_kind_on_the_card(client, db_ses
     from tests.conftest import create_category
 
     category = create_category(db_session, world.team, "Mailbox kinds")
-    defaults = TypeDefaults(world.team.id, category.id, "low", "low")
+    defaults = TypeDefaults(world.team.id, category.id)
     forwarding = create_request_type(db_session, "Forward my mail", "", None, 71, defaults=defaults, mailbox_action="forwarding")
     access = create_request_type(db_session, "Mailbox access", "", None, 72, defaults=defaults, mailbox_action="full_access")
     db_session.commit()

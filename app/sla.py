@@ -245,6 +245,21 @@ def make_major_incident_p1(session: Session, ticket: Ticket, actor_email: Option
     return True
 
 
+def clear_priority(session: Session, ticket: Ticket, actor_email: Optional[str]) -> bool:
+    """A service request has no impact, urgency or priority (#423): clears them and works the deadlines out again (a
+    service request's come from its kind of request). An event records the old priority, unless the ticket is not triaged yet
+    (triage carries its own). Returns whether anything was set. Nothing commits."""
+    if ticket.priority is None and ticket.impact is None and ticket.urgency is None:
+        return False
+    previous = describe_priority(ticket)
+    ticket.impact = ticket.urgency = ticket.priority = None
+    recalculate_deadlines(session, ticket)
+    session.add(ticket)
+    if ticket.triaged_at is not None:
+        record_event(session, ticket, EVENT_PRIORITY_CHANGED, actor_email, previous, None, detail="a service request has no priority")
+    return True
+
+
 def set_impact_urgency(
     session: Session, ticket: Ticket, impact: Level, urgency: Level, actor_email: Optional[str], reason: Optional[str] = None
 ) -> bool:

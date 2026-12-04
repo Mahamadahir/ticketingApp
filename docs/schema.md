@@ -325,6 +325,7 @@ The approval asked of a ticket (app/approvals.py): at most one pending at a time
 | `settled_at` | timestamptz |  | yes |  |
 | `escalated_at` | timestamptz |  | yes |  |
 | `any_one` | boolean |  |  | false |
+| `pauses_sla` | boolean |  |  | true |
 
 Indexes and constraints:
 
@@ -366,6 +367,7 @@ A named set of people who vote on requests (app/approval_groups.py). A request t
 | `name` | varchar | U |  |  |
 | `created_at` | timestamptz |  |  |  |
 | `request_notice` | varchar |  | yes |  |
+| `pauses_sla` | boolean |  |  | true |
 
 Indexes and constraints:
 
@@ -723,21 +725,19 @@ A thing people can ask IT for ("New starter", "Software install"), each with the
 | `queue_lead_days` | integer |  | yes |  |
 | `default_team_id` | integer | FK → `team.id` | yes |  |
 | `default_category_id` | integer | FK → `category.id` | yes |  |
-| `default_impact` | varchar |  | yes |  |
-| `default_urgency` | varchar |  | yes |  |
 | `subrequests_need_own_approval` | boolean |  |  | false |
 | `approvers_may_self_approve` | boolean |  |  | false |
 | `is_featured` | boolean |  |  | false |
 | `icon` | varchar |  | yes |  |
 | `mailbox_action` | varchar |  | yes |  |
 | `any_one_approver` | boolean |  |  | false |
+| `first_response_minutes` | integer |  | yes |  |
+| `fulfilment_days` | integer |  | yes |  |
 
 Indexes and constraints:
 
 - `ix_requesttype_approval_group_id`: `btree (approval_group_id)`
 - `ix_requesttype_name`: `btree (name)` (unique)
-- `ck_requesttype_default_impact`: `CHECK (((default_impact)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying])::text[])))`
-- `ck_requesttype_default_urgency`: `CHECK (((default_urgency)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying])::text[])))`
 - `ck_requesttype_mailbox_action`: `CHECK (((mailbox_action)::text = ANY ((ARRAY['forwarding'::character varying, 'full_access'::character varying, 'send_as'::character varying])::text[])))`
 
 ### requesttypequestion
@@ -763,7 +763,7 @@ Indexes and constraints:
 
 ### requestsubtemplate
 
-A sub-request template on a request type (#118 part 2, app/subrequests.py): when a request of the type is triaged (once approved, if it needs approval) each template whose conditions hold becomes a sub-ticket. `condition_groups` is a list of groups, each a list of {"question_id", "operator", "value"}: every condition of a group must hold (AND) and the template applies when any group does (OR); no groups means always. The sub-request gets `team_id` and `category_id` (the category belongs to the team), the optional kind of request, impact and urgency (the parent's when blank), the subject from `subject_pattern` ({Question label} is replaced by the answer), the named agent or the parent's assignee when they are available, and a Due date `due_days_before` days before the parent's Required by (blank: the Due date setting).
+A sub-request template on a request type (#118 part 2, app/subrequests.py): when a request of the type is triaged (once approved, if it needs approval) each template whose conditions hold becomes a sub-ticket. `condition_groups` is a list of groups, each a list of {"question_id", "operator", "value"}: every condition of a group must hold (AND) and the template applies when any group does (OR); no groups means always. The sub-request gets `team_id` and `category_id` (the category belongs to the team), the optional kind of request (a service request has no impact or urgency, #423), the subject from `subject_pattern` ({Question label} is replaced by the answer), the named agent or the parent's assignee when they are available, and a Due date `due_days_before` days before the parent's Required by (blank: the Due date setting).
 
 | Column | Type | Keys | N | Default |
 |---|---|---|---|---|
@@ -774,8 +774,6 @@ A sub-request template on a request type (#118 part 2, app/subrequests.py): when
 | `sub_request_type_id` | integer | FK → `requesttype.id` | yes |  |
 | `team_id` | integer | FK → `team.id` |  |  |
 | `category_id` | integer | FK → `category.id` |  |  |
-| `impact` | varchar |  | yes |  |
-| `urgency` | varchar |  | yes |  |
 | `subject_pattern` | varchar |  |  |  |
 | `assignee_id` | integer | FK → `user.id` | yes |  |
 | `assign_to_parent_assignee` | boolean |  |  | false |
@@ -786,8 +784,6 @@ A sub-request template on a request type (#118 part 2, app/subrequests.py): when
 Indexes and constraints:
 
 - `ix_requestsubtemplate_request_type_id`: `btree (request_type_id)`
-- `ck_requestsubtemplate_impact`: `CHECK (((impact)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying])::text[])))`
-- `ck_requestsubtemplate_urgency`: `CHECK (((urgency)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying])::text[])))`
 
 ### cannedresponse
 

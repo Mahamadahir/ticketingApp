@@ -2,6 +2,7 @@
 
 - Only a **service request** has a Due date, a Required by date and a kind of request. For it the Due date is the SLA
   resolution target, and Scheduled needs the Due date and does not pause the clock.
+- A service request has **no impact, urgency or priority** (#423); every other type has them.
 - An **incident, major incident or problem** is measured by impact x urgency only. It may be Scheduled for a day the
   agent chooses (`Ticket.scheduled_for`, with a reason): that day is when it comes back to Open, never an SLA target,
   and the SLA clock is paused while it is Scheduled, as it is in Awaiting user.
@@ -19,6 +20,12 @@ from app.models import ApprovalGroup, RequestType, Ticket, TicketApproval, Ticke
 def takes_due_date(ticket_type: TicketType) -> bool:
     """Whether a ticket of this type may have a Due date, a Required by date and a kind of request."""
     return ticket_type == TicketType.SERVICE_REQUEST
+
+
+def takes_priority(ticket_type: TicketType) -> bool:
+    """Whether a ticket of this type has an impact, an urgency and a priority (#423). A service request has none: its SLA
+    targets come from the kind of request and its urgency is said with the Due date (`sla.targets_for`)."""
+    return ticket_type != TicketType.SERVICE_REQUEST
 
 
 def pauses_sla(ticket_type: TicketType, status: TicketStatus) -> bool:

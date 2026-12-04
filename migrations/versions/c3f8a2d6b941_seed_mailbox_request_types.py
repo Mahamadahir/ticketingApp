@@ -36,8 +36,15 @@ SEEDS = (
 )
 
 
+def _has_levels(connection) -> bool:
+    """Whether requesttype still has default_impact and default_urgency: #423 dropped them later in the chain, and the tests run
+    this migration against the current schema, so it seeds (and unseeds) without them there."""
+    return any(column["name"] == "default_impact" for column in sa.inspect(connection).get_columns("requesttype"))
+
+
 def upgrade() -> None:
     connection = op.get_bind()
+    levels = _has_levels(connection)
     # Rows that were loaded with explicit ids (a restore, a test) can leave the id sequence behind them: move it past them first,
     # never backwards, so the inserts below cannot collide.
     connection.execute(
@@ -52,8 +59,8 @@ def upgrade() -> None:
             sa.text(
                 "INSERT INTO requesttype (name, description, is_active, pass_percent, offers_required_by, "
                 "subrequests_need_own_approval, approvers_may_self_approve, is_featured, icon, mailbox_action, "
-                "default_impact, default_urgency, created_at) "
-                "SELECT :name, :description, FALSE, 51, FALSE, FALSE, FALSE, FALSE, :icon, :action, 'low', 'low', NOW() "
+                + ("default_impact, default_urgency, " if levels else "") + "created_at) "
+                "SELECT :name, :description, FALSE, 51, FALSE, FALSE, FALSE, FALSE, :icon, :action, " + ("'low', 'low', " if levels else "") + "NOW() "
                 "WHERE NOT EXISTS (SELECT 1 FROM requesttype WHERE mailbox_action = :action) "
                 "AND NOT EXISTS (SELECT 1 FROM requesttype WHERE lower(name) = lower(:name))"
             ),
@@ -63,12 +70,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     connection = op.get_bind()
+    levels = " AND default_impact = 'low' AND default_urgency = 'low'" if _has_levels(connection) else ""
     for name, action, icon, description in SEEDS:
         connection.execute(
             sa.text(
                 "DELETE FROM requesttype WHERE name = :name AND mailbox_action = :action AND icon = :icon "
                 "AND description = :description AND is_active = FALSE AND approval_group_id IS NULL "
-                "AND default_team_id IS NULL AND default_category_id IS NULL AND default_impact = 'low' AND default_urgency = 'low' "
+                "AND default_team_id IS NULL AND default_category_id IS NULL" + levels + " "
                 "AND pass_percent = 51 AND NOT offers_required_by AND NOT is_featured AND due_days_before IS NULL "
                 "AND queue_lead_days IS NULL "
                 "AND NOT EXISTS (SELECT 1 FROM ticket WHERE request_type_id = requesttype.id) "
