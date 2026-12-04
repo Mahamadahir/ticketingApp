@@ -86,3 +86,19 @@ def test_a_revalidated_stylesheet_keeps_its_cache_header(client):
 def test_a_missing_stylesheet_falls_back_to_the_bare_address(monkeypatch, tmp_path):
     monkeypatch.setattr(static_url, "STATIC_DIR", tmp_path)
     assert static_url.static_url("gone.css") == "/static/gone.css"
+
+
+def _rule_for(css, selector):
+    """The declarations of the first rule whose selector list contains `selector` exactly (#432)."""
+    for found in re.finditer(r"([^{}]+)\{([^}]*)\}", css):
+        if selector in [s.strip() for s in found.group(1).split(",")]:
+            return found.group(2)
+    return ""
+
+
+def test_message_text_and_bare_pre_wrap_instead_of_overflowing_their_card():
+    css = Path("app/static/styles.css").read_text(encoding="utf-8")
+    for selector in (".message-body", "pre"):
+        rule = _rule_for(css, selector)
+        assert "white-space: pre-wrap" in rule and "overflow-wrap: anywhere" in rule, selector
+        assert "font-family: inherit" in rule, selector
