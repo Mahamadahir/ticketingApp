@@ -54,6 +54,14 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
+        "revision": "a7e2c4b9d153"
+      },
+      {
+        "file": "migrations/versions/a420b7c3d9e1_request_type_sla_targets.py",
+        "revision": "a420b7c3d9e1"
+      },
+      {
         "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
         "revision": "f3a9c2d7e481"
       },
@@ -64,21 +72,13 @@
       {
         "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
         "revision": "c7d2e9f1a346"
-      },
-      {
-        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
-        "revision": "b6e1c4a8d357"
-      },
-      {
-        "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
-        "revision": "b372c1a9d4e7"
       }
     ],
-    "count": 95,
+    "count": 97,
     "heads": [
       {
-        "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
-        "revision": "f3a9c2d7e481"
+        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
+        "revision": "a7e2c4b9d153"
       }
     ]
   },
@@ -283,6 +283,7 @@
         "app.models",
         "app.people_directory",
         "app.portal_mailbox",
+        "app.sla",
         "app.splitting",
         "app.ticket_service",
         "app.time_zones"
@@ -293,7 +294,8 @@
       "tables": [],
       "tests": [
         "tests/test_agent_mailbox.py",
-        "tests/test_agent_mailbox_multi.py"
+        "tests/test_agent_mailbox_multi.py",
+        "tests/test_sla_targets.py"
       ]
     },
     {
@@ -384,6 +386,7 @@
         "remove_member",
         "rename_group",
         "set_notice",
+        "set_pauses_sla",
         "types_using"
       ],
       "imported_by": [
@@ -402,6 +405,7 @@
       "tests": [
         "tests/test_admin_org_pages.py",
         "tests/test_approval_groups.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",
@@ -538,6 +542,7 @@
         "app.models",
         "app.notifications",
         "app.outbox",
+        "app.sla",
         "app.subrequests",
         "app.ticket_service"
       ],
@@ -547,6 +552,7 @@
       "tables": [],
       "tests": [
         "tests/test_approval_inactive.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_email_templates.py",
@@ -3442,6 +3448,7 @@
         "tests/test_approval_bell.py",
         "tests/test_approval_groups.py",
         "tests/test_approval_inactive.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_attachment_retries.py",
@@ -3545,6 +3552,7 @@
         "tests/test_signin_pages.py",
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
+        "tests/test_sla_targets.py",
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
@@ -4927,7 +4935,8 @@
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
         "tests/test_request_types.py",
-        "tests/test_schema_values.py"
+        "tests/test_schema_values.py",
+        "tests/test_sla_targets.py"
       ]
     },
     {
@@ -5195,6 +5204,7 @@
         "save_setting",
         "save_settings_group",
         "set_approval_group_notice",
+        "set_approval_group_pauses_sla",
         "set_membership",
         "set_team_msp_handoff",
         "set_user_active",
@@ -5303,6 +5313,11 @@
           "handler": "set_approval_group_notice",
           "method": "POST",
           "path": "/admin/approval-groups/{group_id}/notice"
+        },
+        {
+          "handler": "set_approval_group_pauses_sla",
+          "method": "POST",
+          "path": "/admin/approval-groups/{group_id}/pauses-sla"
         },
         {
           "handler": "rename_approval_group",
@@ -7440,6 +7455,7 @@
         "tests/test_scheduled_jobs.py",
         "tests/test_sessions.py",
         "tests/test_sla.py",
+        "tests/test_sla_targets.py",
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
@@ -7464,6 +7480,7 @@
       "classes": [
         "Level",
         "Priority",
+        "PriorityLocked",
         "QueueSla",
         "SlaRow",
         "SlaStartError",
@@ -7477,8 +7494,10 @@
         "describe_priority",
         "due_date_is_target",
         "follow_type_change",
+        "has_sla",
         "header_sla",
         "impact_options",
+        "make_major_incident_p1",
         "note_first_response",
         "on_status_change",
         "paused_text",
@@ -7494,10 +7513,14 @@
         "sla_start",
         "sla_view",
         "start_clock_at",
+        "sync_approval_pause",
         "target_minutes",
+        "targets_for",
         "urgency_options"
       ],
       "imported_by": [
+        "app.agent_mailbox",
+        "app.approvals",
         "app.backdating",
         "app.logged_resolved",
         "app.mailbox_changes",
@@ -7527,6 +7550,7 @@
       "summary": "Priority and the SLA clock. Nothing here commits.",
       "tables": [],
       "tests": [
+        "tests/test_approval_pauses_sla.py",
         "tests/test_backdating.py",
         "tests/test_queue_page.py",
         "tests/test_requester_change.py",
@@ -7536,6 +7560,7 @@
         "tests/test_schema_values.py",
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
+        "tests/test_sla_targets.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_types.py",
@@ -8649,6 +8674,7 @@
       "tables": [],
       "tests": [
         "tests/test_acknowledged_backstop.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_auto_close_chase.py",
         "tests/test_category_admin.py",
         "tests/test_due_date.py",
@@ -8669,6 +8695,7 @@
         "tests/test_requester_change.py",
         "tests/test_resolution.py",
         "tests/test_sla_reopen.py",
+        "tests/test_sla_targets.py",
         "tests/test_split_family.py",
         "tests/test_subject_access.py",
         "tests/test_subrequests.py",
@@ -8686,6 +8713,7 @@
       "file": "app/ticket_types.py",
       "functions": [
         "pauses_sla",
+        "pauses_sla_for",
         "scheduled_date",
         "takes_due_date"
       ],
@@ -9618,6 +9646,8 @@
     "tests/test_approval_groups.py",
     "tests/test_approval_groups_migration.py",
     "tests/test_approval_inactive.py",
+    "tests/test_approval_pauses_sla.py",
+    "tests/test_approval_pauses_sla_migration.py",
     "tests/test_approval_reminders.py",
     "tests/test_approvals.py",
     "tests/test_attachment_retries.py",
@@ -9730,6 +9760,7 @@
     "tests/test_signin_pages.py",
     "tests/test_sla.py",
     "tests/test_sla_reopen.py",
+    "tests/test_sla_targets.py",
     "tests/test_split_before_triage.py",
     "tests/test_split_family.py",
     "tests/test_splitting.py",

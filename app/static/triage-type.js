@@ -8,6 +8,7 @@
   function sync(form) {
     var select = form.querySelector('select[name="ticket_type"]');
     if (!select) return;
+    syncMajor(form);
     var isRequest = select.value === 'service_request';
     form.querySelectorAll('[data-sr-only]').forEach(function (box) {
       box.hidden = !isRequest;
@@ -15,6 +16,17 @@
         field.disabled = !isRequest;
       });
     });
+  }
+  /* A major incident is always P1 (#420): Impact and Urgency are hidden and not sent, and a note says why. */
+  function syncMajor(form) {
+    var select = form.querySelector('select[name="ticket_type"]');
+    if (!select) return;
+    var major = select.value === 'major_incident';
+    form.querySelectorAll('[data-not-major]').forEach(function (box) {
+      box.hidden = major;
+      box.querySelectorAll('input, select, textarea').forEach(function (field) { field.disabled = major; });
+    });
+    form.querySelectorAll('[data-major-only]').forEach(function (box) { box.hidden = !major; });
   }
   function syncAll() {
     document.querySelectorAll('#triage-form').forEach(sync);

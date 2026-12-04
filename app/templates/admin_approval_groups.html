@@ -82,6 +82,15 @@
       </form>
     </section>
 
+    <section class="up-section" aria-labelledby="ag-sla">
+      <h3 id="ag-sla">Service level</h3>
+      <form method="post" action="/admin/approval-groups/{{ g.id }}/pauses-sla" class="up-inline">
+        <label class="check"><input type="checkbox" name="pauses_sla" value="on"{% if g.pauses_sla %} checked{% endif %} /> Waiting for this group pauses the SLA</label>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </form>
+      <p class="note">Turn off for groups of IT staff. A request already waiting keeps the setting it started with.</p>
+    </section>
+
     <section class="up-section" aria-labelledby="ag-used">
       <h3 id="ag-used">Used by</h3>
       <p>Used by: {% for t in types %}{{ t.name }}{% if not t.is_active %} (off){% endif %}{{ ", " if not loop.last else "" }}{% else %}no request type{% endfor %}</p>

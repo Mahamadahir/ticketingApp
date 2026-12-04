@@ -9,19 +9,21 @@
         {% endfor %}
       </select>
     </label>
-    <label>Impact
-      {{ impact_select(impact_options, triage_kept.impact or "") }}
+    {% set mi_form = (triage_kept.ticket_type or ticket.type.value) == "major_incident" %}
+    <label data-not-major {{ "hidden" if mi_form else "" }}>Impact
+      {{ impact_select(impact_options, triage_kept.impact or "", false, mi_form) }}
     </label>
-    <label>Urgency
-      {{ urgency_select(urgency_options, triage_kept.urgency or "") }}
+    <label data-not-major {{ "hidden" if mi_form else "" }}>Urgency
+      {{ urgency_select(urgency_options, triage_kept.urgency or "", false, mi_form) }}
     </label>
+    <p class="note" data-major-only {{ "" if mi_form else "hidden" }}>Major incidents are always P1 (high impact, high urgency).</p>
     {% set sr_form = (triage_kept.ticket_type or ticket.type.value) == "service_request" %}
     {% if request_types %}
     <label data-sr-only {{ "" if sr_form else "hidden" }}>Kind of request (service requests)
       <select name="request_type_id"
         hx-get="/tickets/triage-dates?number={{ ticket.number }}" hx-trigger="change" hx-target="#triage-dates" hx-swap="outerHTML"
         hx-include="closest form">
-        <option value="">Leave as is{{ " (" ~ request_info[0].name ~ ")" if request_info else " (none)" }}</option>
+        <option value="">Leave as is{{ " (" ~ request_info[0].name ~ ")" if request_info else " (Other request)" }}</option>
         {% for rt in request_types %}<option value="{{ rt.id }}" {{ "selected" if rt.id == triage_kept.request_type_id else "" }}>{{ rt.name }}</option>{% endfor %}
       </select>
     </label>

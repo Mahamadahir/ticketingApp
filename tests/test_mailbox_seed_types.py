@@ -149,7 +149,7 @@ def test_the_editor_shows_the_help_line_under_impact_and_urgency(client, db_sess
 
     set_role(db_session, login_as(client, "boss@example.com"), UserRole.SUPER_ADMIN)
     page = client.get("/admin/request-types?new=1").text
-    assert "Impact x urgency sets the priority and SLA. Set all four defaults (team, category, impact, urgency) to let a request triage itself." in page
+    assert "Impact x urgency sets the priority; the SLA targets of a service request come from the two targets below, not the priority. Set all four defaults (team, category, impact, urgency) to let a request triage itself." in page
 
 
 # ---- Needs attention ------------------------------------------------------------------------------------------------
