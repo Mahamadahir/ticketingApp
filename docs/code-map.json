@@ -232,6 +232,7 @@
       ],
       "imports": [
         "app.activity",
+        "app.emergency",
         "app.identity",
         "app.linked_identities",
         "app.models",
@@ -1030,6 +1031,7 @@
       "summary": "Break-glass accounts (#163): two local super admins that are not anyone's Entra account, so there is",
       "tables": [],
       "tests": [
+        "tests/test_admin_emergency_password.py",
         "tests/test_break_glass.py",
         "tests/test_entra_check.py",
         "tests/test_outage_mode.py",
@@ -1555,12 +1557,14 @@
       "functions": [
         "attempt_emergency_login",
         "check_new_password",
+        "issue_for",
         "may_hold_one",
         "needs_one",
         "set_password",
         "start_emergency_session"
       ],
       "imported_by": [
+        "app.admin_people",
         "app.mail",
         "app.routers.admin",
         "app.routers.auth",
@@ -1580,6 +1584,7 @@
       "summary": "Emergency passwords (#164): what an agent sets in advance and uses only while outage mode is on",
       "tables": [],
       "tests": [
+        "tests/test_admin_emergency_password.py",
         "tests/test_outage_mode.py"
       ]
     },
@@ -3429,6 +3434,7 @@
         "tests/test_action_links.py",
         "tests/test_activity_log.py",
         "tests/test_admin.py",
+        "tests/test_admin_emergency_password.py",
         "tests/test_admin_frame.py",
         "tests/test_admin_mail_pages.py",
         "tests/test_admin_org_pages.py",
@@ -4073,6 +4079,7 @@
       "summary": "Outage mode (#164): the switch that lets agents sign in with an emergency password while Entra is down.",
       "tables": [],
       "tests": [
+        "tests/test_admin_emergency_password.py",
         "tests/test_admin_frame.py",
         "tests/test_admin_system_log_pages.py",
         "tests/test_outage_mode.py",
@@ -5169,6 +5176,7 @@
         "edit_thanks_rule",
         "edit_treat_as_empty",
         "edit_type_question",
+        "issue_emergency_password",
         "list_approval_groups",
         "list_canned",
         "list_categories",
@@ -5658,6 +5666,11 @@
           "handler": "clear_user_object_id",
           "method": "POST",
           "path": "/admin/users/{user_id}/clear-oid"
+        },
+        {
+          "handler": "issue_emergency_password",
+          "method": "POST",
+          "path": "/admin/users/{user_id}/emergency-password"
         },
         {
           "handler": "set_membership",
@@ -7385,6 +7398,7 @@
         "tests/test_acknowledged_backstop.py",
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
+        "tests/test_admin_emergency_password.py",
         "tests/test_admin_request_types_page.py",
         "tests/test_admin_settings.py",
         "tests/test_agent_mailbox.py",
@@ -8460,6 +8474,7 @@
       "tables": [],
       "tests": [
         "tests/test_forward_join.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -9632,6 +9647,7 @@
     "tests/test_action_links.py",
     "tests/test_activity_log.py",
     "tests/test_admin.py",
+    "tests/test_admin_emergency_password.py",
     "tests/test_admin_frame.py",
     "tests/test_admin_mail_pages.py",
     "tests/test_admin_org_pages.py",

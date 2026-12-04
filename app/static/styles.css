@@ -438,6 +438,8 @@ label { cursor: pointer; }
 .tp-avatar { width: 30px; height: 30px; font-size: 12px; }
 .tp-who { font-weight: 600; overflow-wrap: anywhere; }
 .tp-when { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* Message text and any bare <pre> (#432): wrap, in the page font, never the browser's monospace no-wrap default. */
+pre, .message-body { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; margin: 0; line-height: 1.55; }
 .tp-msg-body { line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tp-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 /* The thread's boxes (#255): every action is a rounded box with the person and what they did across the top. */
@@ -719,7 +721,7 @@ th { color: var(--muted); font-weight: 600; }
 .rq-avatar-it { background: var(--accent-soft); color: var(--accent); }
 .rq-who { font-weight: 600; }
 .rq-when { margin-left: auto; color: var(--muted); font-size: 14px; }
-.rq-msg .message-body { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rq-msg .message-body { line-height: 1.6; }
 .rq-files { margin: 0; padding-left: 18px; }
 
 /* New request (9F): the two steps, the kind cards and the approvals page */
@@ -887,7 +889,6 @@ th { color: var(--muted); font-weight: 600; }
 .tpl-form { flex: 3 1 460px; min-width: 0; box-sizing: border-box; }
 .tpl-preview { flex: 2 1 320px; min-width: 0; box-sizing: border-box; }
 .tpl-preview > h2, .tpl-placeholders > h2 { margin: 0 0 8px; font-size: 16px; }
-.tpl-preview .message-body, .tpl-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-family: inherit; }
 .tpl-placeholders { padding-top: 12px; border-top: 1px solid var(--border); }
 .tpl-placeholders ul { margin: 0 0 8px; padding-left: 20px; }
 @media (min-width: 1100px) { .tpl-preview { position: sticky; top: 16px; } }
@@ -1149,6 +1150,8 @@ html.act-open { overflow: hidden; }
 .pp-lede { margin: 0 0 16px; color: var(--muted); }
 .pp-card .pp-dl { margin-bottom: 16px; }
 .pp-card .pp-form { max-width: 460px; }
+.pp-subsection { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.pp-subsection > h3 { margin: 0 0 8px; }
 .pp-card .up-perms { max-width: 620px; }
 .pp-danger { border-color: var(--red); }
 .pp-danger > h2 { color: var(--red); }

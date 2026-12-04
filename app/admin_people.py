@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 
 from sqlmodel import Session, func, select
 
+from app import emergency
 from app import linked_identities as links
 from app.activity import LOGIN_SUCCESS
 from app.identity import requester_emails
@@ -318,6 +319,10 @@ def _perms(ctx: PersonContext) -> dict:
 def _signin(ctx: PersonContext) -> dict:
     person = ctx.person
     return {
+        "emergency_ok": emergency.may_hold_one(person),
+        "emergency_has": bool(person.emergency_password_hash),
+        "emergency_set_at": person.emergency_password_set_at,
+        "emergency_used": person.emergency_password_used_at is not None,
         "local": bool(person.password_hash),
         "locked": ctx.is_locked,
         "locked_until": person.locked_until,
@@ -383,7 +388,7 @@ def person_chips(ctx: PersonContext) -> list[tuple[str, str]]:
 
 
 def person_page_context(
-    session: Session, viewer: User, person: User, *, done: str = "", refusal: Optional[tuple[str, str]] = None
+    session: Session, viewer: User, person: User, *, done: str = "", refusal: Optional[tuple[str, str]] = None, issued_password: str = ""
 ) -> dict:
     """Everything `admin_user_person.html` needs. `refusal` is (section key, message): a refused change, shown in its card."""
     ctx = PersonContext(session, person)
@@ -395,6 +400,7 @@ def person_page_context(
         "sections": sections_for(ctx),
         "done": DONE_MESSAGES.get(done, ""),
         "refusal": refusal,
+        "issued_password": issued_password,  # shown once, by the response that made it (#428); never stored or redirected
     }
 
 
