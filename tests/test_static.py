@@ -90,6 +90,7 @@ def test_a_missing_stylesheet_falls_back_to_the_bare_address(monkeypatch, tmp_pa
 
 def _rule_for(css, selector):
     """The declarations of the first rule whose selector list contains `selector` exactly (#432)."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
     for found in re.finditer(r"([^{}]+)\{([^}]*)\}", css):
         if selector in [s.strip() for s in found.group(1).split(",")]:
             return found.group(2)
