@@ -67,6 +67,9 @@ URGENCY_LABELS = {
     Level.HIGH: "Cannot work at all, or a deadline is at stake",
 }
 
+# The short names the Triage box shows beside the full wording (#442); the full wording stays in the selects.
+IMPACT_SHORT = {Level.LOW: "Low", Level.MEDIUM: "Medium", Level.HIGH: "High"}
+URGENCY_SHORT = {Level.LOW: "Low", Level.MEDIUM: "Medium", Level.HIGH: "High"}
 
 
 def impact_options() -> list[tuple[str, str]]:
@@ -76,6 +79,15 @@ def impact_options() -> list[tuple[str, str]]:
 
 def urgency_options() -> list[tuple[str, str]]:
     return [(level.value, label) for level, label in URGENCY_LABELS.items()]
+
+
+def impact_names() -> dict[str, tuple[str, str]]:
+    """value -> (short name, full wording) for showing an impact."""
+    return {level.value: (IMPACT_SHORT[level], label) for level, label in IMPACT_LABELS.items()}
+
+
+def urgency_names() -> dict[str, tuple[str, str]]:
+    return {level.value: (URGENCY_SHORT[level], label) for level, label in URGENCY_LABELS.items()}
 
 
 _SCORE = {Level.LOW: 1, Level.MEDIUM: 2, Level.HIGH: 3}
