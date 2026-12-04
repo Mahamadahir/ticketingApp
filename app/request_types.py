@@ -221,6 +221,18 @@ def _check_days(*counts: Optional[int]) -> None:
             raise RequestTypeError(f"A number of days must be from 0 to {MAX_LEAD_DAYS}, or blank to use the setting")
 
 
+MAX_FIRST_RESPONSE_MINUTES = 525600
+MAX_FULFILMENT_DAYS = 3650
+
+
+def _check_targets(first_response_minutes: Optional[int], fulfilment_days: Optional[int]) -> None:
+    """The kind's own SLA targets (#420): blank uses the Service level settings."""
+    if first_response_minutes is not None and not 1 <= first_response_minutes <= MAX_FIRST_RESPONSE_MINUTES:
+        raise RequestTypeError(f"The first response target must be a whole number of minutes from 1 to {MAX_FIRST_RESPONSE_MINUTES}, or blank to use the setting")
+    if fulfilment_days is not None and not 1 <= fulfilment_days <= MAX_FULFILMENT_DAYS:
+        raise RequestTypeError(f"The fulfilment target must be a whole number of days from 1 to {MAX_FULFILMENT_DAYS}, or blank to use the setting")
+
+
 def _flush(session: Session) -> None:
     """Writes now, so two admins saving the same name at once get the friendly error
     (the database index is the last line of defence) rather than a server error."""
@@ -238,8 +250,10 @@ def create_request_type(
     defaults: Optional[TypeDefaults] = None, subrequests_need_own_approval: bool = False,
     approvers_may_self_approve: bool = False, is_featured: bool = False, icon: Optional[str] = None,
     mailbox_action: Optional[str] = None, any_one_approver: bool = False,
+    first_response_minutes: Optional[int] = None, fulfilment_days: Optional[int] = None,
 ) -> RequestType:
     name, description = _clean(name, description)
+    _check_targets(first_response_minutes, fulfilment_days)
     icon = _clean_icon(icon)
     mailbox_action = _clean_mailbox_action(mailbox_action)
     _check_days(due_days_before, queue_lead_days)
@@ -258,6 +272,7 @@ def create_request_type(
         default_impact=defaults.impact, default_urgency=defaults.urgency,
         subrequests_need_own_approval=subrequests_need_own_approval, approvers_may_self_approve=approvers_may_self_approve,
         is_featured=is_featured, icon=icon, mailbox_action=mailbox_action, any_one_approver=any_one_approver,
+        first_response_minutes=first_response_minutes, fulfilment_days=fulfilment_days,
     )
     session.add(request_type)
     _flush(session)
@@ -272,8 +287,11 @@ def update_request_type(
     approvers_may_self_approve: Optional[bool] = None, is_featured: Optional[bool] = None,
     icon: Optional[str] = None, set_icon: bool = False, mailbox_action: Optional[str] = None, set_mailbox_action: bool = False,
     any_one_approver: Optional[bool] = None,
+    first_response_minutes: Optional[int] = None, fulfilment_days: Optional[int] = None, set_targets: bool = False,
 ) -> RequestType:
-    """Blank (None) day counts mean "use the setting". `defaults` None leaves the type's defaults as they are, and so
+    """Blank (None) day counts mean "use the setting". The kind's SLA targets (`first_response_minutes`, `fulfilment_days`)
+    change only with `set_targets` (the admin form always sends them, blank clearing them); changing them never touches a
+    ticket that already has its deadlines. `defaults` None leaves the type's defaults as they are, and so
     does `subrequests_need_own_approval` None. The icon changes only with `set_icon` (the admin form always sends it, even
     blank); a caller that does not know about icons leaves it as it is. The mailbox action changes only with
     `set_mailbox_action`, likewise; whichever action the type ends up with is checked against the group and defaults it ends up with."""
@@ -281,6 +299,8 @@ def update_request_type(
     icon = _clean_icon(icon) if set_icon else request_type.icon
     action = _clean_mailbox_action(mailbox_action) if set_mailbox_action else request_type.mailbox_action
     _check_days(due_days_before, queue_lead_days)
+    if set_targets:
+        _check_targets(first_response_minutes, fulfilment_days)
     effective = defaults or TypeDefaults(
         request_type.default_team_id, request_type.default_category_id, request_type.default_impact, request_type.default_urgency
     )
@@ -309,6 +329,8 @@ def update_request_type(
         request_type.any_one_approver = any_one_approver
     request_type.icon = icon
     request_type.mailbox_action = action
+    if set_targets:
+        request_type.first_response_minutes, request_type.fulfilment_days = first_response_minutes, fulfilment_days
     if defaults is not None:
         request_type.default_team_id, request_type.default_category_id = defaults.team_id, defaults.category_id
         request_type.default_impact, request_type.default_urgency = defaults.impact, defaults.urgency
