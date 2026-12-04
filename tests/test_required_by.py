@@ -420,7 +420,8 @@ def test_the_countdown_and_pages_say_required_by(client, db_session):
 
     detail = client.get(f"/tickets/{ticket.number}").text
     assert re.search(rf"<dt>Required by</dt>\s*<dd[^>]*><span>{day(5)}</span>", detail) and f"SLA: required by {day(5)}, due in" in detail
-    assert f"left · required by {day(5)}" in client.get("/tickets").text  # the queue's own wording (app/sla.py queue_sla)
+    queue = client.get("/tickets").text  # the queue's own wording (app/sla.py queue_sla): short, the full wording on hover
+    assert f"required by {day(5)}, " in queue and "left" in queue and "· required by" not in queue
 
 
 def test_sla_view_marks_a_resolved_dated_ticket_as_required_by(client, db_session):
