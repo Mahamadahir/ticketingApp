@@ -654,6 +654,36 @@ def unlock_user(
     return _person_redirect(user_id, "signin", "unlocked")
 
 
+@router.post("/users/{user_id}/emergency-password")
+def issue_emergency_password(
+    request: Request,
+    user_id: int,
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
+    """Sets or resets an agent's emergency password (#428). The app makes it up; it is shown once, in this response
+    (not a redirect, never cached), and nowhere else."""
+    target = session.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not emergency.may_hold_one(target):
+        return refusal_page(request, session, admin, target, "signin", "This account cannot hold an emergency password.")
+    if not target.is_active:
+        return refusal_page(request, session, admin, target, "signin", "This account is inactive. Activate it first.")
+    try:
+        password = emergency.issue_for(session, target, admin)
+    except emergency.PasswordRefused as refused:
+        return refusal_page(request, session, admin, target, "signin", str(refused))
+    session.commit()
+    session.refresh(target)
+    return templates.TemplateResponse(
+        request,
+        "admin_user_person.html",
+        person_page_context(session, admin, target, issued_password=password),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/users")
 def create_local_user(
     email: str = Form(...),

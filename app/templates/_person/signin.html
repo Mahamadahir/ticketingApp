@@ -26,3 +26,18 @@
   </form>
   {% endif %}
 </div>
+{% if v.emergency_ok and person.is_active %}
+<h3>Emergency password</h3>
+{% if issued_password %}
+<p role="status">New emergency password (shown once, copy it now): <code data-emergency-password>{{ issued_password }}</code></p>
+<p class="note">It will not be shown again. Do not reload this page: that makes a new password. Pass it on in person or by phone, not by email or chat.</p>
+{% endif %}
+{% if v.emergency_has %}
+<p class="note">Set {{ v.emergency_set_at|local_time }}.{% if v.emergency_used %} Used in the current outage.{% else %} Not used in the current outage.{% endif %}</p>
+{% else %}
+<p class="note">None set. They cannot sign in during an outage until one is.</p>
+{% endif %}
+<form method="post" action="/admin/users/{{ person.id }}/emergency-password"onsubmit="return confirm('{{ 'Reset the emergency password? The old one stops working at once.' if v.emergency_has else 'Set an emergency password? Reloading this page afterwards makes a new one.' }}')">
+  <button type="submit" class="btn">{{ "Reset" if v.emergency_has else "Set" }} emergency password</button>
+</form>
+{% endif %}
