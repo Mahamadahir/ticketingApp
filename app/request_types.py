@@ -5,9 +5,9 @@ A type points at one approval group (app/approval_groups.py) and carries the two
 settle a request (app/approvals.py): how much of the group must approve for it to pass, and how much
 must decline for it to fail. An active type must have a group with at least one member.
 
-A type can also carry defaults: a team, a category, an impact and an urgency (#133). The admin gives them the same
-checks as triage (an active category that belongs to the team). With all four set, a portal request of the type
-triages itself when raised (`self_triage`); with some set they only prefill the triage form.
+A type can also carry defaults: a team and a category (#133; a service request has no impact or urgency, #423). The admin gives
+them the same checks as triage (an active category that belongs to the team). With both set, a portal request of the type
+triages itself when raised (`self_triage`); with one set it only prefills the triage form.
 """
 
 from dataclasses import dataclass
@@ -25,7 +25,6 @@ from app.mailbox_executor import is_enabled as mailbox_changes_enabled
 from app.models import MAILBOX_KINDS, ApprovalGroup, Category, RequestType, Team, Ticket, TicketSource, TicketType
 from app.request_icons import DEFAULT_ICON, ICONS, PROBLEM_ICON, icon_path
 from app.request_questions import missing_required
-from app.sla import Level
 from app.triage import triage_ticket
 
 MAX_NAME_LENGTH = 100
@@ -108,13 +107,11 @@ class TypeDefaults:
 
     team_id: Optional[int] = None
     category_id: Optional[int] = None
-    impact: Optional[str] = None
-    urgency: Optional[str] = None
 
 
 def _check_defaults(session: Session, defaults: TypeDefaults) -> None:
     """The same checks as triage: the team exists, the category is in use (and so is its parent) and, with both
-    chosen, the category belongs to that team; impact and urgency are real levels."""
+    chosen, the category belongs to that team. (A service request has no impact or urgency, #423.)"""
     team = session.get(Team, defaults.team_id) if defaults.team_id is not None else None
     if defaults.team_id is not None and team is None:
         raise RequestTypeError("That team does not exist")
@@ -130,17 +127,6 @@ def _check_defaults(session: Session, defaults: TypeDefaults) -> None:
             )
         if team is not None and category_team != team.id:
             raise RequestTypeError(f"That category belongs to a different team than {team.name}")
-    for value, label in ((defaults.impact, "impact"), (defaults.urgency, "urgency")):
-        if value is not None and value not in {level.value for level in Level}:
-            raise RequestTypeError(f"Choose the {label} from the list")
-
-
-def _mailbox_defaults(action: Optional[str], defaults: TypeDefaults) -> TypeDefaults:
-    """A mailbox action type with a blank impact or urgency gets Low for it (#325): impact times urgency sets the priority and SLA,
-    and a mailbox change is routine. The team and category are the admin's choice and are never guessed."""
-    if not action or (defaults.impact is not None and defaults.urgency is not None):
-        return defaults
-    return TypeDefaults(defaults.team_id, defaults.category_id, defaults.impact or Level.LOW.value, defaults.urgency or Level.LOW.value)
 
 
 def offers_someone_elses(request_type: RequestType) -> bool:
@@ -152,31 +138,23 @@ def offers_someone_elses(request_type: RequestType) -> bool:
 
 def _check_mailbox_action(action: Optional[str], group_id: Optional[int], defaults: TypeDefaults, is_active: bool = True) -> None:
     """A type that makes a mailbox change is raised by the portal form with no one to triage it, so it must triage itself: to be
-    offered (active) all four defaults. An inactive one may still lack its team and category (the seeded types wait like that until
+    offered (active) both defaults (team and category). An inactive one may still lack its team and category (the seeded types wait like that until
     an admin sets them). It may have an approval group (#311), which then only applies to requests about SOMEONE ELSE'S mailbox: the
     person's own mailbox needs no approval."""
     if not action:
         return
-    if is_active and None in (defaults.team_id, defaults.category_id, defaults.impact, defaults.urgency):
-        raise RequestTypeError(
-            "A request type with a mailbox action must triage itself: choose its default team, category, impact and urgency"
-        )
+    if is_active and None in (defaults.team_id, defaults.category_id):
+        raise RequestTypeError("A request type with a mailbox action must triage itself: choose its default team and category")
 
 
 def self_triage_defaults(session: Session, request_type: RequestType) -> Optional[Category]:
     """The category a portal request of this type is triaged into by itself, or None when the type's defaults are
     not all set or no longer hold (the category was switched off, or moved to another team): such a request
     waits in New for an agent, as it always did."""
-    if None in (
-        request_type.default_team_id, request_type.default_category_id,
-        request_type.default_impact, request_type.default_urgency,
-    ):
+    if None in (request_type.default_team_id, request_type.default_category_id):
         return None
     try:
-        defaults = TypeDefaults(
-            request_type.default_team_id, request_type.default_category_id,
-            request_type.default_impact, request_type.default_urgency,
-        )
+        defaults = TypeDefaults(request_type.default_team_id, request_type.default_category_id)
         _check_defaults(session, defaults)
     except RequestTypeError:
         return None
@@ -185,8 +163,8 @@ def self_triage_defaults(session: Session, request_type: RequestType) -> Optiona
 
 def self_triage(session: Session, ticket: Ticket, request_type: RequestType) -> bool:
     """Triages a just-raised portal request through the real `triage_ticket` with the system as the actor, when its
-    type's defaults are all set: the type becomes Service Request, the type's team (through its category) and
-    priority apply, the SLA starts, and approvals start as for an agent's triage (Awaiting approval with a group,
+    type's defaults (team and category) are set: the type becomes Service Request, the type's team (through its category)
+    applies, the SLA starts from its kind of request, and approvals start as for an agent's triage (Awaiting approval with a group,
     else Open unassigned in the team queue). Returns whether it did. Only when the type's required form questions
     are answered (app/request_questions.py). An email- or Teams-raised ticket never comes
     here. Records the triaged event (naming the type) and a `triaged_automatically` audit entry. Does not commit."""
@@ -200,7 +178,6 @@ def self_triage(session: Session, ticket: Ticket, request_type: RequestType) -> 
         return False
     triage_ticket(
         session, ticket, None, ticket_type=TicketType.SERVICE_REQUEST, category=category,
-        impact=Level(request_type.default_impact), urgency=Level(request_type.default_urgency),
         request_type=request_type, automatic_from=request_type,
     )
     log_action(
@@ -258,7 +235,6 @@ def create_request_type(
     mailbox_action = _clean_mailbox_action(mailbox_action)
     _check_days(due_days_before, queue_lead_days)
     defaults = defaults or TypeDefaults()
-    defaults = _mailbox_defaults(mailbox_action, defaults)
     _check_defaults(session, defaults)
     _check_mailbox_action(mailbox_action, group_id, defaults, is_active)
     if _name_taken(session, name, None):
@@ -269,7 +245,6 @@ def create_request_type(
         pass_percent=pass_percent, offers_required_by=offers_required_by,
         due_days_before=due_days_before, queue_lead_days=queue_lead_days,
         default_team_id=defaults.team_id, default_category_id=defaults.category_id,
-        default_impact=defaults.impact, default_urgency=defaults.urgency,
         subrequests_need_own_approval=subrequests_need_own_approval, approvers_may_self_approve=approvers_may_self_approve,
         is_featured=is_featured, icon=icon, mailbox_action=mailbox_action, any_one_approver=any_one_approver,
         first_response_minutes=first_response_minutes, fulfilment_days=fulfilment_days,
@@ -301,12 +276,7 @@ def update_request_type(
     _check_days(due_days_before, queue_lead_days)
     if set_targets:
         _check_targets(first_response_minutes, fulfilment_days)
-    effective = defaults or TypeDefaults(
-        request_type.default_team_id, request_type.default_category_id, request_type.default_impact, request_type.default_urgency
-    )
-    filled = _mailbox_defaults(action, effective)
-    if filled != effective or defaults is not None:
-        defaults = filled
+    filled = defaults or TypeDefaults(request_type.default_team_id, request_type.default_category_id)
     if defaults is not None:
         _check_defaults(session, defaults)
     _check_mailbox_action(action, group_id, filled, is_active)
@@ -333,7 +303,6 @@ def update_request_type(
         request_type.first_response_minutes, request_type.fulfilment_days = first_response_minutes, fulfilment_days
     if defaults is not None:
         request_type.default_team_id, request_type.default_category_id = defaults.team_id, defaults.category_id
-        request_type.default_impact, request_type.default_urgency = defaults.impact, defaults.urgency
     session.add(request_type)
     _flush(session)
     return request_type

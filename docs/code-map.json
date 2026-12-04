@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
+        "revision": "c4d8e1f5a926"
+      },
+      {
         "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
         "revision": "a7e2c4b9d153"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
         "revision": "d8a3f5b1c209"
-      },
-      {
-        "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
-        "revision": "c7d2e9f1a346"
       }
     ],
-    "count": 97,
+    "count": 98,
     "heads": [
       {
-        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
-        "revision": "a7e2c4b9d153"
+        "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
+        "revision": "c4d8e1f5a926"
       }
     ]
   },
@@ -285,6 +285,7 @@
         "app.sla",
         "app.splitting",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.agent_mailbox",
@@ -3551,6 +3552,7 @@
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_sso_cancel.py",
         "tests/test_status_follows_conversation.py",
         "tests/test_subject_access.py",
@@ -4466,6 +4468,7 @@
         "app.storage",
         "app.subrequests",
         "app.ticket_service",
+        "app.ticket_types",
         "app.triage"
       ],
       "module": "app.raising",
@@ -4754,7 +4757,8 @@
       "tests": [
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",
-        "tests/test_reports.py"
+        "tests/test_reports.py",
+        "tests/test_sr_no_priority.py"
       ]
     },
     {
@@ -4907,7 +4911,6 @@
         "app.models",
         "app.request_icons",
         "app.request_questions",
-        "app.sla",
         "app.subrequests",
         "app.triage"
       ],
@@ -5258,7 +5261,6 @@
         "app.scheduled_jobs",
         "app.sessions",
         "app.settings_store",
-        "app.sla",
         "app.subrequests",
         "app.subscriptions",
         "app.teams",
@@ -7479,6 +7481,7 @@
         "apply_impact_urgency",
         "at_risk_percent",
         "breach_order",
+        "clear_priority",
         "dated_rule",
         "dated_target_open",
         "describe_priority",
@@ -7517,10 +7520,8 @@
         "app.messages",
         "app.raising",
         "app.reports",
-        "app.request_types",
         "app.requester_change",
         "app.required_by",
-        "app.routers.admin",
         "app.routers.portal",
         "app.routers.tickets",
         "app.splitting",
@@ -7552,6 +7553,7 @@
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
         "tests/test_sla_targets.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_types.py",
@@ -7609,6 +7611,7 @@
         "app.sla",
         "app.thanks_rules",
         "app.ticket_service",
+        "app.ticket_types",
         "app.triage"
       ],
       "module": "app.splitting",
@@ -8689,6 +8692,7 @@
         "tests/test_sla_reopen.py",
         "tests/test_sla_targets.py",
         "tests/test_split_family.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_subject_access.py",
         "tests/test_subrequests.py",
         "tests/test_teams.py",
@@ -8707,14 +8711,18 @@
         "pauses_sla",
         "pauses_sla_for",
         "scheduled_date",
-        "takes_due_date"
+        "takes_due_date",
+        "takes_priority"
       ],
       "imported_by": [
+        "app.agent_mailbox",
         "app.due_today",
         "app.messages",
+        "app.raising",
         "app.required_by",
         "app.routers.tickets",
         "app.sla",
+        "app.splitting",
         "app.subrequests",
         "app.ticket_service",
         "app.triage"
@@ -8890,6 +8898,7 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_escalation_tidy.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_ticket_types.py"
       ]
     },
@@ -9757,6 +9766,7 @@
     "tests/test_split_before_triage.py",
     "tests/test_split_family.py",
     "tests/test_splitting.py",
+    "tests/test_sr_no_priority.py",
     "tests/test_sso_cancel.py",
     "tests/test_static.py",
     "tests/test_status_follows_conversation.py",

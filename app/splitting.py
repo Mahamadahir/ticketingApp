@@ -28,6 +28,7 @@ from app.models import (
 from app.settings_store import MAX_SUB_TICKETS, count_setting
 from app.sla import Level, recalculate_deadlines
 from app.ticket_service import create_ticket, record_event, set_status
+from app.ticket_types import takes_priority
 from app.triage import TriageError, triage_ticket
 
 EVENT_SPLIT = "split"  # on the original: to_value is the new sub-ticket
@@ -238,8 +239,8 @@ def make_sub_ticket(
     *,
     subject: str,
     category: Optional[Category],
-    impact: Optional[Level],
-    urgency: Optional[Level],
+    impact: Optional[Level] = None,
+    urgency: Optional[Level] = None,
     details: Optional[str] = None,
     request_type: Optional[RequestType] = None,
     approval_covered: bool = False,
@@ -248,7 +249,7 @@ def make_sub_ticket(
     event_detail: Optional[str] = None,
 ) -> Ticket:
     """Makes one sub-ticket of `original`: a new ticket with the original's requester, type and source, triaged
-    into `category` with the given impact and urgency, linked to the original (`split_from_id`) and recorded on both.
+    into `category` with the given impact and urgency (none for a service request, #423), linked to the original (`split_from_id`) and recorded on both.
     The one place a sub-ticket is made: an agent's split above and the automatic sub-requests of
     app/subrequests.py both come through here, so the derived status, the shared thread and "resolve the original
     when every part is done" are the same for both. `actor` None is the system. It does not re-derive the original's
@@ -306,8 +307,9 @@ def split_ticket(
         raise SplitError("This request is waiting for approval; split it once it has been approved")
     untriaged = original.triaged_at is None
     category = None if untriaged else (session.get(Category, original.category_id) if original.category_id else None)
-    if not untriaged and (category is None or original.impact is None or original.urgency is None):
-        raise SplitError("This ticket has no category, impact and urgency to give its parts")
+    if not untriaged and (category is None or (takes_priority(original.type) and (original.impact is None or original.urgency is None))):
+        # A service request has no impact or urgency (#423): its parts take its category and nothing else of the kind.
+        raise SplitError("This ticket has no category, impact and urgency to give its parts" if takes_priority(original.type) else "This ticket has no category to give its parts")
     subjects = [(subject or "").strip() for subject, _ in parts]
     if any(not subject for subject in subjects):
         raise SplitError("Each part needs a subject")

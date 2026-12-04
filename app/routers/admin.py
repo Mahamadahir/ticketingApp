@@ -30,7 +30,6 @@ from app.auth import get_current_user, hash_password, require_permission, requir
 from app.user_filters import USER_STATUS_LABELS, filter_users
 from app.permissions import ASSIGNABLE_ROLES, MANAGE_REQUEST_TEMPLATES, PERMISSIONS
 from app.visibility import ASSIGNEE_ROLES
-from app.sla import impact_options, urgency_options
 from app.categories import (
     CATEGORY_REVIEW_CONDITIONS,
     CategoryError,
@@ -1615,10 +1614,7 @@ def _type_snapshot(session: Session, request_type: RequestType) -> tuple:
 def _defaults_text(session: Session, request_type: RequestType) -> str:
     team = session.get(Team, request_type.default_team_id) if request_type.default_team_id else None
     category = session.get(Category, request_type.default_category_id) if request_type.default_category_id else None
-    return "team {}, category {}, impact {}, urgency {}".format(
-        team.name if team else "(none)", path_of(session, category) if category else "(none)",
-        request_type.default_impact or "(none)", request_type.default_urgency or "(none)",
-    )
+    return "team {}, category {}".format(team.name if team else "(none)", path_of(session, category) if category else "(none)")
 
 
 def _stale_default_categories(session: Session, types: list[RequestType]) -> dict[int, str]:
@@ -1632,8 +1628,8 @@ def _stale_default_categories(session: Session, types: list[RequestType]) -> dic
     return stale
 
 
-def _defaults_from_form(team_id, category_id, impact, urgency) -> TypeDefaults:
-    return TypeDefaults(optional_int(team_id), optional_int(category_id), (impact or "").strip() or None, (urgency or "").strip() or None)
+def _defaults_from_form(team_id, category_id) -> TypeDefaults:
+    return TypeDefaults(optional_int(team_id), optional_int(category_id))
 
 
 @router.get("/request-types", response_class=HTMLResponse)
@@ -1669,8 +1665,6 @@ def list_request_types(
             "mailbox_action_labels": MAILBOX_ACTION_LABELS,
             "teams": session.exec(select(Team).order_by(Team.name)).all(),
             "category_options": selectable(session),
-            "impact_options": impact_options(),
-            "urgency_options": urgency_options(),
             "stale_categories": _stale_default_categories(session, types),
             "self_triages": {t.id for t in types if self_triage_defaults(session, t) is not None},
             "questions": all_questions_by_type(session),
@@ -1709,8 +1703,6 @@ def add_request_type(
     fulfilment_days: Optional[str] = Form(None),
     default_team_id: Optional[str] = Form(None),
     default_category_id: Optional[str] = Form(None),
-    default_impact: Optional[str] = Form(None, max_length=20),
-    default_urgency: Optional[str] = Form(None, max_length=20),
     subrequests_need_own_approval: Optional[str] = Form(None),
     approvers_may_self_approve: Optional[str] = Form(None),
     is_featured: Optional[str] = Form(None),
@@ -1727,7 +1719,7 @@ def add_request_type(
             session, name, description, optional_int(approval_group_id),
             _posted_pass_percent(pass_percent, approval_group_id, any_one_approver, get_int_setting(session, APPROVAL_DEFAULT_PASS_PERCENT) or 51), is_active == "on",
             offers_required_by == "on", optional_int(due_days_before), optional_int(queue_lead_days),
-            defaults=_defaults_from_form(default_team_id, default_category_id, default_impact, default_urgency),
+            defaults=_defaults_from_form(default_team_id, default_category_id),
             subrequests_need_own_approval=subrequests_need_own_approval == "on",
             approvers_may_self_approve=approvers_may_self_approve == "on",
             is_featured=is_featured == "on", icon=icon, mailbox_action=mailbox_action,
@@ -1757,8 +1749,6 @@ def edit_request_type(
     fulfilment_days: Optional[str] = Form(None),
     default_team_id: Optional[str] = Form(None),
     default_category_id: Optional[str] = Form(None),
-    default_impact: Optional[str] = Form(None, max_length=20),
-    default_urgency: Optional[str] = Form(None, max_length=20),
     subrequests_need_own_approval: Optional[str] = Form(None),
     approvers_may_self_approve: Optional[str] = Form(None),
     is_featured: Optional[str] = Form(None),
@@ -1784,7 +1774,7 @@ def edit_request_type(
             session, request_type, name, description, optional_int(approval_group_id),
             _posted_pass_percent(pass_percent, approval_group_id, any_one_approver, request_type.pass_percent), is_active == "on", offers_required_by == "on",
             optional_int(due_days_before), optional_int(queue_lead_days),
-            defaults=_defaults_from_form(default_team_id, default_category_id, default_impact, default_urgency),
+            defaults=_defaults_from_form(default_team_id, default_category_id),
             subrequests_need_own_approval=subrequests_need_own_approval == "on",
             approvers_may_self_approve=approvers_may_self_approve == "on",
             is_featured=is_featured == "on", icon=icon, set_icon=True, mailbox_action=mailbox_action, set_mailbox_action=True,
@@ -1849,7 +1839,7 @@ def _get_question(session: Session, question_id: int) -> RequestTypeQuestion:
 
 
 def _template_args(
-    subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency, assignee, due_days_before,
+    subject_pattern, team_id, category_id, sub_request_type_id, assignee, due_days_before,
     conditions, is_active,
 ) -> dict:
     """The form fields of a sub-request template as save_sub_template takes them. The assignee box holds an agent's id,
@@ -1857,8 +1847,8 @@ def _template_args(
     parent = (assignee or "").strip() == "parent"
     return dict(
         subject_pattern=subject_pattern, team_id=optional_int(team_id), category_id=optional_int(category_id),
-        sub_request_type_id=optional_int(sub_request_type_id), impact=(impact or "").strip() or None,
-        urgency=(urgency or "").strip() or None, assignee_id=None if parent else optional_int(assignee),
+        sub_request_type_id=optional_int(sub_request_type_id),
+        assignee_id=None if parent else optional_int(assignee),
         assign_to_parent_assignee=parent, due_days_before=optional_int(due_days_before),
         conditions_text=conditions, is_active=is_active == "on",
     )
@@ -1871,8 +1861,6 @@ def add_subrequest_template(
     team_id: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
     sub_request_type_id: Optional[str] = Form(None),
-    impact: Optional[str] = Form(None, max_length=20),
-    urgency: Optional[str] = Form(None, max_length=20),
     assignee: Optional[str] = Form(None, max_length=20),
     due_days_before: Optional[str] = Form(None),
     conditions: str = Form("", max_length=5000),
@@ -1884,7 +1872,7 @@ def add_subrequest_template(
         raise HTTPException(status_code=404, detail="Request type not found")
     try:
         template = save_sub_template(session, request_type, None, **_template_args(
-            subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency, assignee, due_days_before,
+            subject_pattern, team_id, category_id, sub_request_type_id, assignee, due_days_before,
             conditions, "on",
         ))
     except SubTemplateError as error:
@@ -1909,8 +1897,6 @@ def edit_subrequest_template(
     team_id: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
     sub_request_type_id: Optional[str] = Form(None),
-    impact: Optional[str] = Form(None, max_length=20),
-    urgency: Optional[str] = Form(None, max_length=20),
     assignee: Optional[str] = Form(None, max_length=20),
     due_days_before: Optional[str] = Form(None),
     conditions: str = Form("", max_length=5000),
@@ -1923,7 +1909,7 @@ def edit_subrequest_template(
     before = describe_template(session, template)
     try:
         save_sub_template(session, request_type, template, **_template_args(
-            subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency, assignee, due_days_before,
+            subject_pattern, team_id, category_id, sub_request_type_id, assignee, due_days_before,
             conditions, is_active,
         ))
     except SubTemplateError as error:

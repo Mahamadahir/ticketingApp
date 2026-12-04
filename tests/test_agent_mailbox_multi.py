@@ -254,7 +254,7 @@ def test_the_tickets_kind_of_request_decides_the_kind_on_the_card(client, db_ses
     from tests.conftest import create_category
 
     category = create_category(db_session, world.team, "Mailbox kinds")
-    defaults = TypeDefaults(world.team.id, category.id, "low", "low")
+    defaults = TypeDefaults(world.team.id, category.id)
     forwarding = create_request_type(db_session, "Forward my mail", "", None, 71, defaults=defaults, mailbox_action="forwarding")
     access = create_request_type(db_session, "Mailbox access", "", None, 72, defaults=defaults, mailbox_action="full_access")
     db_session.commit()

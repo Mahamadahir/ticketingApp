@@ -323,9 +323,9 @@ def test_the_request_type_is_set_from_the_matching_mailbox_type_only_when_there_
     category = create_category(db_session, world.team, "Mailbox")
     group = group_of(db_session, "Mailbox approvers", ("it1@example.com",))
     matching = create_request_type(
-        db_session, "Forward my mail", "", group.id, 51, defaults=TypeDefaults(world.team.id, category.id, "low", "low"), mailbox_action="forwarding",
+        db_session, "Forward my mail", "", group.id, 51, defaults=TypeDefaults(world.team.id, category.id), mailbox_action="forwarding",
     )
-    chosen = create_request_type(db_session, "Something else", "", group.id, 52, defaults=TypeDefaults(world.team.id, category.id, "low", "low"))
+    chosen = create_request_type(db_session, "Something else", "", group.id, 52, defaults=TypeDefaults(world.team.id, category.id))
     db_session.commit()
     assert setup(client, world).status_code == 200
     assert reload(db_session, world.ticket).request_type_id == matching.id

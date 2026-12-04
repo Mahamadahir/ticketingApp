@@ -10,14 +10,15 @@
       </select>
     </label>
     {% set mi_form = (triage_kept.ticket_type or ticket.type.value) == "major_incident" %}
-    <label data-not-major {{ "hidden" if mi_form else "" }}>Impact
-      {{ impact_select(impact_options, triage_kept.impact or "", false, mi_form) }}
+    {% set sr_form = (triage_kept.ticket_type or ticket.type.value) == "service_request" %}
+    {# Impact and urgency only for a type that has a priority: not a major incident (always P1) and not a service request (#423). #}
+    <label data-has-priority {{ "hidden" if mi_form or sr_form else "" }}>Impact
+      {{ impact_select(impact_options, triage_kept.impact or "", false, mi_form or sr_form) }}
     </label>
-    <label data-not-major {{ "hidden" if mi_form else "" }}>Urgency
-      {{ urgency_select(urgency_options, triage_kept.urgency or "", false, mi_form) }}
+    <label data-has-priority {{ "hidden" if mi_form or sr_form else "" }}>Urgency
+      {{ urgency_select(urgency_options, triage_kept.urgency or "", false, mi_form or sr_form) }}
     </label>
     <p class="note" data-major-only {{ "" if mi_form else "hidden" }}>Major incidents are always P1 (high impact, high urgency).</p>
-    {% set sr_form = (triage_kept.ticket_type or ticket.type.value) == "service_request" %}
     {% if request_types %}
     <label data-sr-only {{ "" if sr_form else "hidden" }}>Kind of request (service requests)
       <select name="request_type_id"
