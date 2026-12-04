@@ -9,7 +9,7 @@
    undone" warning, so it stays on the card. #}
 {% call page_help("How the subject access export works") %}
   <p>
-    Everything held on one person, as a ZIP. Enter any address they have; their linked addresses and old addresses
+    Enter any address they have; their linked addresses and old addresses
     are included. The ZIP holds the account record, the tickets they raised, follow or are copied on (the messages
     the requester may see, plus their form answers, rating and comments), approval votes, notifications, preferences,
     sign-in activity, audit entries, and the files they sent. Internal notes are in a separate file, to decide on
@@ -25,6 +25,7 @@
 <div class="dp-cards">
   <section class="card dp-card" aria-labelledby="dp-sar">
     <h2 id="dp-sar">Subject access export</h2>
+    <p class="note">Everything held on one person, as a ZIP.</p>
     {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
     <form method="post" action="/admin/data-protection/subject-access" hx-boost="false">
       <div class="form-grid">
