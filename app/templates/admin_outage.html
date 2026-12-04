@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Outage mode{% endblock %}
 {% block content %}
+{% from "_status_macros.html" import status_card %}
 {# 9L: a status card with the on and off actions (their rules are unchanged: only a break-glass account switches it on, any
    super admin switches it off), then who is ready. #}
 <header class="admin-head">
@@ -15,12 +16,8 @@
 </p>
 {% if message %}<div class="notice-bar" role="status">{{ message }}</div>{% endif %}
 
-<div class="outage-cards">
-  <section class="card outage-card" aria-labelledby="out-status">
-    <div class="card-header">
-      <h2 id="out-status">Status</h2>
-      {% if status %}<span class="chip t-red">On</span>{% else %}<span class="chip t-green">Off</span>{% endif %}
-    </div>
+<div class="status-grid">
+  {% call status_card("Status", "On" if status else "Off", "red" if status else "green", "out-status") %}
     {% if status %}
     <p><strong>Outage mode is ON</strong>{% if status.since %} since {{ status.since|local_time }}{% endif %}{% if status.by %}, switched on by {{ status.by }}{% endif %}.</p>
     <dl class="dl">
@@ -40,19 +37,15 @@
     <p class="note">You are signed in with an ordinary account, so you cannot switch it on. Sign in with a break-glass account at /auth/break-glass.</p>
     {% endif %}
     {% endif %}
-  </section>
+  {% endcall %}
 
-  <section class="card outage-card" aria-labelledby="out-ready">
-    <div class="card-header">
-      <h2 id="out-ready">Who is ready</h2>
-      {% if without %}<span class="chip t-amber">{{ without|length }} without</span>{% else %}<span class="chip t-green">Everyone</span>{% endif %}
-    </div>
+  {% call status_card("Who is ready", ((without|length ~ " without") if without else "Everyone"), "amber" if without else "green", "out-ready") %}
     <p>{{ with_count }} active agent(s) have an emergency password.{% if without %} {{ without|length }} do not:{% endif %}</p>
     {% if without %}
     <ul class="outage-without">
       {% for person in without %}<li>{{ person.display_name }} ({{ person.email }})</li>{% endfor %}
     </ul>
     {% endif %}
-  </section>
+  {% endcall %}
 </div>
 {% endblock %}
