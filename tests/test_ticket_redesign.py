@@ -814,8 +814,15 @@ def test_a_file_that_came_on_an_email_says_who_sent_it_and_never_unknown(client,
     db_session.commit()
     add_file(db_session, storage, ticket, "a.pdf", b"%PDF-1.7\n" + b"a" * 100, None, named)
     add_file(db_session, storage, ticket, "b.pdf", b"%PDF-1.7\n" + b"b" * 100, None, blank)
+    nameless = Message(ticket_id=ticket.id, sender="Pat Requester", body="z", direction=MessageDirection.INBOUND, channel="email")
+    reply = Message(ticket_id=ticket.id, sender="Agent Smith", body="w", direction=MessageDirection.OUTBOUND, channel="email")
+    db_session.add_all([nameless, reply])
+    db_session.commit()
+    add_file(db_session, storage, ticket, "c.pdf", b"%PDF-1.7\n" + b"c" * 100, None, nameless)
+    add_file(db_session, storage, ticket, "d.pdf", b"%PDF-1.7\n" + b"d" * 100, None, reply)
     box = files_box(page(client, ticket).text)
-    assert "From jane@example.com" in box and "From an email" in box
+    assert "From jane@example.com" in box and box.count("From an email") == 2  # a sender with no address is not shown as one
+    assert "Added by Agent Smith" in box and "From Agent" not in box  # an agent's emailed reply is not "from" the requester
     assert "Unknown" not in box and "Added by Jane" not in box
 
 

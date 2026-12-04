@@ -277,18 +277,18 @@ class TicketFile:
 def file_origin(person: Optional[User], message: Optional[Message]) -> str:
     """Who a file on the ticket came from, as the whole phrase the Attachments box shows (#445), decided here and nowhere else.
     A file a person uploaded (an agent, or a requester in the portal) is "Added by <name>". One that arrived on an email says who
-    sent it ("From jane@example.com"), or "From an email" when the mail carried no sender. Any other message's file is "Added by
+    sent it ("From jane@example.com"), or "From an email" when the mail carried no address. Any other message's file is "Added by
     <the sender's name>"; a file with neither a person nor a message is "Added by Unknown"."""
     if person is not None:
         return f"Added by {person.display_name or person.email}"
     if message is None:
         return "Added by Unknown"
     name, address = parseaddr(message.sender or "")
-    emailed = message.channel == "email" or (message.channel is None and message.direction == MessageDirection.INBOUND)
-    if emailed:
-        sender = address or name
-        return f"From {sender}" if sender else "From an email"
-    return f"Added by {name or address or 'Unknown'}"
+    # Only mail that came in: an agent's emailed reply also has channel "email" (where it went), and its files are theirs.
+    if message.direction == MessageDirection.INBOUND and message.channel in (None, "email"):
+        return f"From {address}" if "@" in address else "From an email"
+    # parseaddr reads a bare "Agent Smith" as the address "Agent", so a sender with no address is shown as written.
+    return f"Added by {name or (address if '@' in address else (message.sender or '').strip()) or 'Unknown'}"
 
 
 def ticket_files(session: Session, user: User, levels: AccessContext, ticket: Ticket) -> list[TicketFile]:
