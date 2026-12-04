@@ -1150,6 +1150,8 @@ html.act-open { overflow: hidden; }
 .pp-lede { margin: 0 0 16px; color: var(--muted); }
 .pp-card .pp-dl { margin-bottom: 16px; }
 .pp-card .pp-form { max-width: 460px; }
+.pp-subsection { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.pp-subsection > h3 { margin: 0 0 8px; }
 .pp-card .up-perms { max-width: 620px; }
 .pp-danger { border-color: var(--red); }
 .pp-danger > h2 { color: var(--red); }
