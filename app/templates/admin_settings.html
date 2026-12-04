@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Settings{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {# The Settings page (9J). Which group a setting is in is declared with it in app/settings_store.py, never here. #}
 {{ page_head("Settings", "Every change is audited. Values that differ from the default are marked.") }}
 

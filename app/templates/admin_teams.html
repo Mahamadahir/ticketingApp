@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Teams{% endblock %}
-{% from "_page_macros.html" import page_head, page_help %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Admin > Teams (9K): the list beside the panel of the team chosen (?team=<id>) or the new-team panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
 {% call page_head("Teams", "Choose a team to see its members and whether it is in the automatic MSP handoff.") %}

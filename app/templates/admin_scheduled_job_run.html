@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Run {{ job.name }} now{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {# The Run now confirm step. Only a super admin reaches it. Confirming sets the job's next due time to now; the worker runs it. #}
 <p class="pp-crumb"><a href="/admin/scheduled-jobs">Back to Scheduled jobs</a></p>
 {{ page_head("Run " ~ job.name ~ " now") }}

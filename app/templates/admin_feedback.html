@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Feedback{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {% from "_list_macros.html" import filter_bar, results %}
 {# 9L: filters and a table. Who may open the page and what is shown are unchanged (app/feedback.py). From the list macros the filters
    apply as they change and the table (_feedback_results.html) is swapped alone; the Time and Rating headers sort. #}

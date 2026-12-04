@@ -203,6 +203,8 @@ One header and one help section for the agent console and Admin pages (#430, `ap
   (Outage mode's signed-in-with-an-ordinary-account notice, Outbound mail's "Sending is dev", the Anonymise card's "cannot be undone").
   Those stay visible where they were.
 - Not used on the ticket page, the portal or the sign-in pages, nor on the person page of Admin > Users (its header is the profile).
+  Still on their own headers, outside #430's list: a single report page (`reports.html`), bulk resolve, `my_feedback.html`, `my_link_account.html`,
+  `my_emergency_password.html`, `admin_link_confirm.html` and `subject_access_summary.html`.
   `.page-help` replaces `details.rt-help`; `.page-head` replaces `.admin-head` and `.users-head`.
 
 ## Pages on the components

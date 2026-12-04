@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Audit log{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {% from "_list_macros.html" import filter_bar, results %}
 {# 9L: the filter bar in the 9G layout, then the table with paging. Filters and their names are unchanged. From the list macros the filters
    apply as they change and the table (_audit_log_results.html) is swapped alone; the Time header sorts. #}

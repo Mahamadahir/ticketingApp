@@ -761,7 +761,6 @@ th { color: var(--muted); font-weight: 600; }
 .ap-head h2 a:hover { color: var(--accent); }
 
 /* Admin > Users (9I): the list beside the panel of the chosen person; the panel goes below the list on a narrow screen. */
-.users-new { margin-left: auto; }
 .users-filters { margin-bottom: 8px; }
 .users-filters .form-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 8px; }
 .users-filters .users-q { grid-column: span 2; }

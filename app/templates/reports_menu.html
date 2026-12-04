@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Reports{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {{ page_head("Reports", "Figures cover the tickets in the teams you can see. Each report has a date range, filters and a CSV download.") }}
 <ul>
   {% for r in reports %}

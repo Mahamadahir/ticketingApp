@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Canned responses{% endblock %}
-{% from "_page_macros.html" import page_head, page_help %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Admin > Canned responses (9K): the list beside the panel of the response chosen (?response=<id>) or the new-response panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
 {% call page_head("Canned responses", "Ready-made replies agents can drop into the email box on a ticket. Choose one to edit it.") %}

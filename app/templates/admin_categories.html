@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Categories{% endblock %}
-{% from "_page_macros.html" import page_head, page_help %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Admin > Categories (9K): the tree beside the panel of the category chosen (?category=<id>) or a create form (?new=main, ?new=sub).
    The forms post to their existing routes with their existing field names. #}
 {% macro cat_chip(c) %}<span class="chip {{ 't-green' if c.is_active else 't-gray' }}">{{ "Active" if c.is_active else "Off" }}</span>{% endmacro %}

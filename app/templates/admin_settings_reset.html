@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Reset settings{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {# The confirm step of "Reset this group to defaults" (9J). Nothing changes until the button below posts. #}
 {{ page_head("Reset " ~ group[1] ~ " to defaults?", "Each setting below goes back to its default, and each change is written to the audit log.") }}
 <form method="post" action="/admin/settings/reset" class="card settings-panel">
