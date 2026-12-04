@@ -341,3 +341,14 @@ def test_the_problems_report_shows_next_review_and_counts_overdue_reviews(db_ses
     assert by_subject["Waiting"][1] == "No"  # paused: its date waits
     assert by_subject["Done"] == [None, None]
     assert notes(report)["Reviews overdue"] == "1"
+
+
+def test_the_queue_sorts_a_problem_a_lead_day_early_like_its_amber_chip(db_session):
+    desk = create_team(db_session, "Desk")
+    day = review_today(db_session) + timedelta(days=2)  # amber tomorrow, so it sorts as due about now
+    problem = make_ticket(db_session, desk, at("2026-10-05"), priority="p3", ticket_type=TicketType.PROBLEM, next_review_on=day,
+                          first_responded_at=at("2026-10-05"), resolution_due_at=end_of_day_utc(day, ZONE))
+    incident = make_ticket(db_session, desk, at("2026-10-05"), priority="p3", first_responded_at=at("2026-10-05"),
+                           resolution_due_at=end_of_day_utc(day, ZONE) - timedelta(hours=20))
+    order = db_session.exec(select(Ticket).order_by(*sla.breach_order(5))).all()
+    assert [t.id for t in order[:2]] == [problem.id, incident.id]  # end of day minus 24h is earlier than the incident's minus 20h

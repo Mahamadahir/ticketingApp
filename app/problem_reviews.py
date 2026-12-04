@@ -63,6 +63,8 @@ def check_can_review(ticket: Ticket) -> None:
         raise ReviewError("Only a problem has reviews")
     if ticket.triaged_at is None:
         raise ReviewError("Triage the problem first")
+    if ticket.merged_into_id is not None:
+        raise ReviewError("This problem was merged into another ticket")
     if ticket.status in FINISHED_STATUSES:
         raise ReviewError("A resolved or closed problem is no longer reviewed")
 

@@ -140,7 +140,7 @@ def targets_for(session: Session, ticket: Ticket) -> tuple[Optional[int], Option
 def has_sla(ticket: Ticket) -> bool:
     """Whether a ticket can have an SLA at all: a service request always can (its targets do not need a priority), and so
     can a major incident (always P1); any other type needs a priority."""
-    return bool(ticket.priority) or ticket.type in (TicketType.SERVICE_REQUEST, TicketType.MAJOR_INCIDENT)
+    return bool(ticket.priority) or ticket.type in (TicketType.SERVICE_REQUEST, TicketType.MAJOR_INCIDENT) or review_is_target(ticket)
 
 
 def _aware(value: datetime) -> datetime:
@@ -747,6 +747,7 @@ def _clock_terms(default_lead_days: int):
     lead_days = func.coalesce(type_lead, default_lead_days)
     resolution_due = case(
         (DUE_DATE_IS_TARGET_SQL, Ticket.resolution_due_at - lead_days * timedelta(days=1)),
+        (REVIEW_IS_TARGET_SQL, Ticket.resolution_due_at - REVIEW_LEAD_DAYS * timedelta(days=1)),  # amber (and so due) a day early
         else_=Ticket.resolution_due_at,
     )
     paused = Ticket.sla_paused_at.is_not(None)  # a Due date does not move, but the ticket still sorts as paused

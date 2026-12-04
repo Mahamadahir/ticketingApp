@@ -51,5 +51,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The old code measures a problem by its priority: its deadlines are worked out again the next time they change.
+    # Lossy: the old code measures a problem by its priority, but open problems keep the review-day deadline until their
+    # deadlines are next worked out (a pause ending, a retype, a reopen), and the review events stay in the timeline.
     op.drop_column('ticket', 'next_review_on')
