@@ -1,7 +1,7 @@
 import functools
 import logging
 from enum import Enum
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Optional
 from urllib.parse import urlencode
@@ -75,7 +75,10 @@ from app.required_by import (
     set_due,
     set_required_by,
 )
-from app.settings_store import MAILBOX_CHANGE_MAX_DAYS, REQUIRED_BY_LEAD_DAYS, SPLIT_EMAIL_ENABLED, count_setting, get_flag
+from app.settings_store import (
+    MAILBOX_CHANGE_MAX_DAYS, PROBLEM_REVIEW_MAX_DAYS, REQUIRED_BY_LEAD_DAYS, SPLIT_EMAIL_ENABLED, count_setting, get_flag,
+)
+from app.problem_reviews import ReviewError, last_review, record_review, review_offered
 from app.canned import active_canned, fill as fill_canned
 from app.approvals import MAX_COMMENT_LENGTH as MAX_APPROVAL_COMMENT, SUPERSEDED, ApprovalError, approval_group_of, current_approval, describe_rule, is_waiting_for_approvers, votes_of, waive
 from app.notifications import AWAITING_YOU, mentionable_agents, notify_agent_emailed, notify_assigned, notify_mentions
@@ -141,11 +144,13 @@ from app.sla import (
     Level,
     at_risk_percent,
     dated_rule,
+    default_review_date,
     describe_priority,
     breach_order,
     queue_order,
     header_sla,
     queue_sla,
+    review_today,
     sla_rows,
     MAJOR_INCIDENT_LOCKED,
     PriorityLocked,
@@ -1141,6 +1146,31 @@ def mention_candidates(
         {"agents": [{"name": person.display_name or person.email, "email": person.email, "insert": insert} for person, insert in people]},
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.post("/{number}/review", response_class=HTMLResponse)
+@card_errors("review")
+def record_problem_review(
+    number: int,
+    request: Request,
+    note: str = Form("", max_length=MAX_MESSAGE_LENGTH),
+    next_review_on: str = Form("", max_length=20),
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """Record a review of a problem (#424): an internal note, the next review date and the deadline worked out again
+    (app/problem_reviews.py). Only an agent who works the ticket."""
+    ticket = _get_ticket(session, number, user, Access.WORK)
+    session.refresh(ticket, with_for_update=True)  # two reviews at once must not both build on the same old date
+    try:
+        before, chosen = record_review(session, ticket, user, note, next_review_on)
+    except ReviewError as error:
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+    log_action(session, user.email, "ticket", ticket.id, "problem_reviewed", f"next review {before.isoformat() if before else 'none'} -> {chosen.isoformat()}")
+    session.commit()
+    session.refresh(ticket)
+    return _render_ticket_detail(request, ticket, user, session)
 
 
 @router.post("/{number}/backdate", response_class=HTMLResponse)
@@ -2768,7 +2798,7 @@ def _fill_facts(
         assigned=assigned_agent is not None, can_reassign=can_reassign, with_msp=ticket.status == TicketStatus.WITH_MSP,
         can_take_back=can_take_back, can_link=can_link, can_split=can_split, can_resolve=can_resolve, can_reopen=can_reopen,
         can_reclose=can_reclose, can_close=can_close, can_backdate=can_backdate, can_merge=can_merge, mailbox_phase=mailbox_phase,
-        can_mailbox=can_work and agent_mailbox.card_offered(session, ticket),
+        can_mailbox=can_work and agent_mailbox.card_offered(session, ticket), can_review=can_work and review_offered(ticket),
     )
     if compose:
         card = compose["mode"]  # a held-back send reopens its own composer with the text kept
@@ -2858,6 +2888,7 @@ def _fill_sla_box(ctx: dict, session: Session, ticket: Ticket, user: User) -> No
         ],  # New is left only by triage, and Resolved is not a status to set: the Resolve action takes the notes
         requester_zone=zone_for_email(session, ticket.requester_email), can_hold=can_work and may_hold(ticket, user),
         can_release_hold=can_work and ticket.msp_hold, due_on=ticket.due_on,
+        last_review=last_review(session, ticket) if ticket.type == TicketType.PROBLEM else None,
     )
 
 
@@ -2876,7 +2907,7 @@ def _fill_card(
         compose=compose, reclose_reasons=RECLOSE_REASONS, max_reason_length=MAX_REASON_LENGTH,
         escalation_team=None, escalation_blocked=None, escalation_is_msp=False, msp_blocked=None, team_agents=[], teams=[],
         cc_candidates=[], can_email=False, canned=[], message_statuses=[], email_default_status=None, reassign_agents=[],
-        mailbox_card=None, split_parts=[], split_shown=0, split_existing=0, split_room=0, request_types=[], triage_kept={},
+        mailbox_card=None, review_next=None, review_min=None, review_max=None, review_max_days=None, split_parts=[], split_shown=0, split_existing=0, split_room=0, request_types=[], triage_kept={},
         can_create_category=False,
     )
     if card in ("escalate", "msp") and can_work:
@@ -2933,6 +2964,12 @@ def _fill_card(
         )
     if card in ("split", "triage"):
         _need(ctx, "max_sub_tickets", lambda: max_sub_tickets(session))
+    if card == "review":
+        today, longest = review_today(session), count_setting(session, PROBLEM_REVIEW_MAX_DAYS)
+        ctx.update(
+            review_next=default_review_date(session), review_min=today + timedelta(days=1), review_max=today + timedelta(days=longest),
+            review_max_days=longest,
+        )
     if card == "mailbox":
         check = getattr(card_must_open, "mailbox_check", None)
         ctx["mailbox_card"] = _mailbox_card(

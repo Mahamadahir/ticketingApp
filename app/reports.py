@@ -49,7 +49,7 @@ from app.report_kit import (
 from app.reopening import EVENT_RECLOSED, EVENT_REOPENED
 from app.ticket_service import EVENT_STATUS_CHANGED
 from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_SENT_TO_MSP
-from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL
+from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL, review_today
 from app.msp_actions import EVENT_TAKEN_BACK
 from app.time_zones import format_moment
 from app.visibility import AccessContext, feedback_condition, visible_ticket_condition
@@ -142,7 +142,8 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         ),
     )
     # Resolution: decided when finished (on time or late), or when open and already overdue.
-    res_has = resolution_due.is_not(None)
+    # A problem has no resolution target, only a Next review date (app/problem_reviews.py): it is left out of these figures.
+    res_has = and_(resolution_due.is_not(None), Ticket.type != TicketType.PROBLEM)
     res_met = and_(res_has, finished, resolved_when <= resolution_due)
     res_breached = and_(
         res_has,
@@ -178,6 +179,9 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         sa_select(func.count()).select_from(Ticket).where(*base, Ticket.is_backdated.is_(True))
     ).scalar_one()
     merged = session.execute(sa_select(func.count()).select_from(Ticket).where(*base, Ticket.merged_into_id.is_not(None))).scalar_one()
+    problems_left_out = session.execute(
+        sa_select(func.count()).select_from(Ticket).where(*base, *tracked, Ticket.type == TicketType.PROBLEM)
+    ).scalar_one()
     no_sla = session.execute(
         sa_select(func.count()).select_from(Ticket).where(
             *base, *tracked, Ticket.first_response_due_at.is_(None), Ticket.resolution_due_at.is_(None)
@@ -191,6 +195,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         notes=[
             ("Left out: backdated tickets", str(backdated)),
             ("Left out: merged tickets", str(merged)),
+            ("Left out: problems (measured by review dates)", str(problems_left_out)),
             ("Left out: tickets without an SLA", str(no_sla)),
             ("First response not yet decided (clock running or paused)", str(undecided_fr)),
             ("Resolution not yet decided (clock running or paused)", str(undecided_res)),
@@ -198,7 +203,8 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         description=(
             "Tickets created in the range. Met means done by the deadline; breached means done late, or not done and already "
             "overdue; % met is met out of met plus breached. The Awaiting user pause, the Awaiting approval pause (approval groups outside IT), and the Scheduled pause of an incident, major incident or problem, are already in the deadlines "
-            "(a service request's Due date does not move for a pause, so a ticket past its Due date is breached even while paused). A ticket finished without "
+            "(a service request's Due date does not move for a pause, so a ticket past its Due date is breached even while paused). "
+            "A problem has no resolution target, so its resolution is not counted here (the Incidents per Problem report shows its review dates); its first response is. A ticket finished without "
             "an email to the requester is judged by when it finished (resolving counts as the first response when there was none). "
             "A ticket that was reopened is counted once, for its first resolution against the deadline it had then; the later "
             "resolutions, and the restarted target a reopen gives it, are not counted here (the Reopen rate report counts the reopen)."
@@ -586,23 +592,37 @@ def problems(session: Session, user: User, levels: AccessContext, filters: Repor
     )
     # Open Problems first, then the most linked (the query already ordered them oldest first, and a sort is stable).
     found = sorted(found, key=lambda row: (row[0].status in FINISHED_STATUSES, -row[2]))
+    today = review_today(session, now)
+
+    def overdue(ticket) -> bool:  # an open problem whose review day has passed; a paused one waits (its date stays)
+        return ticket.status not in FINISHED_STATUSES and ticket.sla_paused_at is None and ticket.next_review_on is not None and ticket.next_review_on < today
+
+    def review_cells(ticket) -> list:
+        if ticket.status in FINISHED_STATUSES:
+            return [None, None]
+        return [ticket.next_review_on.isoformat() if ticket.next_review_on else None, "Yes" if overdue(ticket) else "No"]
+
     rows = [
-        [ticket.reference, ticket.subject, team, _type_label(ticket.status), format_moment(ticket.created_at, filters.zone), incidents, linked]
+        [ticket.reference, ticket.subject, team, _type_label(ticket.status), format_moment(ticket.created_at, filters.zone), incidents, linked,
+         *review_cells(ticket)]
         for ticket, team, linked, incidents in found
     ]
     return Report(
         title="Incidents per Problem",
-        columns=["Reference", "Subject", "Team", "Status", "Opened", "Linked incidents", "Linked tickets"],
+        columns=["Reference", "Subject", "Team", "Status", "Opened", "Linked incidents", "Linked tickets", "Next review", "Review overdue"],
         rows=rows,
         notes=[
             ("Problems listed", str(len(rows))),
             ("Open", str(sum(1 for ticket, *_ in found if ticket.status not in FINISHED_STATUSES))),
+            ("Reviews overdue", str(sum(1 for ticket, *_ in found if overdue(ticket)))),
             ("Linked incidents in all", str(sum(row[5] for row in rows))),
         ],
         description=(
             "Problems created in the date range, and every Problem that is still open. Open ones come first, the most linked "
             "first. Linked incidents are the Incidents linked under the Problem now (that you may see); Linked tickets also "
-            "counts other types. The filters apply to the Problem itself."
+            "counts other types. Next review is the date the Problem is due to be looked at again (a Problem has no resolution target); "
+            "a review is overdue once that day has passed, unless the Problem is paused (Awaiting user or Scheduled), when its date waits. "
+            "The filters apply to the Problem itself."
         ),
     )
 

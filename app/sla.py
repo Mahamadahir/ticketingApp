@@ -11,6 +11,11 @@ a service request's Scheduled does not stop it, its Due date is the target). A s
 (app/required_by.py) is measured against the end of that day in the requester's time zone
 instead of the resolution target, and the wait never moves that date.
 
+A problem has no resolution target (#424): no one can promise when a cause is found. It has a Next review date
+(`Ticket.next_review_on`, set and moved in app/problem_reviews.py) and its resolution deadline is the end of that day in the
+default time zone, so the queue, the chip and the stored deadline work as for a Due date. Its first response still comes from
+its priority. Pauses do not move a review date, as they do not move a Due date.
+
 A reopen restarts the resolution target (#355): the new deadline is the reopen time plus the type's resolution
 target (`targets_for`), counting only the time paused after the reopen, and a Due date is then no longer the target (it stays on the
 ticket). `resolution_restarted_at` holds the latest reopen. The first resolution is kept on the ticket
@@ -35,12 +40,12 @@ from sqlmodel import Session
 
 from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketEvent, TicketStatus, TicketType
 from app.settings_store import (
-    REQUIRED_BY_LEAD_DAYS, SLA_AT_RISK_PERCENT, SR_FIRST_RESPONSE_MINUTES, SR_FULFILMENT_DAYS, count_setting, get_int_setting,
+    PROBLEM_REVIEW_DAYS, REQUIRED_BY_LEAD_DAYS, SLA_AT_RISK_PERCENT, SR_FIRST_RESPONSE_MINUTES, SR_FULFILMENT_DAYS, count_setting, get_int_setting,
     sla_key,
 )
-from app.time_zones import end_of_day_for_email, valid_zone, zone_for_email
+from app.time_zones import default_zone, end_of_day_for_email, end_of_day_utc, valid_zone, zone_for_email
 from app.ticket_types import pauses_sla_for, scheduled_date
-from app.ticket_service import EVENT_PRIORITY_CHANGED, EVENT_SLA_START_CHANGED, record_event
+from app.ticket_service import EVENT_PRIORITY_CHANGED, EVENT_REVIEW_DATE_CHANGED, EVENT_SLA_START_CHANGED, record_event
 
 
 class Level(str, Enum):
@@ -103,7 +108,9 @@ def targets_for(session: Session, ticket: Ticket) -> tuple[Optional[int], Option
     """(first response minutes, resolution minutes) for a ticket by its type, each None when not tracked. The one place
     the source of the targets is decided (#420); `recalculate_deadlines` is its only caller.
 
-    - Incident and problem: from the priority (None without one).
+    - Incident: from the priority (None without one).
+    - Problem: the first response from the priority; no resolution target (None), its Next review date is the deadline
+      (`recalculate_deadlines`).
     - Major incident: from P1, whatever the priority column says.
     - Service request: first response from its kind of request, else the `sr_first_response_minutes` setting; resolution
       from the kind's fulfilment days, else the `sr_fulfilment_days` setting (a ticket with no kind of request is an
@@ -126,7 +133,8 @@ def targets_for(session: Session, ticket: Ticket) -> tuple[Optional[int], Option
         priority = Priority(ticket.priority) if ticket.priority else None
     if priority is None:
         return None, None
-    return target_minutes(session, priority, "first_response"), target_minutes(session, priority, "resolution")
+    resolution = None if ticket.type == TicketType.PROBLEM else target_minutes(session, priority, "resolution")
+    return target_minutes(session, priority, "first_response"), resolution
 
 
 def has_sla(ticket: Ticket) -> bool:
@@ -152,6 +160,37 @@ def due_date_is_target(ticket: Ticket) -> bool:
 DUE_DATE_IS_TARGET_SQL = and_(
     Ticket.type == TicketType.SERVICE_REQUEST, Ticket.due_on.is_not(None), Ticket.resolution_restarted_at.is_(None),
 )
+
+
+def review_is_target(ticket: Ticket) -> bool:
+    """Whether the ticket's Next review date is its resolution deadline (#424): a problem that has one. The one place that
+    decides it; SQL uses `REVIEW_IS_TARGET_SQL`."""
+    return ticket.type == TicketType.PROBLEM and ticket.next_review_on is not None
+
+
+REVIEW_IS_TARGET_SQL = and_(Ticket.type == TicketType.PROBLEM, Ticket.next_review_on.is_not(None))
+
+REVIEW_LEAD_DAYS = 1  # a review chip turns amber from this many days before the date (the Due date's lead days are settings; this is one fixed day)
+
+
+def review_today(session: Session, now: Optional[datetime] = None) -> date:
+    """Today's date in the default time zone, where a problem's review days end."""
+    return (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(default_zone(session))).date()
+
+
+def default_review_date(session: Session, now: Optional[datetime] = None) -> date:
+    """Today plus the `problem_review_days` setting: the Next review a problem starts with, and what Record a review offers."""
+    return review_today(session, now) + timedelta(days=count_setting(session, PROBLEM_REVIEW_DAYS))
+
+
+def target_day(ticket: Ticket) -> Optional[date]:
+    """The calendar day a dated target falls on: a service request's Due date, or a problem's Next review date; None for a
+    ticket measured by a time window."""
+    if due_date_is_target(ticket):
+        return ticket.due_on
+    if review_is_target(ticket):
+        return ticket.next_review_on
+    return None
 
 
 def resolution_start(ticket: Ticket) -> datetime:
@@ -197,7 +236,8 @@ def recalculate_deadlines(session: Session, ticket: Ticket) -> None:
     """Sets both deadlines from sla_start(ticket), the targets `targets_for` gives for the ticket's type and the time
     already spent paused. An incident or problem with no priority has none, and neither has a backdated ticket.
     A Due date replaces the resolution target (app/required_by.py): it is the end of that day in
-    the requester's time zone, so time spent paused does not move it."""
+    the requester's time zone, so time spent paused does not move it. A problem's Next review date is its deadline the
+    same way, the end of that day in the default time zone (#424)."""
     if ticket.is_backdated:
         ticket.first_response_due_at = ticket.resolution_due_at = None
         return
@@ -207,6 +247,9 @@ def recalculate_deadlines(session: Session, ticket: Ticket) -> None:
     ticket.first_response_due_at = base + timedelta(minutes=first) if first else None
     if dated:
         ticket.resolution_due_at = end_of_day_for_email(session, ticket.due_on, ticket.requester_email)
+    elif review_is_target(ticket):
+        # A problem: the end of its Next review day in the default zone; a pause does not move it.
+        ticket.resolution_due_at = end_of_day_utc(ticket.next_review_on, default_zone(session))
     else:
         # From the latest reopen when there was one, counting only the pause since.
         resolution_base = resolution_start(ticket) + timedelta(seconds=resolution_paused_seconds(ticket))
@@ -343,6 +386,13 @@ def _restart_resolution(session: Session, ticket: Ticket, now: datetime, resolve
         ticket.first_resolution_paused_seconds = ticket.sla_paused_seconds
     ticket.resolution_restarted_at = now
     ticket.resolution_restart_paused_seconds = ticket.sla_paused_seconds
+    if ticket.type == TicketType.PROBLEM and (ticket.next_review_on is None or ticket.next_review_on <= review_today(session, now)):
+        # A reopened problem needs a review date to be measured by; the old one is spent (or it never had one).
+        before, ticket.next_review_on = ticket.next_review_on, default_review_date(session, now)
+        record_event(
+            session, ticket, EVENT_REVIEW_DATE_CHANGED, "system", before.isoformat() if before else None,
+            ticket.next_review_on.isoformat(), detail="the problem was reopened",
+        )
     recalculate_deadlines(session, ticket)
 
 
@@ -389,7 +439,10 @@ def dated_target_open(ticket: Ticket) -> bool:
 
 
 def _date_which(ticket: Ticket) -> Optional[str]:
-    """What the resolution deadline is called: the requester's date where there is one, else the Due date."""
+    """What the resolution deadline is called: the requester's date where there is one, else the Due date; a problem's is
+    its review."""
+    if review_is_target(ticket):
+        return "review"
     if not due_date_is_target(ticket):
         return None
     return "required by" if ticket.required_by is not None else "due"
@@ -408,13 +461,16 @@ DatedRule = Callable[[Ticket], "tuple[int, str]"]
 
 def dated_rule(session: Session) -> DatedRule:
     """The urgency rule of a dated target (#422): amber from the start of the day `lead days` before the Due date, in the
-    requester's time zone. The lead days are the one the queue sort uses (`_clock_terms`): the request type's
+    requester's time zone (a problem's Next review date: one day before, in the default time zone). The lead days are the one the queue sort uses (`_clock_terms`): the request type's
     `queue_lead_days`, else the REQUIRED_BY_LEAD_DAYS setting. Looks each request type and requester up once."""
     default = count_setting(session, REQUIRED_BY_LEAD_DAYS)
     leads: dict[int, Optional[int]] = {}
     zones: dict[str, str] = {}
+    review_zone = default_zone(session)
 
     def rule(ticket: Ticket) -> "tuple[int, str]":
+        if review_is_target(ticket):  # a problem's review: one lead day, the default time zone (#424)
+            return REVIEW_LEAD_DAYS, review_zone
         type_id = ticket.request_type_id
         if type_id is not None and type_id not in leads:
             request_type = session.get(RequestType, type_id)
@@ -433,7 +489,8 @@ def _dated_position(ticket: Ticket, now: datetime, rule: DatedRule) -> "tuple[bo
     the Due date, and "due today" on the Due day itself, both by the date where the requester is."""
     lead, zone = rule(ticket)
     today = now.astimezone(ZoneInfo(valid_zone(zone) or "UTC")).date()
-    return today >= ticket.due_on - timedelta(days=lead), today == ticket.due_on, today
+    day = target_day(ticket)
+    return today >= day - timedelta(days=lead), today == day, today
 
 
 def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None) -> SlaView:
@@ -444,6 +501,8 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
         return SlaView("none", "")
     if ticket.status in FINISHED_STATUSES:
         due = ticket.resolution_due_at
+        if ticket.type == TicketType.PROBLEM:  # measured by review dates, not on time or late (#424)
+            return SlaView("met", "resolved") if ticket.resolved_at is not None else SlaView("none", "")
         if due is None or ticket.resolved_at is None:
             return SlaView("none", "")
         late = _aware(ticket.resolved_at) > due
@@ -460,6 +519,8 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
         due, which = ticket.resolution_due_at, _date_which(ticket) or "resolution"
     else:
         return SlaView("none", "")
+    if which == "review":
+        return _review_view(ticket, due, now, dated)
     # "required by 2026-10-30" names the date the requester gave, "due 2026-10-29" the Due date; the others name the target.
     label = f"{_date_label(ticket)}," if which in ("required by", "due") else which
     remaining = _aware(due) - now
@@ -479,6 +540,25 @@ def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
     return SlaView("ok", f"{label} due in {_span(remaining)}", due, which)
 
 
+def review_text(days: int) -> str:
+    """A problem's Next review in words, from the days left (negative: overdue): "Review in 3d", "Review due today",
+    "Review overdue 2d". The one place the wording lives (#424)."""
+    if days < 0:
+        return f"Review overdue {-days}d"
+    return "Review due today" if days == 0 else f"Review in {days}d"
+
+
+def _review_view(ticket: Ticket, due: datetime, now: datetime, dated: Optional[DatedRule]) -> SlaView:
+    """The position of a problem's Next review: amber from one day before (`dated_rule`'s lead), red once its day has ended.
+    Days are counted by the date in the default time zone, where the deadline is."""
+    rule = dated or (lambda _ticket: (REVIEW_LEAD_DAYS, "UTC"))
+    amber, today_is_the_day, local_today = _dated_position(ticket, now, rule)
+    days = (ticket.next_review_on - local_today).days
+    if _aware(due) < now:
+        return SlaView("breached", review_text(min(days, -1)), due, "review", local_today)
+    return SlaView("at_risk" if amber else "ok", review_text(max(days, 0)), due, "review", local_today, today_is_the_day)
+
+
 @dataclass
 class QueueSla:
     tone: str  # the chip tone: gray | blue | amber | red | green
@@ -496,8 +576,13 @@ def queue_sla(ticket: Ticket, view: SlaView, now: datetime) -> QueueSla:
     if view.state == "paused":
         return QueueSla("blue", f"Paused · {paused_text(ticket)}")
     if ticket.status in FINISHED_STATUSES:
+        if ticket.type == TicketType.PROBLEM:
+            return QueueSla("green", "Resolved")
         return QueueSla("red", "Missed · resolved late") if view.state == "breached" else QueueSla("green", "Met · resolved in time")
     remaining = _aware(view.due) - now
+    if view.which == "review":  # a problem: its review date, never a time window
+        tone = "red" if view.state == "breached" else ("amber" if view.state == "at_risk" else "green")
+        return QueueSla(tone, view.text, f"Next review {ticket.next_review_on.isoformat()}")
     if view.state == "breached":
         return QueueSla("red", f"Breached {_span(remaining)} ago")
     dated = view.which in ("required by", "due")
@@ -567,6 +652,17 @@ def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime],
     return SlaRow(label, "amber" if at_risk else "green", f"{_span(remaining)} left")
 
 
+def _review_row(ticket: Ticket, now: datetime, dated: Optional[DatedRule]) -> Optional[SlaRow]:
+    """A problem's Next review in the Service level card, in place of a resolution row: nothing once it is resolved or closed,
+    "Paused" while the clock is stopped (the date stays), else the chip's wording and tone."""
+    if ticket.status in FINISHED_STATUSES or ticket.resolution_due_at is None:
+        return None
+    if ticket.sla_paused_at is not None:
+        return SlaRow("Next review", "blue", f"Paused · {paused_text(ticket)}")
+    view = _review_view(ticket, ticket.resolution_due_at, now, dated)
+    return SlaRow("Next review", {"breached": "red", "at_risk": "amber"}.get(view.state, "green"), view.text)
+
+
 def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None) -> list[SlaRow]:
     """The first response and resolution rows of the ticket page's Service level card, in the same words as the
     queue. Empty when the ticket has no clock (untriaged, or backdated: those are out of SLA figures)."""
@@ -585,7 +681,9 @@ def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optiona
             and ticket.resolution_due_at is not None and _aware(ticket.resolution_due_at) > now else None
         ),
     )
-    if resolution is not None and (note := restart_note(ticket)):
+    if review_is_target(ticket):
+        resolution = _review_row(ticket, now, dated)
+    elif resolution is not None and (note := restart_note(ticket)):
         resolution.text += f" · {note}"
     rows = [
         None if unanswered else _clock_row("First response", ticket.first_response_due_at, ticket.first_responded_at, ticket,

@@ -437,6 +437,9 @@ class Ticket(SQLModel, table=True):
     # moved it, so a later change of Required by clamps it instead of recalculating it. Scheduled needs one.
     due_on: Optional[date] = Field(default=None)
     due_set_by_hand: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # A problem's Next review date (#424, app/problem_reviews.py): it has no resolution target, so its resolution deadline is
+    # the end of this day in the default time zone, and an agent chooses the next one at each review. None for every other type.
+    next_review_on: Optional[date] = Field(default=None)
     # The day an incident, major incident or problem in Scheduled comes back to Open (#372), and why. NEVER an SLA
     # target (only a service request's Due date is, `due_on`): the clock pauses while such a ticket is Scheduled.
     # Cleared when the ticket leaves Scheduled. A service request's Scheduled date is its Due date instead.
