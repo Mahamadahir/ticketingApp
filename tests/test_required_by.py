@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlmodel import select
 
-from app.models import AuditLog, RequestType, Ticket, TicketStatus, TicketType, UserRole
+from app.models import ApprovalGroup, AuditLog, RequestType, Ticket, TicketStatus, TicketType, UserRole
 from app.required_by import RequiredByError, parse_required_by
 from app.settings_store import REQUIRED_BY_LEAD_DAYS, set_setting
 from app.sla import sla_view
@@ -396,6 +396,10 @@ def test_a_dated_request_with_no_first_response_target_is_ranked_by_its_date(cli
 
 def test_the_countdown_and_pages_say_required_by(client, db_session):
     request_type = offering(db_session)
+    group = db_session.get(ApprovalGroup, request_type.approval_group_id)
+    group.pauses_sla = False  # a group of IT staff: the clock runs while it waits, so the countdown shows (#421)
+    db_session.add(group)
+    db_session.commit()
     as_requester(client)
     raise_it(client, request_type_id=request_type.id, required_by=day(5))
     ticket = last_ticket(db_session)

@@ -52,6 +52,7 @@ from app.approval_groups import (
     remove_member as remove_group_member,
     rename_group,
     set_notice,
+    set_pauses_sla,
     types_using,
 )
 from app.request_questions import (
@@ -1533,6 +1534,24 @@ def set_approval_group_notice(
         raise HTTPException(status_code=400, detail=str(error))
     if before != group.request_notice:
         log_action(session, admin.email, "approval_group", group.id, "notice_changed", group.request_notice or "(default wording)")
+    session.commit()
+    return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)
+
+
+@router.post("/approval-groups/{group_id}/pauses-sla")
+def set_approval_group_pauses_sla(
+    group_id: int,
+    pauses_sla: Optional[str] = Form(None),
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
+    group = session.get(ApprovalGroup, group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Approval group not found")
+    before = group.pauses_sla
+    set_pauses_sla(session, group, pauses_sla == "on")
+    if before != group.pauses_sla:
+        log_action(session, admin.email, "approval_group", group.id, "pauses_sla_changed", "pauses the SLA" if group.pauses_sla else "does not pause the SLA")
     session.commit()
     return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)
 

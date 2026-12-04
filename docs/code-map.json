@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
+        "revision": "a7e2c4b9d153"
+      },
+      {
         "file": "migrations/versions/a420b7c3d9e1_request_type_sla_targets.py",
         "revision": "a420b7c3d9e1"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
         "revision": "c7d2e9f1a346"
-      },
-      {
-        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
-        "revision": "b6e1c4a8d357"
       }
     ],
-    "count": 96,
+    "count": 97,
     "heads": [
       {
-        "file": "migrations/versions/a420b7c3d9e1_request_type_sla_targets.py",
-        "revision": "a420b7c3d9e1"
+        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
+        "revision": "a7e2c4b9d153"
       }
     ]
   },
@@ -385,6 +385,7 @@
         "remove_member",
         "rename_group",
         "set_notice",
+        "set_pauses_sla",
         "types_using"
       ],
       "imported_by": [
@@ -403,6 +404,7 @@
       "tests": [
         "tests/test_admin_org_pages.py",
         "tests/test_approval_groups.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",
@@ -539,6 +541,7 @@
         "app.models",
         "app.notifications",
         "app.outbox",
+        "app.sla",
         "app.subrequests",
         "app.ticket_service"
       ],
@@ -548,6 +551,7 @@
       "tables": [],
       "tests": [
         "tests/test_approval_inactive.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_email_templates.py",
@@ -3438,6 +3442,7 @@
         "tests/test_approval_bell.py",
         "tests/test_approval_groups.py",
         "tests/test_approval_inactive.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_attachment_retries.py",
@@ -5191,6 +5196,7 @@
         "save_setting",
         "save_settings_group",
         "set_approval_group_notice",
+        "set_approval_group_pauses_sla",
         "set_membership",
         "set_team_msp_handoff",
         "set_user_active",
@@ -5299,6 +5305,11 @@
           "handler": "set_approval_group_notice",
           "method": "POST",
           "path": "/admin/approval-groups/{group_id}/notice"
+        },
+        {
+          "handler": "set_approval_group_pauses_sla",
+          "method": "POST",
+          "path": "/admin/approval-groups/{group_id}/pauses-sla"
         },
         {
           "handler": "rename_approval_group",
@@ -7488,12 +7499,14 @@
         "sla_start",
         "sla_view",
         "start_clock_at",
+        "sync_approval_pause",
         "target_minutes",
         "targets_for",
         "urgency_options"
       ],
       "imported_by": [
         "app.agent_mailbox",
+        "app.approvals",
         "app.backdating",
         "app.logged_resolved",
         "app.mailbox_changes",
@@ -7523,6 +7536,7 @@
       "summary": "Priority and the SLA clock. Nothing here commits.",
       "tables": [],
       "tests": [
+        "tests/test_approval_pauses_sla.py",
         "tests/test_backdating.py",
         "tests/test_queue_page.py",
         "tests/test_requester_change.py",
@@ -8646,6 +8660,7 @@
       "tables": [],
       "tests": [
         "tests/test_acknowledged_backstop.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_auto_close_chase.py",
         "tests/test_category_admin.py",
         "tests/test_due_date.py",
@@ -8684,6 +8699,7 @@
       "file": "app/ticket_types.py",
       "functions": [
         "pauses_sla",
+        "pauses_sla_for",
         "scheduled_date",
         "takes_due_date"
       ],
@@ -9615,6 +9631,8 @@
     "tests/test_approval_groups.py",
     "tests/test_approval_groups_migration.py",
     "tests/test_approval_inactive.py",
+    "tests/test_approval_pauses_sla.py",
+    "tests/test_approval_pauses_sla_migration.py",
     "tests/test_approval_reminders.py",
     "tests/test_approvals.py",
     "tests/test_attachment_retries.py",
