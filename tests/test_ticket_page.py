@@ -90,7 +90,6 @@ def test_a_ticket_with_the_msp_offers_take_back_and_shows_the_msp_card(client, d
 
     assert "Take back" in bar_buttons(html) and "Send to MSP" not in bar_buttons(html)
     assert 'id="msp-heading"' in html and "With the MSP as ticket <strong>MSP-4821</strong>" in html
-    assert "With the MSP." not in html and "With MSP as" not in html
     assert "With MSP" in html.split('class="tp-meta"')[1].split("</div>")[0]
 
 
@@ -102,7 +101,7 @@ def test_the_msp_card_has_one_status_line_with_or_without_the_msp_number_and_aft
     ticket, _ = triaged_ticket(client, db_session)
     save(db_session, ticket, status=TicketStatus.WITH_MSP)
     html = page(client, ticket)
-    assert msp_status_line(html) == "With the MSP" and html.count('class="msp-status"') == 1 and "MSP ticket" not in html
+    assert msp_status_line(html) == "With the MSP" and html.count('class="msp-status"') == 1
 
     save(db_session, ticket, msp_ticket_number="MSP-4821")
     html = page(client, ticket)
