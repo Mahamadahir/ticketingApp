@@ -1,6 +1,7 @@
 {# The outbound mail's results (#431): swapped alone into #outbound-results by the live filter and the paging, and included by
    admin_outbound_mail.html, so the full page and the partial are one markup. #}
-{% if waiting %}<p><a class="btn" href="/admin/outbound-mail">Clear</a></p>{% endif %}
+{% from "_list_macros.html" import clear_slot %}
+{% if oob %}{{ clear_slot("outbound-clear", waiting, "/admin/outbound-mail", oob=true) }}{% endif %}
 {% if page.items %}
 <div class="table-box">
   <table class="table mail-table">

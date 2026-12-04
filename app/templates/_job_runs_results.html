@@ -1,6 +1,7 @@
 {# The job runs' results (#431): swapped alone into #job-runs-results by the live filters and the paging, and included by
    admin_job_runs.html, so the full page and the partial are one markup. #}
-{% if filtered %}<p><a class="btn" href="/admin/job-runs">Clear</a></p>{% endif %}
+{% from "_list_macros.html" import clear_slot %}
+{% if oob %}{{ clear_slot("job-runs-clear", filtered, "/admin/job-runs", oob=true) }}{% endif %}
 {% if date_error %}
 <p class="error" role="alert">{{ date_error }}</p>
 {% elif rows %}

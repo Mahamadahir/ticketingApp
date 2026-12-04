@@ -2294,7 +2294,7 @@ def _settings_page(request, session, user, group_key, q="", values=None, errors=
         request,
         "_settings_results.html" if wants_results_only(request, SETTINGS_RESULTS) else "admin_settings.html",
         {
-            "results_id": SETTINGS_RESULTS,
+            "results_id": SETTINGS_RESULTS, "oob": wants_results_only(request, SETTINGS_RESULTS),
             "groups": GROUPS,
             "group": group,
             "rows": rows,
@@ -2538,7 +2538,7 @@ def view_outbound_mail(
         request,
         "_outbound_mail_results.html" if wants_results_only(request, OUTBOUND_RESULTS) else "admin_outbound_mail.html",
         {
-            "results_id": OUTBOUND_RESULTS, "list_path": "/admin/outbound-mail",
+            "results_id": OUTBOUND_RESULTS, "oob": wants_results_only(request, OUTBOUND_RESULTS), "list_path": "/admin/outbound-mail",
             "page": rows_page, "tickets": tickets, "waiting": waiting, "mode": settings.mail_sending,
             "max_attempts": MAX_ATTEMPTS, "user": user,
         },
@@ -2682,7 +2682,7 @@ def view_job_runs(
         # A live filter: htmx does not swap a 4xx on its own; base.html's htmx:beforeSwap handler does when the answer carries HX-Retarget,
         # so the message goes into the results that way (a test pins it).
         return templates.TemplateResponse(
-            request, "_job_runs_results.html", {"date_error": message, "filtered": True, "list_path": "/admin/job-runs"},
+            request, "_job_runs_results.html", {"date_error": message, "filtered": True, "oob": True, "list_path": "/admin/job-runs"},
             status_code=400, headers={"HX-Retarget": "#" + JOB_RUNS_RESULTS, "HX-Reswap": "innerHTML"},
         )
     if start is not None:
@@ -2715,7 +2715,7 @@ def view_job_runs(
         request,
         "_job_runs_results.html" if wants_results_only(request, JOB_RUNS_RESULTS) else "admin_job_runs.html",
         {
-            "results_id": JOB_RUNS_RESULTS, "list_path": "/admin/job-runs",
+            "results_id": JOB_RUNS_RESULTS, "oob": wants_results_only(request, JOB_RUNS_RESULTS), "list_path": "/admin/job-runs",
             "page": runs_page, "rows": rows, "jobs": jobs, "outcomes": OUTCOME_LABELS, "job": job or "", "outcome": outcome or "",
             "run_now_only": run_now_only, "date_from": date_from or "", "date_to": date_to or "", "user": user,
             "filtered": bool(job or outcome in OUTCOME_LABELS or run_now_only or date_from or date_to),

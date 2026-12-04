@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Settings{% endblock %}
 {% block content %}
-{% from "_list_macros.html" import filter_bar, results %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {# The Settings page (9J). Which group a setting is in is declared with it in app/settings_store.py, never here. The search applies as it is typed
    (#431) and swaps the layout below (_settings_results.html) alone. #}
 <header class="admin-head">
@@ -14,6 +14,7 @@
   <label class="field">Find a setting
     <input type="search" name="q" value="{{ q }}" placeholder="e.g. auto-close, chase, MSP hour" />
   </label>
+  {{ clear_slot("settings-clear", q, "/admin/settings?group=" ~ group[0]) }}
 {% endcall %}
 
 {% call results(results_id) %}{% include "_settings_results.html" %}{% endcall %}

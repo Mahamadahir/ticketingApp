@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Outbound mail{% endblock %}
 {% block content %}
-{% from "_list_macros.html" import filter_bar, results %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {# 9L: the queue as a table with a state chip per email. The app has no retry or cancel route for a queued email (the worker
    retries by itself, with longer waits), so none is drawn here. #}
 <header class="admin-head">
@@ -19,6 +19,7 @@
 
 {% call filter_bar("/admin/outbound-mail", results_id, "Filter outbound mail", id="outbound-filters") %}
   <label class="field-check"><input type="checkbox" name="waiting" value="true" {{ "checked" if waiting else "" }} /> Waiting only</label>
+  {{ clear_slot("outbound-clear", waiting, "/admin/outbound-mail") }}
 {% endcall %}
 
 {% call results(results_id) %}{% include "_outbound_mail_results.html" %}{% endcall %}

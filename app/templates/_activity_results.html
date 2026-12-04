@@ -2,7 +2,8 @@
    full page and the partial are one markup. `oob` (a results-only response) also sends the tabs again, their links carry the filters. #}
 {% from "_activity_card.html" import card %}
 {% if oob %}{% include "_activity_tabs.html" %}{% endif %}
-{% if filtered %}<p><a class="btn" href="{{ clear_link }}">Clear</a></p>{% endif %}
+{% from "_list_macros.html" import clear_slot %}
+{% if oob %}{{ clear_slot("activity-clear", filtered, clear_link, oob=true) }}{% endif %}
 {% if latest %}<p><a href="{{ latest }}">&larr; Back to the latest</a></p>{% endif %}
 {% for day in timeline.days %}
 <section class="act-day" aria-labelledby="act-day-{{ loop.index }}">

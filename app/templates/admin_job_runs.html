@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Job runs{% endblock %}
 {% block content %}
-{% from "_list_macros.html" import filter_bar, results %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {# #341: every recorded run of a scheduled job, newest first. The filter bar and table are the Audit log's. The "What it did" sentence is
    built from a fixed wording per job and count key (app/job_runs.py), so it never names a person; ticket references link to the ticket. #}
 <header class="admin-head">
@@ -29,6 +29,7 @@
   <label class="field">From <input type="date" name="date_from" value="{{ date_from }}" /></label>
   <label class="field">To <input type="date" name="date_to" value="{{ date_to }}" /></label>
   <label class="field-check"><input type="checkbox" name="run_now_only" value="true" {{ "checked" if run_now_only else "" }} /> Run now only</label>
+  {{ clear_slot("job-runs-clear", filtered, "/admin/job-runs") }}
 {% endcall %}
 
 {% call results(results_id) %}{% include "_job_runs_results.html" %}{% endcall %}

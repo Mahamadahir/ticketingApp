@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_list_macros.html" import filter_bar, results %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {% block title %}Team activity{% endblock %}
 {% block content %}
 {# Team activity (#243): steps folded into cards by app/team_activity.py, newest first under day headings. From the list macros (#431) the
@@ -34,6 +34,7 @@
       </select>
     </label>
     {% endif %}
+    {{ clear_slot("activity-clear", filtered, clear_link) }}
   {% endcall %}
 
   {% call results(results_id) %}{% include "_activity_results.html" %}{% endcall %}

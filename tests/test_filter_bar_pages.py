@@ -249,3 +249,34 @@ def test_users_clear_link_says_clear(client, db_session):
 def test_the_results_partials_are_refused_to_someone_who_cannot_open_the_page(client, db_session, path, target):
     set_role(db_session, login_as(client, "agent@example.com"), UserRole.AGENT)
     assert client.get(path, headers=hx(target)).status_code == 403
+
+
+# ---- Clear sits in the filter row and follows the filters -----------------------------------------------------------
+
+
+def slot(html: str, slot_id: str) -> str:
+    match = re.search(rf'<span id="{slot_id}"[^>]*>.*?</span>', html, re.S)
+    assert match, slot_id
+    return match.group(0)
+
+
+@pytest.mark.parametrize("path,params,form_id,slot_id,target,href", [
+    ("/admin/job-runs", {"job": "chase"}, "job-runs-filters", "job-runs-clear", "job-runs-results", "/admin/job-runs"),
+    ("/admin/outbound-mail", {"waiting": "true"}, "outbound-filters", "outbound-clear", "outbound-results", "/admin/outbound-mail"),
+    ("/tickets/activity", {"kind": "events"}, "activity-filters", "activity-clear", "activity-results", "/tickets/activity"),
+    ("/admin/settings", {"q": "chase", "group": GROUPS[0][0]}, "settings-search", "settings-clear", "settings-results", f"/admin/settings?group={GROUPS[0][0]}"),
+])
+def test_clear_is_in_the_filter_row_and_comes_back_out_of_band(client, db_session, path, params, form_id, slot_id, target, href):
+    activity_world(client, db_session)
+    link = f'<a class="btn" href="{href}">Clear</a>'
+    page = client.get(path, params=params).text
+    inside = slot(form_of(page, form_id), slot_id)  # in the form's row, on the same line as the fields
+    assert link in inside and "hx-swap-oob" not in inside
+    assert link not in page.split(f'id="{target}"', 1)[1]  # and not a row of its own in the results
+
+    partial = client.get(path, params=params, headers=hx(target)).text
+    assert f'<span id="{slot_id}" hx-swap-oob="true">{link}</span>' in partial
+
+    blank = {k: ("" if k != "group" else v) for k, v in params.items() if k != "waiting"}  # an unchecked box sends nothing
+    again = client.get(path, params=blank, headers=hx(target)).text
+    assert f'<span id="{slot_id}" hx-swap-oob="true"></span>' in again  # no filter: the slot is emptied
