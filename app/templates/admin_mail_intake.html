@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Mail intake{% endblock %}
 {% block content %}
+{% from "_status_macros.html" import status_card %}
 {# 9L: status cards (subscription, catch-up, last mail received, waiting) and the table of mail set aside. Read only; the
    settings for both jobs are under Settings. #}
 <header class="admin-head">
@@ -23,14 +24,9 @@
 <p class="attention-clear" role="status"><span class="chip t-green">OK</span> No problems found.</p>
 {% endif %}
 
-<div class="intake-cards">
-  <section class="card intake-card" aria-labelledby="in-sub">
-    <div class="card-header">
-      <h2 id="in-sub">Subscription</h2>
-      {% if not subscription %}<span class="chip t-gray">Not set up</span>
-      {% elif subscription_problem %}<span class="chip t-amber">Needs attention</span>
-      {% else %}<span class="chip t-green">Healthy</span>{% endif %}
-    </div>
+<div class="status-grid">
+  {% set in_sub_chip, in_sub_tone = ("Not set up", "gray") if not subscription else ("Needs attention", "amber") if subscription_problem else ("Healthy", "green") %}
+  {% call status_card("Subscription", in_sub_chip, in_sub_tone, "in-sub") %}
     {% if subscription %}
     <dl class="dl">
       <dt>Resource</dt><dd class="mono-wrap">{{ subscription.resource|break_points }}</dd>
@@ -43,15 +39,10 @@
     {% else %}
     <p class="muted">The worker has not set up a subscription (it is off, or has not run yet).</p>
     {% endif %}
-  </section>
+  {% endcall %}
 
-  <section class="card intake-card" aria-labelledby="in-sync">
-    <div class="card-header">
-      <h2 id="in-sync">Catch-up</h2>
-      {% if not sync %}<span class="chip t-gray">Not run</span>
-      {% elif catch_up_problem %}<span class="chip t-red">Last run failed</span>
-      {% else %}<span class="chip t-green">Healthy</span>{% endif %}
-    </div>
+  {% set in_sync_chip, in_sync_tone = ("Not run", "gray") if not sync else ("Last run failed", "red") if catch_up_problem else ("Healthy", "green") %}
+  {% call status_card("Catch-up", in_sync_chip, in_sync_tone, "in-sync") %}
     {% if sync %}
     <dl class="dl">
       <dt>Last completed</dt><dd>{{ sync.last_synced_at|local_time if sync.last_synced_at else "never" }}</dd>
@@ -62,15 +53,10 @@
     {% else %}
     <p class="muted">The catch-up has not run (it is off, or has not run yet).</p>
     {% endif %}
-  </section>
-  <section class="card intake-card" aria-labelledby="in-react">
-    <div class="card-header">
-      <h2 id="in-react">Outlook reactions</h2>
-      {% if not reactions_sync %}<span class="chip t-gray">Not run</span>
-      {% elif reactions_sync.last_error %}<span class="chip t-red">Last run failed</span>
-      {% elif reactions_sync.last_warning %}<span class="chip t-amber">Format not understood</span>
-      {% else %}<span class="chip t-green">Healthy</span>{% endif %}
-    </div>
+  {% endcall %}
+
+  {% set in_react_chip, in_react_tone = ("Not run", "gray") if not reactions_sync else ("Last run failed", "red") if reactions_sync.last_error else ("Format not understood", "amber") if reactions_sync.last_warning else ("Healthy", "green") %}
+  {% call status_card("Outlook reactions", in_react_chip, in_react_tone, "in-react") %}
     {% if reactions_sync %}
     <dl class="dl">
       <dt>Last completed</dt><dd>{{ reactions_sync.last_synced_at|local_time if reactions_sync.last_synced_at else "never" }}</dd>
@@ -82,22 +68,18 @@
     {% else %}
     <p class="muted">The Outlook reactions job has not run (mail is off, or it has not run yet).</p>
     {% endif %}
-  </section>
-</div>
+  {% endcall %}
 
-<div class="intake-cards intake-numbers">
-  <section class="card intake-card" aria-labelledby="in-last">
-    <div class="card-header"><h2 id="in-last">Last mail arrived</h2></div>
-    <p class="intake-big">{{ last_arrived|local_time if last_arrived else ("Not recorded" if last_processed else "Nothing yet") }}</p>
+  {% call status_card("Last mail arrived", none, "gray", "in-last") %}
+    <p class="status-big">{{ last_arrived|local_time if last_arrived else ("Not recorded" if last_processed else "Nothing yet") }}</p>
     <p class="muted">When the newest mail reached the mailbox, as the mailbox itself says. Mail handled before this was kept has no arrival time.</p>
     <p class="muted">Last processed: {{ last_processed|local_time if last_processed else "nothing yet" }}. That is when the intake last handled a mail, which after an outage can be later than when it arrived.</p>
-  </section>
+  {% endcall %}
 
-  <section class="card intake-card" aria-labelledby="in-wait">
-    <div class="card-header"><h2 id="in-wait">Received, not yet processed</h2></div>
-    <p class="intake-big">{{ waiting }}</p>
+  {% call status_card("Received, not yet processed", none, "gray", "in-wait") %}
+    <p class="status-big">{{ waiting }}</p>
     <p class="muted">{{ waiting }} message notification{{ "" if waiting == 1 else "s" }}{% if oldest %}, the oldest from {{ oldest|local_time }}{% endif %}.</p>
-  </section>
+  {% endcall %}
 </div>
 
 <section class="mail-section" aria-labelledby="in-flood">
