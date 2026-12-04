@@ -1,6 +1,7 @@
 {# The Triage box. #}
 {% from "_tp_macros.html" import pencil, edit_form with context %}
-  {# 2. Triage: type, category, impact and urgency, and the priority worked out from them. A pencil edits a row in place. #}
+  {# 2. Triage: type, category, impact and urgency, and the priority worked out from them (none of those three for a service request,
+     which shows its kind of request instead, #423). A pencil edits a row in place. #}
   <section class="card tp-card tp-box" id="box-triage" aria-labelledby="triage-box-heading">
     <h2 id="triage-box-heading">Triage</h2>
     {% if not ticket.triaged_at %}
@@ -10,12 +11,30 @@
     <dl class="dl tp-dl">
       <dt>Type</dt>
       {% if editing == "type" %}
-      <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/type", "box-triage", "editing the type") %}
+      <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/type", "box-triage", "editing the type", type_form=true) %}
         <label>Type
           <select name="ticket_type">
             {% for type in ticket_types %}<option value="{{ type.value }}" {{ "selected" if ticket.type == type else "" }}>{{ type.label }}</option>{% endfor %}
           </select>
         </label>
+        {% if ticket.type.value == "service_request" %}
+        {# A service request has no impact or urgency; retyped to an incident or a problem it needs them (a major incident is P1). #}
+        <label data-has-priority hidden>Impact
+          <select name="impact" required disabled>
+            <option value="">Choose</option>
+            {% for value, label in impact_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <label data-has-priority hidden>Urgency
+          <select name="urgency" required disabled>
+            <option value="">Choose</option>
+            {% for value, label in urgency_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <p class="note">A service request has no impact, urgency or priority. Choosing another type asks for them (a major incident is always P1).</p>
+        {% else %}
+        <p class="note">Choosing Service request clears the impact, urgency and priority.</p>
+        {% endif %}
       {% endcall %}</dd>
       {% else %}
       <dd class="tp-val"><span>{{ ticket.type.label }}</span>{% if editable.type %}{{ pencil("box-triage", "type", "type") }}{% endif %}</dd>
@@ -38,6 +57,10 @@
       <dd class="tp-val"><span>{{ category_path or "Not set" }}</span>{% if editable.category %}{{ pencil("box-triage", "category", "category") }}{% endif %}</dd>
       {% endif %}
 
+      {% if ticket.type.value == "service_request" %}
+      {# No impact, urgency or priority: its targets come from the kind of request and its urgency is its Due date (#423). #}
+      <dt>Kind of request</dt><dd>{{ request_info[0].name if request_info else "Other request" }}{% if request_info and request_info[1] %} (approval group: {{ request_info[1].name }}){% endif %}</dd>
+      {% else %}
       {% if editing == "priority" %}
       <dt>Impact and urgency</dt>
       <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/priority", "box-triage", "editing the priority") %}
@@ -64,8 +87,7 @@
       {% endif %}
       <dt>Priority</dt>
       <dd><span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else "Not set" }}</span> <span class="muted small">{{ "a major incident is always P1" if ticket.type.value == "major_incident" else "from impact and urgency" }}</span></dd>
-      {% if request_info %}<dt>Request</dt><dd>{{ request_info[0].name }}{% if request_info[1] %} (approval group: {{ request_info[1].name }}){% endif %}</dd>
-      {% elif ticket.type.value == "service_request" %}<dt>Request</dt><dd>Other request</dd>{% endif %}
+      {% endif %}
     </dl>
     {% endif %}
   </section>

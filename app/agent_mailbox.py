@@ -41,6 +41,7 @@ from app.portal_mailbox import (
 from app.sla import recalculate_deadlines
 from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
 from app.ticket_service import EVENT_REQUEST_TYPE, record_event
+from app.ticket_types import takes_priority
 from app.time_zones import format_moment, zone_for_user
 
 log = logging.getLogger("app.people")
@@ -261,8 +262,11 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
     if len(groups) > 1:  # several requests split the ticket: say so now, not after the check has approved the form
         if ticket.split_from_id is not None:
             raise MailboxFormError("This ticket is itself a part of a split, so it cannot be split again. Set up one request on it")
-        if ticket.category_id is None or ticket.impact is None or ticket.urgency is None:
-            raise MailboxFormError("This ticket has no category, impact and urgency to give its parts, so it cannot be split")
+        if ticket.category_id is None or (takes_priority(ticket.type) and (ticket.impact is None or ticket.urgency is None)):
+            raise MailboxFormError(
+                "This ticket has no category, impact and urgency to give its parts, so it cannot be split" if takes_priority(ticket.type)
+                else "This ticket has no category to give its parts, so it cannot be split"
+            )
         limit = max_sub_tickets(session)
         if sub_ticket_count(session, ticket) + len(groups) > limit:
             raise MailboxFormError(f"These rows make {len(groups)} requests, but a ticket can have at most {limit} sub-tickets. Put the rest in another ticket")

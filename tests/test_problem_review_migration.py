@@ -4,7 +4,7 @@ untouched."""
 
 from tests.test_approval_groups_migration import REPO_ROOT, rows, scratch  # noqa: F401  (scratch is a fixture)
 
-BEFORE = "a7e2c4b9d153"
+BEFORE = "c4d8e1f5a926"
 AFTER = "b3f9d1a6e824"
 
 SEED = """

@@ -38,8 +38,8 @@ def test_the_editor_has_every_section_and_each_form_posts_to_its_existing_route(
     posted = forms(html)
     main = posted[f"/admin/request-types/{kind.id}"]
     for name in (
-        "name", "description", "icon", "is_active", "is_featured", "default_team_id", "default_category_id", "default_impact",
-        "default_urgency", "due_days_before", "queue_lead_days", "offers_required_by", "approval_group_id", "pass_percent",
+        "name", "description", "icon", "is_active", "is_featured", "default_team_id", "default_category_id",
+        "due_days_before", "queue_lead_days", "offers_required_by", "approval_group_id", "pass_percent",
         "subrequests_need_own_approval", "approvers_may_self_approve",
     ):
         assert name in main, name

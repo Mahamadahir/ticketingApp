@@ -255,7 +255,7 @@ def test_the_triage_form_hides_impact_and_urgency_for_a_major_incident(client, d
     agent(client, db_session, member_of=[team])
     response = client.get(f"/tickets/{ticket.number}?action=triage")
     assert response.status_code == 200
-    assert "Major incidents are always P1" in response.text and "data-not-major" in response.text
+    assert "Major incidents are always P1" in response.text and "data-has-priority" in response.text
 
 
 def test_retyping_to_a_major_incident_sets_p1_with_an_event_and_locks_the_priority(client, db_session):
@@ -310,7 +310,8 @@ def test_retyping_between_a_service_request_and_an_incident_works_the_deadlines_
     db_session.refresh(ticket)
     assert ticket.first_response_due_at == created + timedelta(minutes=60)
     assert ticket.resolution_due_at == created + timedelta(days=2)
-    client.post(f"/tickets/{ticket.number}/type", data={"ticket_type": "incident"})
+    # Back to an incident: it asks for the impact and urgency (#423), and the targets come from the priority again.
+    assert client.post(f"/tickets/{ticket.number}/type", data={"ticket_type": "incident", "impact": "low", "urgency": "low"}).status_code == 200
     db_session.refresh(ticket)
     assert ticket.first_response_due_at == created + timedelta(minutes=480)
 

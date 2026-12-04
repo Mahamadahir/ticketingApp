@@ -1,7 +1,7 @@
 """problems: a Next review date in place of a resolution target (#424)
 
 Revision ID: b3f9d1a6e824
-Revises: a7e2c4b9d153
+Revises: c4d8e1f5a926
 Create Date: 2026-12-04 10:00:00.000000
 
 A problem has no resolution target; its deadline is the end of its Next review day in the default time zone. Every open
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b3f9d1a6e824'
-down_revision: Union[str, Sequence[str], None] = 'a7e2c4b9d153'
+down_revision: Union[str, Sequence[str], None] = 'c4d8e1f5a926'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

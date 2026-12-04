@@ -42,6 +42,8 @@ from app.report_kit import (
     ReportFilters,
     filter_conditions,
     percent,
+    PRIORITY_NOTE,
+    SERVICE_REQUESTS,
     priority_label,
     priority_order,
     ticket_conditions,
@@ -53,6 +55,9 @@ from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL, review_today
 from app.msp_actions import EVENT_TAKEN_BACK
 from app.time_zones import format_moment
 from app.visibility import AccessContext, feedback_condition, visible_ticket_condition
+
+# Where a report lists by priority, a service request (which has none, #423) is its own line instead of falling under "None".
+PRIORITY_GROUP = case((Ticket.type == TicketType.SERVICE_REQUEST, literal(SERVICE_REQUESTS)), else_=Ticket.priority).label("priority_group")
 
 NO_TEAM = "(no team)"
 NO_CATEGORY = "(not categorised)"
@@ -155,13 +160,13 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     team_name = func.coalesce(Team.name, NO_TEAM)
     query = (
         sa_select(
-            team_name, Ticket.priority,
+            team_name, PRIORITY_GROUP,
             func.count().filter(fr_met), func.count().filter(fr_breached),
             func.count().filter(fr_has), func.count().filter(res_met),
             func.count().filter(res_breached), func.count().filter(res_has),
         )
         .select_from(Ticket).outerjoin(Team, Ticket.team_id == Team.id)
-        .where(*base, *tracked).group_by(team_name, Ticket.priority)
+        .where(*base, *tracked).group_by(team_name, PRIORITY_GROUP)
     )
     rows, totals, undecided_fr, undecided_res = [], [0] * 4, 0, 0
     for name, priority, f_met, f_bad, f_all, r_met, r_bad, r_all in session.execute(query).all():
@@ -197,6 +202,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
             ("Left out: merged tickets", str(merged)),
             ("Left out: problems (measured by review dates)", str(problems_left_out)),
             ("Left out: tickets without an SLA", str(no_sla)),
+            ("Priority", PRIORITY_NOTE),
             ("First response not yet decided (clock running or paused)", str(undecided_fr)),
             ("Resolution not yet decided (clock running or paused)", str(undecided_res)),
         ],
@@ -236,7 +242,7 @@ def times(session: Session, user: User, levels: AccessContext, filters: ReportFi
     def stats(seconds, extra, grouped: bool):
         columns = [func.count(), func.avg(seconds), func.percentile_cont(0.5).within_group(seconds)]
         if grouped:
-            query = sa_select(team_name, Ticket.priority, *columns).group_by(team_name, Ticket.priority)
+            query = sa_select(team_name, PRIORITY_GROUP, *columns).group_by(team_name, PRIORITY_GROUP)
         else:
             query = sa_select(literal("All"), literal("All"), *columns)
         query = query.select_from(Ticket).outerjoin(Team, Ticket.team_id == Team.id).where(*base, *extra)
@@ -270,7 +276,7 @@ def times(session: Session, user: User, levels: AccessContext, filters: ReportFi
         columns=["Team", "Priority", "First response: tickets", "First response: mean (minutes)", "First response: median (minutes)",
                  "Resolution: tickets", "Resolution: mean (minutes)", "Resolution: median (minutes)"],
         rows=rows,
-        notes=[("Left out: backdated tickets", str(backdated)), ("Left out: merged tickets", str(merged))],
+        notes=[("Left out: backdated tickets", str(backdated)), ("Left out: merged tickets", str(merged)), ("Priority", PRIORITY_NOTE)],
         description=(
             "Elapsed time, not working time: the SLA clock runs 24 hours a day, every day (it stops only in Awaiting user, in Awaiting approval for approval groups outside IT, and in Scheduled for an incident, major incident or problem). "
             "Tickets created in the range. Resolution time leaves out time spent in Awaiting user, in Awaiting approval (groups outside IT), and in Scheduled for an incident, major incident or problem; first response is the plain "
@@ -297,9 +303,9 @@ def backlog_age(session: Session, user: User, levels: AccessContext, filters: Re
         bucket_filters.append(and_(*conditions))
     team_name = func.coalesce(Team.name, NO_TEAM)
     query = (
-        sa_select(team_name, Ticket.priority, *[func.count().filter(f) for f in bucket_filters], func.count())
+        sa_select(team_name, PRIORITY_GROUP, *[func.count().filter(f) for f in bucket_filters], func.count())
         .select_from(Ticket).outerjoin(Team, Ticket.team_id == Team.id)
-        .where(*open_now).group_by(team_name, Ticket.priority)
+        .where(*open_now).group_by(team_name, PRIORITY_GROUP)
     )
     found = _team_priority_rows(session.execute(query).all())
     rows = [[name, priority_label(priority), *counts] for name, priority, *counts in found]
@@ -308,7 +314,7 @@ def backlog_age(session: Session, user: User, levels: AccessContext, filters: Re
         title="Backlog age",
         columns=["Team", "Priority", *[label for label, _, _ in BACKLOG_BUCKETS], "Open tickets"],
         rows=rows,
-        notes=[("As of", now.astimezone(ZoneInfo(filters.zone)).strftime("%Y-%m-%d %H:%M ") + filters.zone)],
+        notes=[("As of", now.astimezone(ZoneInfo(filters.zone)).strftime("%Y-%m-%d %H:%M ") + filters.zone), ("Priority", PRIORITY_NOTE)],
         description=(
             "Tickets that are not Resolved or Closed right now, by how long ago they were created. The date range does not "
             "apply: this is a picture of today. Tickets waiting on the user or an approval count as open."
@@ -366,7 +372,7 @@ def reopen_rate(session: Session, user: User, levels: AccessContext, filters: Re
         description=(
             "Tickets resolved in the date range (counted once each; a ticket that was split is left out and its parts counted), and how many were reopened after that, by a reply or by an "
             "agent. Reclosed is a reopened ticket closed again; 'user said thanks' is the reclose reason of that name. "
-            "The priority filter applies; the rest are as on the other reports."
+            "The priority filter applies (a service request has no priority, so a priority filter leaves it out); the rest are as on the other reports."
         ),
     )
 
@@ -513,7 +519,7 @@ def msp_handoffs(session: Session, user: User, levels: AccessContext, filters: R
             "scheduled handoff; manual is an agent using Send to MSP. Acknowledged, taken back and released count what happened "
             "to that handoff before the ticket was sent again: the MSP's acknowledgement email, IT taking the ticket back, "
             "and IT telling the MSP it is no longer needed because it was resolved or closed. Times are elapsed. The type, "
-            "category, priority and source filters apply to the ticket."
+            "category, priority and source filters apply to the ticket (a service request has no priority, so a priority filter leaves it out)."
         ),
     )
 

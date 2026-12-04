@@ -32,14 +32,14 @@ def mailbox_types(db_session):
     return db_session.exec(select(RequestType).where(RequestType.mailbox_action.is_not(None)).order_by(RequestType.id)).all()
 
 
-def test_the_seed_creates_both_types_off_with_low_low_and_no_team(db_session):
+def test_the_seed_creates_both_types_off_and_with_no_team(db_session):
     run(db_session, "upgrade")
     forwarding, access = mailbox_types(db_session)
     assert (forwarding.name, forwarding.mailbox_action, forwarding.icon) == ("Forward my mail", "forwarding", "mail")
     assert (access.name, access.mailbox_action, access.icon) == ("Give someone access to my mailbox", "full_access", "key")
     for row in (forwarding, access):
         assert row.is_active is False and row.approval_group_id is None and row.default_team_id is None and row.default_category_id is None
-        assert (row.default_impact, row.default_urgency) == ("low", "low") and row.description.strip()
+        assert row.description.strip()
 
 
 def test_running_the_seed_again_adds_nothing(db_session):
@@ -53,15 +53,15 @@ def test_an_existing_type_with_the_action_blocks_that_seed_and_is_not_touched(db
     category = create_category(db_session, team, "Mailbox")
     mine = create_request_type(
         db_session, "Mail forwarding (ours)", "Our own wording", None, 51, True,
-        defaults=TypeDefaults(team.id, category.id, "high", "medium"), mailbox_action="forwarding", icon="phone",
+        defaults=TypeDefaults(team.id, category.id), mailbox_action="forwarding", icon="phone",
     )
     db_session.commit()
-    before = (mine.name, mine.description, mine.is_active, mine.default_impact, mine.default_urgency, mine.icon, mine.default_team_id)
+    before = (mine.name, mine.description, mine.is_active, mine.icon, mine.default_team_id)
     run(db_session, "upgrade")
     rows = mailbox_types(db_session)
     assert [r.mailbox_action for r in rows] == ["forwarding", "full_access"]  # only the access type was added
     db_session.refresh(mine)
-    assert (mine.name, mine.description, mine.is_active, mine.default_impact, mine.default_urgency, mine.icon, mine.default_team_id) == before
+    assert (mine.name, mine.description, mine.is_active, mine.icon, mine.default_team_id) == before
 
 
 def test_a_type_with_the_same_name_but_no_action_blocks_the_seed_and_is_not_changed(db_session):
@@ -104,7 +104,7 @@ def test_an_inactive_mailbox_type_can_be_saved_with_no_team_or_category_but_cann
     db_session.rollback()
     team = create_team(db_session, "Service Desk")
     category = create_category(db_session, team, "Mailbox")
-    update_request_type(db_session, made, "Forward", "d", None, 51, True, defaults=TypeDefaults(team.id, category.id, "low", "low"))
+    update_request_type(db_session, made, "Forward", "d", None, 51, True, defaults=TypeDefaults(team.id, category.id))
     assert made.is_active is True and made.default_team_id == team.id
 
 
@@ -120,36 +120,14 @@ def test_the_seeded_types_have_no_approval_group_so_only_mine_is_offered(db_sess
     assert not any(offers_someone_elses(r) for r in mailbox_types(db_session))
 
 
-def test_a_blank_impact_and_urgency_are_saved_as_low_for_a_mailbox_type_only(db_session):
-    team = create_team(db_session, "Service Desk")
-    category = create_category(db_session, team, "Mailbox")
-    made = create_request_type(db_session, "Forward", "d", None, 51, True, defaults=TypeDefaults(team.id, category.id), mailbox_action="forwarding")
-    assert (made.default_impact, made.default_urgency) == ("low", "low")
-    kept = create_request_type(
-        db_session, "Access", "d", None, 51, True, defaults=TypeDefaults(team.id, category.id, "high", None), mailbox_action="full_access",
-    )
-    assert (kept.default_impact, kept.default_urgency) == ("high", "low")  # only the blank one
-    plain = create_request_type(db_session, "Ordinary", "d", None, 51, False)
-    assert (plain.default_impact, plain.default_urgency) == (None, None)
-
-
-def test_editing_a_mailbox_type_with_blank_levels_fills_low(db_session):
-    made = create_request_type(db_session, "Forward", "d", None, 51, False, mailbox_action="forwarding")
-    assert made.default_impact == made.default_urgency == "low"  # filled on create already
-    made.default_impact = made.default_urgency = None
-    db_session.add(made)
-    db_session.commit()
-    update_request_type(db_session, made, "Forward", "d", None, 51, False)
-    assert (made.default_impact, made.default_urgency) == ("low", "low")
-
-
-def test_the_editor_shows_the_help_line_under_impact_and_urgency(client, db_session):
+def test_the_editor_says_a_mailbox_type_needs_a_team_and_category_and_no_impact_or_urgency(client, db_session):
     from tests.conftest import login_as, set_role
     from app.models import UserRole
 
     set_role(db_session, login_as(client, "boss@example.com"), UserRole.SUPER_ADMIN)
     page = client.get("/admin/request-types?new=1").text
-    assert "Impact x urgency sets the priority; the SLA targets of a service request come from the two targets below, not the priority. Set all four defaults (team, category, impact, urgency) to let a request triage itself." in page
+    assert "Set both defaults (team and category) to let a request triage itself." in page
+    assert "Default impact" not in page and "Default urgency" not in page
 
 
 # ---- Needs attention ------------------------------------------------------------------------------------------------
@@ -175,7 +153,7 @@ def test_the_line_goes_once_every_such_type_has_a_team_or_is_on(db_session):
     team = create_team(db_session, "Service Desk")
     category = create_category(db_session, team, "Mailbox")
     first, second = mailbox_types(db_session)
-    update_request_type(db_session, first, first.name, first.description, None, 51, True, defaults=TypeDefaults(team.id, category.id, "low", "low"))
+    update_request_type(db_session, first, first.name, first.description, None, 51, True, defaults=TypeDefaults(team.id, category.id))
     assert len(attention(db_session)) == 1  # the other still waits
-    update_request_type(db_session, second, second.name, second.description, None, 51, False, defaults=TypeDefaults(team.id, category.id, "low", "low"))
+    update_request_type(db_session, second, second.name, second.description, None, 51, False, defaults=TypeDefaults(team.id, category.id))
     assert attention(db_session) == []

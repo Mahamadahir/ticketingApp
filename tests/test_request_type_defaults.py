@@ -1,4 +1,5 @@
-"""Request type defaults (#133): a portal request of a type with all its defaults triages itself."""
+"""Request type defaults (#133): a portal request of a type with its team and category defaults triages itself (#423: a
+service request has no impact or urgency, so a type no longer defaults them)."""
 
 import pytest
 from sqlmodel import select
@@ -22,14 +23,13 @@ from tests.test_raising import raise_it
 from tests.test_request_types import admin, form, group_of, make
 
 
-def typed(db_session, team, category, name="Laptop", impact="medium", urgency="high", group=True, **fields):
+def typed(db_session, team, category, name="Laptop", group=True, **fields):
     """A request type with the defaults set (and an approval group unless group=False)."""
     request_type = make(db_session, name) if group else make(db_session, name)
     if not group:
         request_type.approval_group_id = None
     request_type.default_team_id = team.id if team else None
     request_type.default_category_id = category.id if category else None
-    request_type.default_impact, request_type.default_urgency = impact, urgency
     for key, value in fields.items():
         setattr(request_type, key, value)
     db_session.add(request_type)
@@ -67,7 +67,7 @@ def test_a_portal_request_with_all_defaults_triages_itself_into_awaiting_approva
     ticket = only_ticket(db_session)
     assert ticket.type == TicketType.SERVICE_REQUEST and ticket.request_type_id == request_type.id
     assert (ticket.team_id, ticket.category_id) == (team.id, category.id)
-    assert (ticket.impact, ticket.urgency, ticket.priority) == ("medium", "high", "p2")
+    assert (ticket.impact, ticket.urgency, ticket.priority) == (None, None, None)  # a service request has none (#423)
     assert ticket.triaged_at is not None and ticket.triaged_by_id is None
     assert ticket.status == TicketStatus.AWAITING_APPROVAL and ticket.assigned_agent_id is None
     assert ticket.first_response_due_at is not None and ticket.resolution_due_at is not None
@@ -122,7 +122,7 @@ def test_the_team_queue_sees_it_and_it_is_not_in_the_triage_queue(client, db_ses
     assert "Triage</h3>" not in page.text
 
 
-@pytest.mark.parametrize("missing", ["default_team_id", "default_category_id", "default_impact", "default_urgency"])
+@pytest.mark.parametrize("missing", ["default_team_id", "default_category_id"])
 def test_a_type_with_incomplete_defaults_behaves_as_today(client, db_session, missing):
     team, category = world(db_session)
     request_type = typed(db_session, team, category, **{missing: None})
@@ -244,13 +244,11 @@ def test_an_admin_saves_the_defaults_and_it_is_audited(client, db_session):
 
     response = edit(
         client, request_type, default_team_id=team.id, default_category_id=category.id,
-        default_impact="low", default_urgency="medium",
     )
 
     assert response.status_code == 303
     db_session.refresh(request_type)
     assert (request_type.default_team_id, request_type.default_category_id) == (team.id, category.id)
-    assert (request_type.default_impact, request_type.default_urgency) == ("low", "medium")
     entry = db_session.exec(select(AuditLog).where(AuditLog.entity_type == "request_type", AuditLog.action == "edited")).one()
     assert "defaults" in entry.detail and "Service Desk" in entry.detail and "Hardware" in entry.detail
     page = client.get(f"/admin/request-types?type={request_type.id}").text  # the editor (9K)
@@ -262,10 +260,10 @@ def test_blank_defaults_clear_them(client, db_session):
     request_type = typed(db_session, team, category)
     admin(client, db_session)
 
-    edit(client, request_type, default_team_id="", default_category_id="", default_impact="", default_urgency="")
+    edit(client, request_type, default_team_id="", default_category_id="")
 
     db_session.refresh(request_type)
-    assert (request_type.default_team_id, request_type.default_category_id, request_type.default_impact) == (None, None, None)
+    assert (request_type.default_team_id, request_type.default_category_id) == (None, None)
 
 
 def test_a_new_type_can_be_created_with_defaults(client, db_session):
@@ -276,35 +274,31 @@ def test_a_new_type_can_be_created_with_defaults(client, db_session):
     client.post(
         "/admin/request-types",
         data={**form(group), "name": "Dock", "is_active": "on", "default_team_id": team.id,
-              "default_category_id": category.id, "default_impact": "low", "default_urgency": "low"},
+              "default_category_id": category.id},
         follow_redirects=False,
     )
 
     created = db_session.exec(select(RequestType).where(RequestType.name == "Dock")).one()
-    assert created.default_category_id == category.id and created.default_urgency == "low"
+    assert created.default_category_id == category.id and created.default_team_id == team.id
 
 
 @pytest.mark.parametrize(
     "bad",
-    ["inactive_category", "other_team", "no_such_team", "bad_impact", "bad_urgency"],
+    ["inactive_category", "other_team", "no_such_team"],
 )
 def test_defaults_get_the_same_checks_as_triage(client, db_session, bad):
     team, category = world(db_session)
     request_type = make(db_session, "Laptop")
     admin(client, db_session)
-    fields = {"default_team_id": team.id, "default_category_id": category.id, "default_impact": "low", "default_urgency": "low"}
+    fields = {"default_team_id": team.id, "default_category_id": category.id}
     if bad == "inactive_category":
         category.is_active = False
         db_session.add(category)
         db_session.commit()
     elif bad == "other_team":
         fields["default_team_id"] = create_team(db_session, "Network").id
-    elif bad == "no_such_team":
-        fields["default_team_id"] = 9999
-    elif bad == "bad_impact":
-        fields["default_impact"] = "huge"
     else:
-        fields["default_urgency"] = "huge"
+        fields["default_team_id"] = 9999
 
     response = edit(client, request_type, **fields)
 
@@ -320,7 +314,7 @@ def test_a_category_with_no_team_is_refused(db_session):
     with pytest.raises(RequestTypeError):
         update_request_type(
             db_session, request_type, "Laptop", "", request_type.approval_group_id, 51, True,
-            defaults=TypeDefaults(None, orphan.id, None, None),
+            defaults=TypeDefaults(None, orphan.id),
         )
 
 
@@ -357,27 +351,25 @@ def agent_in(client, db_session, team):
 
 def test_picking_a_kind_prefills_the_types_defaults_out_of_band(client, db_session):
     team, category = world(db_session)
-    request_type = typed(db_session, team, category, impact="high", urgency="low")
+    request_type = typed(db_session, team, category)
     agent_in(client, db_session, team)
 
     html = client.get(f"/tickets/triage-dates?request_type_id={request_type.id}").text
 
     assert 'id="triage-dates"' in html
-    assert 'name="impact" id="triage-impact"' in html and 'value="high" selected' in html
-    assert 'value="low" selected' in html
+    assert 'id="triage-impact"' not in html and 'id="triage-urgency"' not in html  # a service request has neither (#423)
     assert f'value="{category.id}" selected' in html
     assert 'id="triage-agent" hx-swap-oob="true"' in html and "Ann" in html
 
 
-def test_a_type_with_some_defaults_prefills_only_those(client, db_session):
+def test_a_type_with_only_a_team_prefills_no_category(client, db_session):
     team, category = world(db_session)
-    request_type = typed(db_session, None, None, impact="high", urgency=None)
+    request_type = typed(db_session, team, None)
     agent_in(client, db_session, team)
 
     html = client.get(f"/tickets/triage-dates?request_type_id={request_type.id}").text
 
-    assert 'id="triage-impact"' in html
-    assert 'id="triage-urgency"' not in html and 'id="triage-category"' not in html
+    assert 'id="triage-category"' not in html and 'id="triage-impact"' not in html
 
 
 def test_a_type_without_defaults_or_none_chosen_prefills_nothing(client, db_session):
@@ -391,7 +383,7 @@ def test_a_type_without_defaults_or_none_chosen_prefills_nothing(client, db_sess
 
 def test_a_switched_off_category_is_not_prefilled(client, db_session):
     team, category = world(db_session)
-    request_type = typed(db_session, team, category, impact=None, urgency=None)
+    request_type = typed(db_session, team, category)
     category.is_active = False
     db_session.add(category)
     db_session.commit()
@@ -411,17 +403,14 @@ def test_the_triage_form_still_renders_its_selects(client, db_session):
 
     html = client.get(f"/tickets/{ticket.number}?action=triage").text
 
-    assert 'name="impact" id="triage-impact" required' in html
+    assert 'name="impact" id="triage-impact" required disabled' in html  # a service request: drawn hidden and not sent (#423)
     assert 'name="category_id" id="triage-category"' in html and 'hx-get="/tickets/agents-for-category"' in html
     assert 'hx-swap-oob' not in html
 
 
-def test_the_agent_can_change_the_prefilled_values_when_triaging(client, db_session):
+def test_an_agent_triages_a_typed_service_request_without_impact_and_urgency(client, db_session):
     team, category = world(db_session)
-    request_type = typed(db_session, None, None, impact="high", urgency="high")
-    request_type.default_impact = request_type.default_urgency = None
-    db_session.add(request_type)
-    db_session.commit()
+    request_type = typed(db_session, None, None)
     login_as(client, "jo@example.com")
     raise_it(client, request_type_id=request_type.id)
     ticket = only_ticket(db_session)
@@ -430,26 +419,24 @@ def test_the_agent_can_change_the_prefilled_values_when_triaging(client, db_sess
 
     client.post(
         f"/tickets/{ticket.number}/triage",
-        data={"ticket_type": "service_request", "impact": "low", "urgency": "low", "category_id": category.id},
+        data={"ticket_type": "service_request", "category_id": category.id},
     )
 
     db_session.expire_all()
-    assert db_session.get(Ticket, ticket.id).priority == "p4"
+    triaged = db_session.get(Ticket, ticket.id)
+    assert triaged.triaged_at is not None and (triaged.impact, triaged.urgency, triaged.priority) == (None, None, None)
+    assert triaged.first_response_due_at is not None and triaged.resolution_due_at is not None  # from the kind of request
 
 
 def test_picking_a_kind_does_not_overwrite_what_the_agent_already_chose(client, db_session):
     team, category = world(db_session)
-    request_type = typed(db_session, team, category, impact="high", urgency="high")
+    request_type = typed(db_session, team, category)
     other = create_category(db_session, team, "Software")
     agent_in(client, db_session, team)
 
-    html = client.get(
-        f"/tickets/triage-dates?request_type_id={request_type.id}&impact=low&category_id={other.id}"
-    ).text
+    html = client.get(f"/tickets/triage-dates?request_type_id={request_type.id}&category_id={other.id}").text
 
-    assert 'id="triage-impact"' not in html and 'id="triage-category"' not in html
-    assert 'id="triage-agent"' not in html
-    assert 'id="triage-urgency"' in html
+    assert 'id="triage-category"' not in html and 'id="triage-agent"' not in html
 
 
 def test_a_switched_off_default_category_stays_chosen_on_the_edit_form_and_saving_says_why(client, db_session):
@@ -467,7 +454,6 @@ def test_a_switched_off_default_category_stays_chosen_on_the_edit_form_and_savin
     # Saving with it still chosen is refused with the reason, rather than the default being wiped.
     response = edit(
         client, request_type, default_team_id=team.id, default_category_id=category.id,
-        default_impact="medium", default_urgency="high",
     )
     assert response.status_code == 400 and "no longer in use" in response.text
     db_session.refresh(request_type)

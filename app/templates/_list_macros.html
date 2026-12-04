@@ -41,9 +41,9 @@
 {% endmacro %}
 
 {# The priority chip: neutral gray for every priority, P1 in bold, so colour means time only (the Time to breach chip and
-   the row stripe); a ticket with none says Untriaged or None. #}
+   the row stripe); a ticket with none says Untriaged, or a dash (a service request has no priority, #423). #}
 {% macro priority_chip(ticket) %}
-<span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "None") }}</span>
+<span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "–") }}</span>
 {%- endmacro %}
 
 {# The wrapper htmx swaps. The body is the results template, which the full page and the results-only response share. #}

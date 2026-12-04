@@ -178,13 +178,13 @@ def test_an_admin_adds_edits_orders_and_deletes_templates_with_audit(client, db_
     admin(client, db_session)
 
     added = post_template(
-        client, request_type, it, laptops, impact="low", urgency="medium", due_days_before="5",
+        client, request_type, it, laptops, due_days_before="5",
         conditions="Department = Finance\nNeeds a laptop = yes",
     )
     assert added.status_code == 303
     [made] = db_session.exec(select(RequestSubTemplate)).all()
-    assert (made.subject_pattern, made.team_id, made.category_id, made.impact, made.urgency, made.due_days_before) == (
-        "Laptop for {Name}", it.id, laptops.id, "low", "medium", 5,
+    assert (made.subject_pattern, made.team_id, made.category_id, made.due_days_before) == (
+        "Laptop for {Name}", it.id, laptops.id, 5,
     )
     assert made.condition_groups == [[condition(department.id, "equals", "Finance"), condition(laptop.id, "equals", "yes")]]
     second = post_template(client, request_type, it, laptops, subject_pattern="Phone for {Name}")
@@ -230,7 +230,6 @@ def test_only_someone_who_may_manage_request_templates_manages_the_templates(cli
     ({"team_id": ""}, "Choose the team"),
     ({"assignee": "parent", "conditions": "Shoe size = 9"}, "Cannot read the condition"),
     ({"due_days_before": "400"}, "from 0 to 365"),
-    ({"impact": "enormous"}, "Choose the impact"),
 ])
 def test_a_template_that_does_not_hold_together_is_refused(client, db_session, fields, message):
     request_type, _, _, _, it, laptops = starter(db_session)
@@ -300,7 +299,7 @@ def test_a_request_needing_no_approval_makes_its_sub_requests_at_triage(client, 
         assert sub.split_from_id == parent.id and sub.requester_email == "jo@example.com" and sub.source == parent.source
         assert (sub.team_id, sub.category_id) == (it.id, laptops.id)
         assert sub.triaged_at is not None and sub.status == TicketStatus.OPEN and sub.assigned_agent_id is None
-        assert (sub.impact, sub.urgency) == (parent.impact, parent.urgency)  # from the parent when the template has none
+        assert (sub.impact, sub.urgency, sub.priority) == (None, None, None)  # a service request has none (#423)
     assert [e.to_value for e in events(db_session, parent, "subrequest_created")] == [s.tag for s in subs]
     assert all(len(events(db_session, s, "split_from")) == 1 for s in subs)
     [audit] = db_session.exec(select(AuditLog).where(AuditLog.action == "subrequests_created")).all()
@@ -311,11 +310,11 @@ def test_a_request_needing_no_approval_makes_its_sub_requests_at_triage(client, 
 def test_what_a_template_sets_is_what_the_sub_request_gets(client, db_session):
     request_type, name, _, _, it, laptops = starter(db_session)
     other_type = make(db_session, "Laptop request")
-    template(db_session, request_type, it, laptops, "Laptop for {Name}", impact="high", urgency="low", sub_request_type_id=other_type.id)
+    template(db_session, request_type, it, laptops, "Laptop for {Name}", sub_request_type_id=other_type.id)
     login_as(client, "jo@example.com")
     raise_starter(client, request_type, name)
     [sub] = subs_of(db_session, parent_of(db_session))
-    assert (sub.impact, sub.urgency, sub.request_type_id) == ("high", "low", other_type.id)
+    assert (sub.impact, sub.urgency, sub.priority, sub.request_type_id) == (None, None, None, other_type.id)
 
 
 def test_nothing_is_made_when_no_template_applies_or_there_are_none(client, db_session):
@@ -763,7 +762,7 @@ def test_an_agent_raising_a_request_with_a_category_makes_the_sub_requests_too(c
     category = db_session.exec(select(Category).where(Category.name == "Hardware")).one()
     agent_of(client, db_session, desk)
     response = raise_it(
-        client, subject="A new starter", for_email="walkin@example.com", category_id=category.id, impact="low", urgency="low",
+        client, subject="A new starter", for_email="walkin@example.com", category_id=category.id,
         request_type_id=request_type.id, **{f"q_{name.id}": "Ann Lee"},
     )
     assert response.status_code == 204
@@ -782,18 +781,6 @@ def test_a_skipped_one_says_what_was_wrong_not_that_the_category_cannot_be_taken
     raise_starter(client, request_type, name)
     [skipped] = events(db_session, parent_of(db_session), "subrequest_skipped")
     assert "no longer available" in skipped.detail and "category" not in skipped.detail
-
-
-def test_a_stored_impact_that_is_no_level_cannot_be_saved(client, db_session):
-    """The database keeps a template's impact to the levels (ck_requestsubtemplate_impact), so the skip for a bad stored
-    value in app/subrequests.py is now only a safety net."""
-    request_type, name, _, _, it, laptops = starter(db_session)
-    bad = template(db_session, request_type, it, laptops, "Bad {Name}")
-    bad.impact = "enormous"
-    db_session.add(bad)
-    with pytest.raises(IntegrityError, match="ck_requestsubtemplate_impact"):
-        db_session.commit()
-    db_session.rollback()
 
 
 def test_a_question_named_in_a_subject_cannot_be_deleted_or_renamed_but_can_be_switched_off(db_session):

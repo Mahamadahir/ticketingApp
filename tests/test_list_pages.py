@@ -61,7 +61,7 @@ def test_chips_use_the_one_status_and_priority_markup():
     T.priority, T.triaged_at = None, None
     assert ">Untriaged</span>" in render("{{ priority_chip(t) }}", t=T)
     T.triaged_at = NOW
-    assert ">None</span>" in render("{{ priority_chip(t) }}", t=T)
+    assert ">–</span>" in render("{{ priority_chip(t) }}", t=T)  # a dash: a service request has no priority (#423)
     T.merged_into_id = 7
     assert "Merged into INC-7" in render("{{ status_chip(t, refs) }}", t=T, refs={7: "INC-7"})
     assert "Awaiting user" in render("{{ status_chip(t) }}", t=T)  # a page without the references shows the status
