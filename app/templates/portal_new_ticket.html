@@ -35,7 +35,7 @@
       <p class="error" role="alert">{{ mailbox_not_available }}</p>
     </div>
     {% else %}
-    <form class="nr-form card" method="post" action="/portal/new" enctype="multipart/form-data"
+    <form class="nr-form card" data-type-form method="post" action="/portal/new" enctype="multipart/form-data"
           hx-post="/portal/new" hx-encoding="multipart/form-data" hx-target="#flash" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
       <div class="nr-form-head">
         <h2>2. {{ chosen_title }}</h2>
@@ -77,7 +77,7 @@
           <p class="note">{{ "They are set to be told by email that you raised this for them, unless they have turned that off in their own notification settings (the ticket records which). No email is sent yet: sending starts when mail is connected." if tell_requester else "They will not be emailed about this (switched off in Settings)." }}</p>
 
           <h4>Classify and assign now (optional)</h4>
-          <p class="note">A ticket you already understand can skip the triage queue. Choose a category, impact and urgency together.</p>
+          <p class="note">A ticket you already understand can skip the triage queue. Choose a category, and for an incident or a problem the impact and urgency, together. A service request has no impact or urgency (its urgency is its Needed by date), and a major incident is always P1.</p>
           <label>Type (a kind of request chosen above makes it a service request whatever this says)
             <select name="ticket_type">
               {% for type in ticket_types %}<option value="{{ type.value }}">{{ type.label }}</option>{% endfor %}
@@ -89,14 +89,14 @@
               {% for option, label in category_options %}<option value="{{ option.id }}">{{ label }}</option>{% endfor %}
             </select>
           </label>
-          <label>Impact
-            <select name="impact">
+          <label data-has-priority {{ "hidden" if chosen else "" }}>Impact
+            <select name="impact" {{ "disabled" if chosen else "" }}>
               <option value="">-</option>
               {% for level in levels %}<option value="{{ level.value }}">{{ impact_labels[level] }}</option>{% endfor %}
             </select>
           </label>
-          <label>Urgency
-            <select name="urgency">
+          <label data-has-priority {{ "hidden" if chosen else "" }}>Urgency
+            <select name="urgency" {{ "disabled" if chosen else "" }}>
               <option value="">-</option>
               {% for level in levels %}<option value="{{ level.value }}">{{ urgency_labels[level] }}</option>{% endfor %}
             </select>
@@ -108,7 +108,7 @@
           <h4>Fixed in person? (optional)</h4>
           <p class="note">
             If this was reported and fixed before you logged it, say when (in your time zone, {{ viewer_zone() }}, up to 30 days back). A ticket with a
-            resolved time is created already resolved, needs a category, impact and urgency, and has no SLA. (A
+            resolved time is created already resolved, needs a category (and, for an incident or a problem, impact and urgency), and has no SLA. (A
             request that needs approval cannot be logged as already resolved: it waits for its approvers first.) Leave
             Reported blank with a Resolved time and it is taken to have been reported at that moment.
           </p>
@@ -130,4 +130,5 @@
     {% endif %}
   </div>
 </div>
+{% if is_agent %}<script src="{{ static_url('triage-type.js') }}"></script>{% endif %}
 {% endblock %}

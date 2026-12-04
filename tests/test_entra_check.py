@@ -360,8 +360,8 @@ def test_a_template_cannot_name_an_inactive_agent(client, db_session):
     db_session.commit()
     category = create_category(db_session, team)
     with pytest.raises(TemplateError, match="active agent"):
-        _check_template(db_session, request_type, "Laptop", team.id, category.id, None, None, None, inactive.id, False, None)
-    _check_template(db_session, request_type, "Laptop", team.id, category.id, None, None, None, active.id, False, None)
+        _check_template(db_session, request_type, "Laptop", team.id, category.id, None, inactive.id, False, None)
+    _check_template(db_session, request_type, "Laptop", team.id, category.id, None, active.id, False, None)
 
 
 def test_a_mention_of_an_inactive_agent_tells_nobody(client, db_session):

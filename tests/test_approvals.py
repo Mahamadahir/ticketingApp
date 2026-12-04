@@ -581,10 +581,10 @@ def test_a_request_waiting_for_approval_cannot_be_split(client, db_session):
     assert response.status_code == 400 and "waiting for approval" in response.text
 
 
-def test_the_clock_keeps_running_while_waiting(client, db_session):
+def test_the_clock_stops_while_waiting_for_a_group_that_pauses_the_sla(client, db_session):
     person(client, db_session, "boss@example.com")
     ticket = raised_and_triaged(client, db_session, request_type(db_session, ["boss@example.com"]))
-    assert ticket.sla_paused_at is None and ticket.resolution_due_at is not None
+    assert ticket.sla_paused_at is not None and ticket.resolution_due_at is not None  # on by default (#421)
 
 
 def test_a_super_admin_can_waive_the_approval_and_agents_cannot(client, db_session):

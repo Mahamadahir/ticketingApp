@@ -58,7 +58,7 @@ def world(db_session, directory):
     team = create_team(db_session, "Service Desk")
     category = create_category(db_session, team, "Mailbox")
     group = group_of(db_session, "Mailbox access approvers", (IT1, IT2))
-    defaults = TypeDefaults(team.id, category.id, "low", "low")
+    defaults = TypeDefaults(team.id, category.id)
     forwarding = create_request_type(db_session, "Forward my mail", "", group.id, 51, defaults=defaults, mailbox_action="forwarding", any_one_approver=True)
     access = create_request_type(db_session, "Mailbox access", "", group.id, 51, defaults=defaults, mailbox_action="full_access", any_one_approver=True)
     no_group = create_request_type(db_session, "Forward (own only)", "", None, 51, defaults=defaults, mailbox_action="forwarding")
@@ -548,7 +548,7 @@ def test_the_admin_editor_saves_the_group_and_any_one_approver_on_a_mailbox_type
     admin(client, db_session)
     base = {
         "name": "Forward my mail", "pass_percent": 51, "is_active": "on", "mailbox_action": "forwarding", "approval_group_id": world.group.id,
-        "default_team_id": world.team.id, "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data=base, follow_redirects=False).status_code == 303
     db_session.refresh(world.forwarding)
@@ -567,7 +567,7 @@ def test_a_mailbox_type_still_follows_the_mailbox_rules_when_the_percent_is_not_
     admin(client, db_session)
     base = {
         "name": "Forward my mail", "is_active": "on", "mailbox_action": "forwarding", "pass_percent": "", "any_one_approver": "on",
-        "default_team_id": world.team.id, "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data={**base, "approval_group_id": ""}, follow_redirects=False).status_code == 303
     db_session.refresh(world.forwarding)
@@ -679,7 +679,7 @@ def test_only_a_super_admin_changes_who_approves_a_mailbox_type(client, db_sessi
     db_session.commit()
     base = {
         "name": "Forward my mail", "pass_percent": 51, "is_active": "on", "mailbox_action": "forwarding", "approval_group_id": world.group.id,
-        "default_team_id": world.team.id, "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data=base).status_code == 403  # any_one_approver switched off
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data={**base, "any_one_approver": "on"}, follow_redirects=False).status_code == 303

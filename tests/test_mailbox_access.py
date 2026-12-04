@@ -42,7 +42,7 @@ def world(db_session):
     category = create_category(db_session, team, "Mailbox")
     request_type = create_request_type(
         db_session, "Give someone access to my mailbox", "Full access or Send As", None, 52,
-        defaults=TypeDefaults(team.id, category.id, "low", "low"), mailbox_action="full_access",
+        defaults=TypeDefaults(team.id, category.id), mailbox_action="full_access",
     )
     db_session.commit()
     db_session.refresh(request_type)
@@ -266,7 +266,7 @@ def test_another_permission_or_a_later_span_is_not_an_overlap(client, db_session
 def test_a_forwarding_in_the_span_is_not_an_overlap_for_access(client, db_session, world, friend):
     signed_in(client, db_session)
     forwarding_type = create_request_type(
-        db_session, "Forward my mail", "", None, 53, defaults=TypeDefaults(world.team.id, world.category.id, "low", "low"), mailbox_action="forwarding",
+        db_session, "Forward my mail", "", None, 53, defaults=TypeDefaults(world.team.id, world.category.id), mailbox_action="forwarding",
     )
     db_session.commit()
     end_date, end_time = later(30)

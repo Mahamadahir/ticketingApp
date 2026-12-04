@@ -54,31 +54,31 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
+        "revision": "c4d8e1f5a926"
+      },
+      {
+        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
+        "revision": "a7e2c4b9d153"
+      },
+      {
+        "file": "migrations/versions/a420b7c3d9e1_request_type_sla_targets.py",
+        "revision": "a420b7c3d9e1"
+      },
+      {
         "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
         "revision": "f3a9c2d7e481"
       },
       {
         "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
         "revision": "d8a3f5b1c209"
-      },
-      {
-        "file": "migrations/versions/c7d2e9f1a346_merge_tickets.py",
-        "revision": "c7d2e9f1a346"
-      },
-      {
-        "file": "migrations/versions/b6e1c4a8d357_ticket_forward_fingerprint.py",
-        "revision": "b6e1c4a8d357"
-      },
-      {
-        "file": "migrations/versions/b372c1a9d4e7_ticket_types_scheduled_for.py",
-        "revision": "b372c1a9d4e7"
       }
     ],
-    "count": 95,
+    "count": 98,
     "heads": [
       {
-        "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
-        "revision": "f3a9c2d7e481"
+        "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
+        "revision": "c4d8e1f5a926"
       }
     ]
   },
@@ -232,6 +232,7 @@
       ],
       "imports": [
         "app.activity",
+        "app.emergency",
         "app.identity",
         "app.linked_identities",
         "app.models",
@@ -282,8 +283,10 @@
         "app.models",
         "app.people_directory",
         "app.portal_mailbox",
+        "app.sla",
         "app.splitting",
         "app.ticket_service",
+        "app.ticket_types",
         "app.time_zones"
       ],
       "module": "app.agent_mailbox",
@@ -292,7 +295,8 @@
       "tables": [],
       "tests": [
         "tests/test_agent_mailbox.py",
-        "tests/test_agent_mailbox_multi.py"
+        "tests/test_agent_mailbox_multi.py",
+        "tests/test_sla_targets.py"
       ]
     },
     {
@@ -383,6 +387,7 @@
         "remove_member",
         "rename_group",
         "set_notice",
+        "set_pauses_sla",
         "types_using"
       ],
       "imported_by": [
@@ -401,6 +406,7 @@
       "tests": [
         "tests/test_admin_org_pages.py",
         "tests/test_approval_groups.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",
@@ -537,6 +543,7 @@
         "app.models",
         "app.notifications",
         "app.outbox",
+        "app.sla",
         "app.subrequests",
         "app.ticket_service"
       ],
@@ -546,6 +553,7 @@
       "tables": [],
       "tests": [
         "tests/test_approval_inactive.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_email_templates.py",
@@ -1023,6 +1031,7 @@
       "summary": "Break-glass accounts (#163): two local super admins that are not anyone's Entra account, so there is",
       "tables": [],
       "tests": [
+        "tests/test_admin_emergency_password.py",
         "tests/test_break_glass.py",
         "tests/test_entra_check.py",
         "tests/test_outage_mode.py",
@@ -1548,12 +1557,14 @@
       "functions": [
         "attempt_emergency_login",
         "check_new_password",
+        "issue_for",
         "may_hold_one",
         "needs_one",
         "set_password",
         "start_emergency_session"
       ],
       "imported_by": [
+        "app.admin_people",
         "app.mail",
         "app.routers.admin",
         "app.routers.auth",
@@ -1573,6 +1584,7 @@
       "summary": "Emergency passwords (#164): what an agent sets in advance and uses only while outage mode is on",
       "tables": [],
       "tests": [
+        "tests/test_admin_emergency_password.py",
         "tests/test_outage_mode.py"
       ]
     },
@@ -3422,6 +3434,7 @@
         "tests/test_action_links.py",
         "tests/test_activity_log.py",
         "tests/test_admin.py",
+        "tests/test_admin_emergency_password.py",
         "tests/test_admin_frame.py",
         "tests/test_admin_mail_pages.py",
         "tests/test_admin_org_pages.py",
@@ -3436,6 +3449,7 @@
         "tests/test_approval_bell.py",
         "tests/test_approval_groups.py",
         "tests/test_approval_inactive.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_attachment_retries.py",
@@ -3515,6 +3529,7 @@
         "tests/test_queue_page.py",
         "tests/test_queue_requester_assignee_sort.py",
         "tests/test_queue_status_sort.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_raising.py",
         "tests/test_reactions.py",
         "tests/test_reopening.py",
@@ -3540,9 +3555,11 @@
         "tests/test_signin_pages.py",
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
+        "tests/test_sla_targets.py",
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_sso_cancel.py",
         "tests/test_status_follows_conversation.py",
         "tests/test_subject_access.py",
@@ -4063,6 +4080,7 @@
       "summary": "Outage mode (#164): the switch that lets agents sign in with an emergency password while Entra is down.",
       "tables": [],
       "tests": [
+        "tests/test_admin_emergency_password.py",
         "tests/test_admin_frame.py",
         "tests/test_admin_system_log_pages.py",
         "tests/test_outage_mode.py",
@@ -4458,6 +4476,7 @@
         "app.storage",
         "app.subrequests",
         "app.ticket_service",
+        "app.ticket_types",
         "app.triage"
       ],
       "module": "app.raising",
@@ -4746,7 +4765,8 @@
       "tests": [
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",
-        "tests/test_reports.py"
+        "tests/test_reports.py",
+        "tests/test_sr_no_priority.py"
       ]
     },
     {
@@ -4899,7 +4919,6 @@
         "app.models",
         "app.request_icons",
         "app.request_questions",
-        "app.sla",
         "app.subrequests",
         "app.triage"
       ],
@@ -4921,7 +4940,8 @@
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
         "tests/test_request_types.py",
-        "tests/test_schema_values.py"
+        "tests/test_schema_values.py",
+        "tests/test_sla_targets.py"
       ]
     },
     {
@@ -5157,6 +5177,7 @@
         "edit_thanks_rule",
         "edit_treat_as_empty",
         "edit_type_question",
+        "issue_emergency_password",
         "list_approval_groups",
         "list_canned",
         "list_categories",
@@ -5188,6 +5209,7 @@
         "save_setting",
         "save_settings_group",
         "set_approval_group_notice",
+        "set_approval_group_pauses_sla",
         "set_membership",
         "set_team_msp_handoff",
         "set_user_active",
@@ -5248,7 +5270,6 @@
         "app.scheduled_jobs",
         "app.sessions",
         "app.settings_store",
-        "app.sla",
         "app.subrequests",
         "app.subscriptions",
         "app.teams",
@@ -5296,6 +5317,11 @@
           "handler": "set_approval_group_notice",
           "method": "POST",
           "path": "/admin/approval-groups/{group_id}/notice"
+        },
+        {
+          "handler": "set_approval_group_pauses_sla",
+          "method": "POST",
+          "path": "/admin/approval-groups/{group_id}/pauses-sla"
         },
         {
           "handler": "rename_approval_group",
@@ -5641,6 +5667,11 @@
           "handler": "clear_user_object_id",
           "method": "POST",
           "path": "/admin/users/{user_id}/clear-oid"
+        },
+        {
+          "handler": "issue_emergency_password",
+          "method": "POST",
+          "path": "/admin/users/{user_id}/emergency-password"
         },
         {
           "handler": "set_membership",
@@ -7368,6 +7399,7 @@
         "tests/test_acknowledged_backstop.py",
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
+        "tests/test_admin_emergency_password.py",
         "tests/test_admin_request_types_page.py",
         "tests/test_admin_settings.py",
         "tests/test_agent_mailbox.py",
@@ -7417,6 +7449,7 @@
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_presence.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_raising.py",
         "tests/test_reactions.py",
         "tests/test_reply_files.py",
@@ -7428,6 +7461,7 @@
         "tests/test_scheduled_jobs.py",
         "tests/test_sessions.py",
         "tests/test_sla.py",
+        "tests/test_sla_targets.py",
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
@@ -7452,6 +7486,7 @@
       "classes": [
         "Level",
         "Priority",
+        "PriorityLocked",
         "QueueSla",
         "SlaRow",
         "SlaStartError",
@@ -7462,11 +7497,16 @@
         "apply_impact_urgency",
         "at_risk_percent",
         "breach_order",
+        "clear_priority",
+        "dated_rule",
+        "dated_target_open",
         "describe_priority",
         "due_date_is_target",
         "follow_type_change",
+        "has_sla",
         "header_sla",
         "impact_options",
+        "make_major_incident_p1",
         "note_first_response",
         "on_status_change",
         "paused_text",
@@ -7482,20 +7522,22 @@
         "sla_start",
         "sla_view",
         "start_clock_at",
+        "sync_approval_pause",
         "target_minutes",
+        "targets_for",
         "urgency_options"
       ],
       "imported_by": [
+        "app.agent_mailbox",
+        "app.approvals",
         "app.backdating",
         "app.logged_resolved",
         "app.mailbox_changes",
         "app.messages",
         "app.raising",
         "app.reports",
-        "app.request_types",
         "app.requester_change",
         "app.required_by",
-        "app.routers.admin",
         "app.routers.portal",
         "app.routers.tickets",
         "app.splitting",
@@ -7515,8 +7557,10 @@
       "summary": "Priority and the SLA clock. Nothing here commits.",
       "tables": [],
       "tests": [
+        "tests/test_approval_pauses_sla.py",
         "tests/test_backdating.py",
         "tests/test_queue_page.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
         "tests/test_required_by.py",
         "tests/test_resolution.py",
@@ -7524,6 +7568,8 @@
         "tests/test_schema_values.py",
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
+        "tests/test_sla_targets.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_types.py",
@@ -7581,6 +7627,7 @@
         "app.sla",
         "app.thanks_rules",
         "app.ticket_service",
+        "app.ticket_types",
         "app.triage"
       ],
       "module": "app.splitting",
@@ -8324,6 +8371,7 @@
         "tests/test_filter_bar_pages.py",
         "tests/test_htmx_partials.py",
         "tests/test_list_pages.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_reply_files.py",
         "tests/test_ticket_page.py"
       ]
@@ -8429,6 +8477,7 @@
       "tables": [],
       "tests": [
         "tests/test_forward_join.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -8638,6 +8687,7 @@
       "tables": [],
       "tests": [
         "tests/test_acknowledged_backstop.py",
+        "tests/test_approval_pauses_sla.py",
         "tests/test_auto_close_chase.py",
         "tests/test_category_admin.py",
         "tests/test_due_date.py",
@@ -8658,7 +8708,9 @@
         "tests/test_requester_change.py",
         "tests/test_resolution.py",
         "tests/test_sla_reopen.py",
+        "tests/test_sla_targets.py",
         "tests/test_split_family.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_subject_access.py",
         "tests/test_subrequests.py",
         "tests/test_teams.py",
@@ -8675,15 +8727,20 @@
       "file": "app/ticket_types.py",
       "functions": [
         "pauses_sla",
+        "pauses_sla_for",
         "scheduled_date",
-        "takes_due_date"
+        "takes_due_date",
+        "takes_priority"
       ],
       "imported_by": [
+        "app.agent_mailbox",
         "app.due_today",
         "app.messages",
+        "app.raising",
         "app.required_by",
         "app.routers.tickets",
         "app.sla",
+        "app.splitting",
         "app.subrequests",
         "app.ticket_service",
         "app.triage"
@@ -8776,6 +8833,7 @@
         "tests/test_msp.py",
         "tests/test_msp_mail.py",
         "tests/test_portal_home.py",
+        "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
         "tests/test_schema_values.py",
         "tests/test_time_zones.py"
@@ -8858,6 +8916,7 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_escalation_tidy.py",
+        "tests/test_sr_no_priority.py",
         "tests/test_ticket_types.py"
       ]
     },
@@ -9591,6 +9650,7 @@
     "tests/test_action_links.py",
     "tests/test_activity_log.py",
     "tests/test_admin.py",
+    "tests/test_admin_emergency_password.py",
     "tests/test_admin_frame.py",
     "tests/test_admin_mail_pages.py",
     "tests/test_admin_org_pages.py",
@@ -9606,6 +9666,8 @@
     "tests/test_approval_groups.py",
     "tests/test_approval_groups_migration.py",
     "tests/test_approval_inactive.py",
+    "tests/test_approval_pauses_sla.py",
+    "tests/test_approval_pauses_sla_migration.py",
     "tests/test_approval_reminders.py",
     "tests/test_approvals.py",
     "tests/test_attachment_retries.py",
@@ -9691,6 +9753,7 @@
     "tests/test_queue_page.py",
     "tests/test_queue_requester_assignee_sort.py",
     "tests/test_queue_status_sort.py",
+    "tests/test_queue_urgency_colour.py",
     "tests/test_raising.py",
     "tests/test_reactions.py",
     "tests/test_reopening.py",
@@ -9719,9 +9782,11 @@
     "tests/test_signin_pages.py",
     "tests/test_sla.py",
     "tests/test_sla_reopen.py",
+    "tests/test_sla_targets.py",
     "tests/test_split_before_triage.py",
     "tests/test_split_family.py",
     "tests/test_splitting.py",
+    "tests/test_sr_no_priority.py",
     "tests/test_sso_cancel.py",
     "tests/test_static.py",
     "tests/test_status_follows_conversation.py",

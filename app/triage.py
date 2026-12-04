@@ -25,7 +25,10 @@ from app.models import (
     TicketType,
     User,
 )
-from app.sla import Level, apply_impact_urgency, describe_priority, follow_type_change, recalculate_deadlines
+from app.sla import (
+    Level, apply_impact_urgency, clear_priority, describe_priority, follow_type_change, make_major_incident_p1,
+    recalculate_deadlines, set_impact_urgency,
+)
 from app.ticket_service import (
     EVENT_ASSIGNED,
     EVENT_CATEGORY_CHANGED,
@@ -39,7 +42,7 @@ from app.ticket_service import (
     record_event,
     set_status,
 )
-from app.ticket_types import takes_due_date
+from app.ticket_types import takes_due_date, takes_priority
 from app.request_questions import QuestionError, drop_other_answers, save_answers
 from app.visibility import team_members
 
@@ -48,12 +51,26 @@ class TriageError(ValueError):
     """A reason triage or re-assignment cannot go ahead, worded for the user."""
 
 
-def change_type(session: Session, ticket: Ticket, new_type: TicketType, actor_email: str) -> None:
+NEEDS_IMPACT_URGENCY = "Choose the impact and urgency"
+
+
+def change_type(
+    session: Session, ticket: Ticket, new_type: TicketType, actor_email: str,
+    impact: Optional[Level] = None, urgency: Optional[Level] = None,
+) -> None:
     """Changes the ticket's type. The number stays, so links and email subjects keep
-    working; only the display prefix follows the type (INC-12 shows as SR-12)."""
+    working; only the display prefix follows the type (INC-12 shows as SR-12).
+    A service request has no impact, urgency or priority (#423): becoming one clears them (an event records the old
+    priority), and a triaged service request becoming any other type needs `impact` and `urgency` (TriageError without them),
+    except a major incident, which is P1. An untriaged ticket is given its priority by triage itself."""
     if new_type == ticket.type:
         return
     old_type = ticket.type
+    if (
+        takes_priority(new_type) and not takes_priority(old_type) and ticket.triaged_at is not None
+        and new_type != TicketType.MAJOR_INCIDENT and (impact is None or urgency is None)
+    ):
+        raise TriageError(NEEDS_IMPACT_URGENCY)
     if (
         new_type == TicketType.SERVICE_REQUEST and ticket.status == TicketStatus.SCHEDULED and ticket.scheduled_for is not None
     ):
@@ -68,6 +85,14 @@ def change_type(session: Session, ticket: Ticket, new_type: TicketType, actor_em
     session.add(ticket)
     record_event(session, ticket, EVENT_TYPE_CHANGED, actor_email, old_type.value, new_type.value)
     _follow_type_dates(session, ticket, old_type, actor_email)
+    if not takes_priority(new_type):
+        clear_priority(session, ticket, actor_email)
+    elif new_type == TicketType.MAJOR_INCIDENT:
+        # Always P1 (#420), with an event unless it is being triaged; retyping away later keeps High/High and unlocks it.
+        make_major_incident_p1(session, ticket, actor_email)
+    elif not takes_priority(old_type) and ticket.triaged_at is not None:
+        # A service request retyped: it is given the impact and urgency asked for, with an event.
+        set_impact_urgency(session, ticket, impact, urgency, actor_email, "the type changed from service request")
     if new_type != TicketType.SERVICE_REQUEST and ticket.request_type_id is not None:
         # No longer a service request, so no longer one of the catalogue's kinds (and its
         # approvers have nothing to approve).
@@ -177,8 +202,8 @@ def triage_ticket(
     *,
     ticket_type: TicketType,
     category: Category,
-    impact: Level,
-    urgency: Level,
+    impact: Optional[Level] = None,
+    urgency: Optional[Level] = None,
     assignee: Optional[User] = None,
     request_type: Optional[RequestType] = None,
     automatic_from: Optional[RequestType] = None,
@@ -187,7 +212,9 @@ def triage_ticket(
     answers_required: bool = True,
 ) -> None:
     """Classifies an untriaged ticket and moves it from New to Open. The category
-    decides the team; the type may change (the number does not); impact and urgency give the priority and start the SLA deadlines.
+    decides the team; the type may change (the number does not); impact and urgency give the priority and start the SLA deadlines
+    of every type but a service request, which has neither (they are ignored for it: its targets come from its kind of
+    request) and a major incident, which is always P1. Any other type needs both (TriageError).
     Assigning is optional and independent. `request_type` is the kind of request chosen for a service request
     (None leaves it as it was); it is set before the approvers are looked up, so it decides whether approval is needed.
     `actor` None is the system: a portal request whose type has all its defaults triages itself (`automatic_from` is that
@@ -213,6 +240,10 @@ def triage_ticket(
     assignee = _assignee_for(session, team_id, assignee)
 
     now = datetime.now(timezone.utc)
+    if ticket_type == TicketType.MAJOR_INCIDENT:
+        impact = urgency = Level.HIGH  # a major incident is always P1: what was chosen is ignored
+    elif takes_priority(ticket_type) and (impact is None or urgency is None):
+        raise TriageError(NEEDS_IMPACT_URGENCY)
     change_type(session, ticket, ticket_type, actor_email)
     if request_type is not None and request_type.id != ticket.request_type_id:
         if ticket.type != TicketType.SERVICE_REQUEST:
@@ -244,12 +275,16 @@ def triage_ticket(
     ticket.updated_at = now
     session.add(ticket)
     # No priority event: the triaged event below carries the first priority.
-    apply_impact_urgency(session, ticket, impact, urgency)
+    if takes_priority(ticket_type):
+        apply_impact_urgency(session, ticket, impact, urgency)
+    else:
+        ticket.impact = ticket.urgency = ticket.priority = None  # a service request has none
+    recalculate_deadlines(session, ticket)  # a service request's targets come from its kind of request, not the priority
 
     record_event(
         session, ticket, EVENT_TRIAGED, actor_email,
         to_value=path_of(session, category),
-        detail=f"{ticket_type.value}, team {new_team.name}, {describe_priority(ticket)}"
+        detail=f"{ticket_type.value}, team {new_team.name}" + (f", {describe_priority(ticket)}" if ticket.priority else "")
         + (f"; triaged automatically from request type {automatic_from.name}" if automatic_from is not None else ""),
     )
     if previous_team is None or previous_team.id != team_id:

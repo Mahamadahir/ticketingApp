@@ -64,7 +64,7 @@ from app.requester_change import NotAllowed, RequesterChangeError, change_reques
 from app.request_questions import QuestionError, answer_rows, form_rows, save_answers
 from app.request_types import active_request_types, request_type_of
 from app.subrequests import TemplateError, after_triage as make_subrequests, answers_changed_note, pending_subjects, preview as preview_subrequests
-from app.ticket_types import scheduled_date, takes_due_date
+from app.ticket_types import scheduled_date, takes_due_date, takes_priority
 from app.required_by import (
     RequiredByError,
     apply_form_dates,
@@ -140,12 +140,15 @@ from app.sla import (
     urgency_options,
     Level,
     at_risk_percent,
+    dated_rule,
     describe_priority,
     breach_order,
     queue_order,
     header_sla,
     queue_sla,
     sla_rows,
+    MAJOR_INCIDENT_LOCKED,
+    PriorityLocked,
     set_impact_urgency,
     sla_view,
 )
@@ -201,7 +204,7 @@ SORT_BREACH = "breach"  # ?sort=breach; blank is the queue order
 # select and the intro line use, and the direction a first click gives. Blank sort is the queue order, never in here.
 SORTS = {
     "number": ("Ticket number", "desc"),  # newest first
-    "priority": ("Priority", "asc"),  # P1 first; untriaged (no priority) last whichever way
+    "priority": ("Priority", "asc"),  # P1 first; no priority (untriaged, and every service request) last whichever way
     "updated": ("Last updated", "desc"),  # most recently updated first
     SORT_BREACH: ("Time to breach", "asc"),  # soonest first
     "reported": ("Reported", "desc"),  # newest first; reported_at, which backdating can set earlier than created_at
@@ -240,7 +243,7 @@ def _sort_order(sort: str, direction: str, lead_days: int):
 
 SORT_WORDS = {  # the intro line's wording of each sort and direction
     ("number", "desc"): "ticket number, newest first", ("number", "asc"): "ticket number, oldest first",
-    ("priority", "asc"): "priority, P1 first, untriaged tickets last", ("priority", "desc"): "priority, lowest first, untriaged tickets last",
+    ("priority", "asc"): "priority, P1 first, tickets with no priority last", ("priority", "desc"): "priority, lowest first, tickets with no priority last",
     ("updated", "desc"): "last updated, most recent first", ("updated", "asc"): "last updated, oldest first",
     ("reported", "desc"): "reported, newest first", ("reported", "asc"): "reported, oldest first",
     ("requester", "asc"): "requester, A to Z", ("requester", "desc"): "requester, Z to A",
@@ -278,7 +281,7 @@ def _count(session: Session, query) -> int:
     return session.exec(select(func.count()).select_from(query.subquery())).one()
 
 
-def _queue_figures(session: Session, user: User, visible, now: datetime, threshold: int) -> dict:
+def _queue_figures(session: Session, user: User, visible, now: datetime, threshold: int, dated=None) -> dict:
     """The queue's header and tab counts. Every figure counts only tickets this person can see, with no search or
     filter applied, and each tab's count is the size of the list its link opens."""
     everything = select(Ticket.id)
@@ -292,7 +295,7 @@ def _queue_figures(session: Session, user: User, visible, now: datetime, thresho
     )
     if visible is not None:
         clocked = clocked.where(visible)
-    states = [sla_view(t, now, threshold).state for t in session.exec(clocked).all()]
+    states = [sla_view(t, now, threshold, dated).state for t in session.exec(clocked).all()]
     untriaged = _count(session, open_tickets.where(Ticket.triaged_at.is_(None)))
     return {
         "breached": states.count("breached"),
@@ -382,10 +385,11 @@ def list_tickets(
     )
     now = datetime.now(timezone.utc)
     threshold = at_risk_percent(session)
-    views = {t.id: sla_view(t, now, threshold) for t in tickets_page.items}
+    dated = dated_rule(session)
+    views = {t.id: sla_view(t, now, threshold, dated) for t in tickets_page.items}
     results_only = wants_results_only(request, RESULTS_TARGET)
     # The header figures and tab counts ignore the filters, so a results-only swap leaves them alone (and skips the queries).
-    figures = None if results_only else _queue_figures(session, user, visible, now, threshold)
+    figures = None if results_only else _queue_figures(session, user, visible, now, threshold, dated)
     category_ids = {t.category_id for t in tickets_page.items if t.category_id}
     categories_by_id = (
         {c.id: path_of(session, c) for c in session.exec(select(Category).where(Category.id.in_(category_ids))).all()}
@@ -760,8 +764,6 @@ def triage_dates(
     due_reason: str = "",
     has_due: bool = False,
     ticket_type: str = "",
-    impact: str = "",
-    urgency: str = "",
     category_id: str = "",
     number: Optional[int] = None,
     user: User = Depends(require_roles(*AGENT_ROLES)),
@@ -771,7 +773,7 @@ def triage_dates(
     Required by only when the kind offers it, Due always. What was typed is kept."""
     chosen = optional_int(request_type_id)
     request_type = session.get(RequestType, chosen) if chosen is not None else None
-    prefill = _type_defaults(session, request_type, impact, urgency, category_id) if request_type is not None else None
+    prefill = _type_defaults(session, request_type, category_id) if request_type is not None else None
     # The kind's form questions go with it; "Leave as is" shows the ticket's own kind with the answers it has.
     ticket = _get_ticket(session, number, user, Access.READ) if number is not None else None
     type_id = request_type.id if request_type is not None else (ticket.request_type_id if ticket is not None else None)
@@ -790,25 +792,18 @@ def _form_is_service_request(ticket: Optional[Ticket], chosen_type: str) -> bool
     return ticket is not None and ticket.type == TicketType.SERVICE_REQUEST
 
 
-def _type_defaults(
-    session: Session, request_type: RequestType, impact: str = "", urgency: str = "", category_id: str = ""
-) -> Optional[dict]:
-    """What choosing this kind of request fills in on the triage form (#133): the impact, urgency and category the
-    type has defaults for, but only into a box the agent has not already filled in (the form is sent with the call).
+def _type_defaults(session: Session, request_type: RequestType, category_id: str = "") -> Optional[dict]:
+    """What choosing this kind of request fills in on the triage form (#133): the category the type has a default for, but
+    only into a box the agent has not already filled in (the form is sent with the call).
     A category that has since been switched off is not offered. None when there is nothing to fill in."""
     category = session.get(Category, request_type.default_category_id) if request_type.default_category_id else None
     if category is not None and (category_id.strip() or not is_selectable(session, category)):
         category = None
-    default_impact = None if impact.strip() else request_type.default_impact
-    default_urgency = None if urgency.strip() else request_type.default_urgency
-    if not (default_impact or default_urgency or category):
+    if category is None:
         return None
     team_id = team_id_for(session, category) if category is not None else None
     return {
-        "impact": default_impact, "urgency": default_urgency,
         "category_id": category.id if category is not None else None,
-        "impact_options": impact_options(),
-        "urgency_options": urgency_options(),
         "category_options": selectable(session), "members": team_members(session, team_id),
     }
 
@@ -827,14 +822,25 @@ def _triage_dates(
     )
 
 
+def _levels(ticket_type: TicketType, impact: Optional[str], urgency: Optional[str]) -> tuple[Optional[Level], Optional[Level]]:
+    """The impact and urgency a form sent, as levels, for a type that has them (an incident or a problem: both are needed, 422
+    without). A major incident is P1 and a service request has no priority (#423), so for those whatever was sent is ignored."""
+    if not takes_priority(ticket_type) or ticket_type == TicketType.MAJOR_INCIDENT:
+        return None, None
+    try:
+        return Level((impact or "").strip()), Level((urgency or "").strip())
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Choose the impact and urgency")
+
+
 @router.post("/{number}/triage", response_class=HTMLResponse)
 @card_errors("triage")
 def triage(
     number: int,
     request: Request,
     ticket_type: TicketType = Form(...),
-    impact: Level = Form(...),
-    urgency: Level = Form(...),
+    impact: Optional[str] = Form(None),
+    urgency: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
     agent_id: Optional[str] = Form(None),
     new_category_name: Optional[str] = Form(None, max_length=200),
@@ -851,7 +857,9 @@ def triage(
     session: Session = Depends(get_session),
 ):
     """Classifies a New ticket: type and category (which picks the team), and
-    optionally assigns it. Assignment is not required; the team can pick it up."""
+    optionally assigns it. Assignment is not required; the team can pick it up. A major incident is always P1 (#420) and a
+    service request has no priority (#423): their impact and urgency are not asked for, and are ignored when sent; any other
+    type needs both."""
     ticket = _get_ticket(session, number, user, Access.READ)
     # Lock the row and re-read it, so two people triaging at once cannot both pass
     # the check below: the second waits, then sees it is already triaged.
@@ -860,6 +868,7 @@ def triage(
         raise HTTPException(status_code=400, detail="This ticket has already been triaged")
     if not may_triage(user, ticket, access_context(session, user)):
         raise NoTicketAccess()
+    level_impact, level_urgency = _levels(ticket_type, impact, urgency)
 
     try:
         if new_category_name and new_category_name.strip():
@@ -886,7 +895,7 @@ def triage(
             raise HTTPException(status_code=400, detail="Choose a kind of request from the list")
         triage_ticket(
             session, ticket, user, ticket_type=ticket_type, category=category,
-            impact=impact, urgency=urgency, assignee=assignee, request_type=request_type, answers=answers,
+            impact=level_impact, urgency=level_urgency, assignee=assignee, request_type=request_type, answers=answers,
         )
         # The dates after triage, as it may have changed the kind of request; the boxes are optional.
         apply_form_dates(session, ticket, user.email, required_by, due_on, due_reason)
@@ -920,6 +929,10 @@ def change_priority(
     ticket = _get_ticket(session, number, user)
     if ticket.triaged_at is None:
         raise HTTPException(status_code=400, detail="Triage the ticket first; triage sets its priority")
+    if ticket.type == TicketType.MAJOR_INCIDENT:
+        raise HTTPException(status_code=400, detail=MAJOR_INCIDENT_LOCKED)
+    if not takes_priority(ticket.type):
+        raise HTTPException(status_code=400, detail="A service request has no priority")
     if ticket.status in FINISHED_STATUSES:
         # A finished ticket's SLA result must not be rewritable after the fact.
         raise HTTPException(status_code=400, detail="A resolved or closed ticket's priority can no longer be changed")
@@ -927,7 +940,11 @@ def change_priority(
         reason = clean_reason(reason, "priority")
     except TriageError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    if set_impact_urgency(session, ticket, impact, urgency, user.email, reason):
+    try:
+        changed = set_impact_urgency(session, ticket, impact, urgency, user.email, reason)
+    except PriorityLocked as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    if changed:
         ticket.updated_at = datetime.now(timezone.utc)
         log_action(session, user.email, "ticket", ticket.id, "priority_changed", f"{describe_priority(ticket)}: {reason}")
         session.commit()
@@ -972,11 +989,15 @@ def edit_type(
     number: int,
     request: Request,
     ticket_type: TicketType = Form(...),
+    impact: Optional[str] = Form(None),
+    urgency: Optional[str] = Form(None),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
     """Changes the type of a triaged, unfinished ticket the agent works, from the Triage box (#254). The number never changes
-    (only the reference prefix follows the type). A ticket event (`change_type`) and an audit entry record it."""
+    (only the reference prefix follows the type). A ticket event (`change_type`) and an audit entry record it. Retyping a
+    service request to an incident or a problem asks for the impact and urgency in the same form (#423); retyping to a
+    service request clears them."""
     ticket = _get_ticket(session, number, user)
     if ticket.triaged_at is None:
         raise HTTPException(status_code=400, detail="Triage the ticket first; triage sets its type")
@@ -985,8 +1006,10 @@ def edit_type(
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
         raise HTTPException(status_code=400, detail="The type cannot be changed while the request waits for approval")
     previous = ticket.type
+    needs_levels = not takes_priority(previous) and takes_priority(ticket_type)
+    level_impact, level_urgency = _levels(ticket_type, impact, urgency) if needs_levels else (None, None)
     try:
-        change_type(session, ticket, ticket_type, user.email)
+        change_type(session, ticket, ticket_type, user.email, level_impact, level_urgency)
     except TriageError as error:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(error))
@@ -2793,7 +2816,7 @@ def _fill_edit_state(ctx: dict, session: Session, ticket: Ticket, user: User, le
     )
     can_set_due = may_set_due(user, ticket, levels)
     editable = {
-        "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage, "status": can_edit_status,
+        "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage and takes_priority(ticket.type) and ticket.type != TicketType.MAJOR_INCIDENT, "status": can_edit_status,
         "due": can_set_due, "required_by": can_set_required_by, "requester": may_change_requester(user, ticket, levels),
     }
     shown_files = ticket_files(session, user, levels, ticket) if files else []
@@ -2832,9 +2855,10 @@ def _fill_triage_box(ctx: dict, session: Session, ticket: Ticket) -> None:
 def _fill_sla(ctx: dict, session: Session, ticket: Ticket, now: datetime) -> None:
     """The clocks the header chip and the Service level box draw."""
     at_risk = at_risk_percent(session)
-    sla_now = sla_view(ticket, now, at_risk)
+    dated = dated_rule(session)
+    sla_now = sla_view(ticket, now, at_risk, dated)
     ctx.update(
-        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk),
+        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk, dated),
         acknowledged=acknowledged_views(session, [ticket], now).get(ticket.id),
     )
 

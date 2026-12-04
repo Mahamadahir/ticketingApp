@@ -47,7 +47,7 @@ def world(db_session):
     category = create_category(db_session, team, "Mailbox")
     request_type = create_request_type(
         db_session, "Forward my mail", "Send my mail to a colleague", None, 51,
-        defaults=TypeDefaults(team.id, category.id, "low", "low"), mailbox_action="forwarding",
+        defaults=TypeDefaults(team.id, category.id), mailbox_action="forwarding",
     )
     db_session.commit()
     db_session.refresh(request_type)
@@ -141,19 +141,19 @@ def test_a_type_with_an_action_may_have_an_approval_group_for_someone_elses_mail
     update_request_type(db_session, world.type, "Forward my mail", "", group.id, 51, True)
     assert offers_someone_elses(world.type)
     other = create_request_type(
-        db_session, "Other", "", group.id, 51, defaults=TypeDefaults(world.team.id, world.category.id, "low", "low"), mailbox_action="forwarding",
+        db_session, "Other", "", group.id, 51, defaults=TypeDefaults(world.team.id, world.category.id), mailbox_action="forwarding",
     )
     assert other.approval_group_id == group.id
     with pytest.raises(RequestTypeError, match="at least one member"):  # an active type with a group still needs someone to ask
         create_request_type(
             db_session, "Empty", "", create_group(db_session, "Nobody").id, 51,
-            defaults=TypeDefaults(world.team.id, world.category.id, "low", "low"), mailbox_action="forwarding",
+            defaults=TypeDefaults(world.team.id, world.category.id), mailbox_action="forwarding",
         )
 
 
-def test_a_type_with_an_action_needs_all_four_defaults(db_session, world):
-    # (a blank impact or urgency is filled with Low, #325; the team and category are the admin's choice)
-    for partial in (TypeDefaults(None, world.category.id, "low", "low"), TypeDefaults(world.team.id, None, "low", "low")):
+def test_a_type_with_an_action_needs_both_defaults(db_session, world):
+    # (the team and category are the admin's choice; a service request has no impact or urgency, #423)
+    for partial in (TypeDefaults(None, world.category.id), TypeDefaults(world.team.id, None)):
         with pytest.raises(RequestTypeError, match="triage itself"):
             update_request_type(db_session, world.type, "Forward my mail", "", None, 51, True, defaults=partial)
     with pytest.raises(RequestTypeError, match="triage itself"):
@@ -178,7 +178,7 @@ def test_the_admin_editor_sets_the_action_and_may_save_a_group(client, db_sessio
     group = group_of(db_session, "Managers")
     base = {
         "name": "Forward my mail", "pass_percent": 51, "is_active": "on", "mailbox_action": "forwarding",
-        "default_team_id": world.team.id, "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.type.id}", data={**base, "approval_group_id": group.id}, follow_redirects=False).status_code == 303
     db_session.expire_all()
@@ -204,7 +204,7 @@ def test_only_a_super_admin_changes_the_action(client, db_session, world):
     db_session.commit()
     base = {
         "name": "Forward my mail", "pass_percent": 51, "is_active": "on", "default_team_id": world.team.id,
-        "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.type.id}", data={**base, "mailbox_action": ""}).status_code == 403
     # leaving it as it is (what the disabled editor posts back) is allowed

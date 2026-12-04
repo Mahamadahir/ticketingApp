@@ -80,6 +80,15 @@ def set_notice(session: Session, group: ApprovalGroup, notice: Optional[str]) ->
     return group
 
 
+def set_pauses_sla(session: Session, group: ApprovalGroup, pauses: bool) -> ApprovalGroup:
+    """Whether the SLA clock stops while a request waits for this group (#421). Only rounds that start later copy it:
+    a request already waiting keeps the switch it started with."""
+    group.pauses_sla = pauses
+    session.add(group)
+    session.flush()
+    return group
+
+
 def all_groups(session: Session) -> list[ApprovalGroup]:
     return list(session.exec(select(ApprovalGroup).order_by(func.lower(ApprovalGroup.name))).all())
 

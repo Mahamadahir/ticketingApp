@@ -1,8 +1,8 @@
 """Automatic sub-requests: templates on a request type (#118 part 2). Nothing here commits.
 
 An admin gives a request type sub-request templates (`RequestSubTemplate`): New starter makes New laptop, New phone
-and New account. Each names the team and category of the sub-request, optionally its kind of request, impact and
-urgency, a subject pattern using the form answers ("Laptop for {Name}"), a named agent or "the parent's assignee",
+and New account. Each names the team and category of the sub-request, optionally its kind of request,
+a subject pattern using the form answers ("Laptop for {Name}"), a named agent or "the parent's assignee",
 and "due N days before the parent's Required by". A template can have conditions on the answers, in groups: every
 condition of a group must hold (AND) and the template applies when any group does (OR); no groups means always.
 The operators are equals, not equals, is one of and is answered, evaluated on the ticket's `TicketAnswer` rows
@@ -48,7 +48,7 @@ from app.notifications import notify_subrequests_created
 from app.request_questions import answers_of, clean_value, display_value, questions_for, QuestionError
 from app.required_by import sub_request_due
 from app.ticket_types import takes_due_date
-from app.sla import Level, recalculate_deadlines
+from app.sla import recalculate_deadlines
 from app.splitting import (
     SplitError,
     lock_ticket,
@@ -234,7 +234,7 @@ def all_templates_by_type(session: Session) -> dict[int, list[RequestSubTemplate
 
 def _check_template(
     session: Session, request_type: RequestType, pattern: str, team_id: Optional[int], category_id: Optional[int],
-    sub_type_id: Optional[int], impact: Optional[str], urgency: Optional[str], assignee_id: Optional[int],
+    sub_type_id: Optional[int], assignee_id: Optional[int],
     parent_assignee: bool, due_days: Optional[int], keep_assignee_id: Optional[int] = None,
 ) -> str:
     pattern = (pattern or "").strip()
@@ -260,9 +260,6 @@ def _check_template(
             raise TemplateError("That kind of request does not exist")
         if sub_type.id == request_type.id:
             raise TemplateError("A sub-request cannot be of the same kind as the request it comes from")
-    for value, label in ((impact, "impact"), (urgency, "urgency")):
-        if value is not None and value not in {level.value for level in Level}:
-            raise TemplateError(f"Choose the {label} from the list")
     if assignee_id is not None and parent_assignee:
         raise TemplateError("Name an agent or choose the parent's assignee, not both")
     if assignee_id is not None and assignee_id != keep_assignee_id:  # an assignee who has since left may stay while other things are edited
@@ -277,13 +274,13 @@ def _check_template(
 def save_template(
     session: Session, request_type: RequestType, template: Optional[RequestSubTemplate], *,
     subject_pattern: str, team_id: Optional[int], category_id: Optional[int], sub_request_type_id: Optional[int] = None,
-    impact: Optional[str] = None, urgency: Optional[str] = None, assignee_id: Optional[int] = None,
+    assignee_id: Optional[int] = None,
     assign_to_parent_assignee: bool = False, due_days_before: Optional[int] = None, conditions_text: Optional[str] = None,
     is_active: bool = True,
 ) -> RequestSubTemplate:
     """Creates (`template` None) or updates a template on the request type. Raises TemplateError."""
     pattern = _check_template(
-        session, request_type, subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency,
+        session, request_type, subject_pattern, team_id, category_id, sub_request_type_id,
         assignee_id, assign_to_parent_assignee, due_days_before,
         keep_assignee_id=template.assignee_id if template is not None else None,
     )
@@ -297,7 +294,7 @@ def save_template(
             subject_pattern=pattern, team_id=team_id, category_id=category_id,
         )
     template.subject_pattern, template.team_id, template.category_id = pattern, team_id, category_id
-    template.sub_request_type_id, template.impact, template.urgency = sub_request_type_id, impact, urgency
+    template.sub_request_type_id = sub_request_type_id
     template.assignee_id, template.assign_to_parent_assignee = assignee_id, assign_to_parent_assignee
     template.due_days_before, template.condition_groups, template.is_active = due_days_before, groups, is_active
     session.add(template)
@@ -433,7 +430,7 @@ def create_from_specs(session: Session, original: Ticket, specs: list[dict], act
         try:
             with session.begin_nested():
                 sub = _make(session, original, template, subject, actor)
-        except (SplitError, TriageError, ValueError) as error:  # ValueError: a stored impact or urgency that is no level
+        except (SplitError, TriageError, ValueError) as error:
             _skip(session, original, actor_email, subject, str(error))
             continue
         made.append(sub)
@@ -458,10 +455,8 @@ def _make(session: Session, original: Ticket, template: RequestSubTemplate, subj
     if team_id_for(session, category) != template.team_id:
         raise SplitError("its category now belongs to a different team")
     request_type = session.get(RequestType, template.sub_request_type_id) if template.sub_request_type_id else None
-    impact = Level(template.impact or original.impact)
-    urgency = Level(template.urgency or original.urgency)
     sub = make_sub_ticket(
-        session, original, actor, subject=subject, category=category, impact=impact, urgency=urgency,
+        session, original, actor, subject=subject, category=category,
         request_type=request_type, approval_covered=request_type is None or not request_type.subrequests_need_own_approval,
         answers_required=False,  # a sub-request has no answers of its own to give: they are its parent's
         parent_event=EVENT_SUBREQUEST,

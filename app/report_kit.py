@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Mapping, Optional
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select as sa_select
+from sqlalchemy import and_, or_, select as sa_select
 from sqlmodel import Session
 
 from app.audit import log_action
@@ -179,7 +179,8 @@ def filter_conditions(filters: ReportFilters) -> list:
             )
         )
     if filters.priority:
-        conditions.append(Ticket.priority == filters.priority)
+        # A service request has no priority (#423), including one resolved before that and still holding the old value.
+        conditions.append(and_(Ticket.priority == filters.priority, Ticket.type != TicketType.SERVICE_REQUEST))
     if filters.source is not None:
         conditions.append(Ticket.source == filters.source)
     return conditions
@@ -244,12 +245,24 @@ def audit_download(session: Session, user: User, report_key: str, filters: Repor
 # ---- Small helpers the reports share ------------------------------------------------------------------
 
 
+SERVICE_REQUESTS = "service_requests"  # the line a report gives service requests where it lists by priority (#423)
+PRIORITY_NOTE = (
+    "Figures by priority cover incidents, major incidents and problems. A service request has no priority, so it is listed on its own "
+    "line, Service requests, and a priority filter leaves it out."
+)
+
+
 def priority_label(priority: Optional[str]) -> str:
+    if priority == SERVICE_REQUESTS:
+        return "Service requests"
     return priority.upper() if priority else "None"
 
 
 def priority_order(priority: Optional[str]) -> int:
-    return PRIORITIES.index(priority) if priority in PRIORITIES else len(PRIORITIES)
+    """P1 to P4, then Service requests, then tickets with no priority yet (untriaged)."""
+    if priority == SERVICE_REQUESTS:
+        return len(PRIORITIES)
+    return PRIORITIES.index(priority) if priority in PRIORITIES else len(PRIORITIES) + 1
 
 
 def percent(part: int, whole: int) -> Optional[float]:

@@ -86,7 +86,7 @@
           {% if cannot_keep %}<span class="small">{{ plan.locked.reference }} is in a split, so it is the ticket that is kept: a ticket in a split cannot be merged away.</span>{% endif %}
         </span>
         <span class="cand-side">{{ status_chip(t) }}
-          <span class="chip {{ 't-red' if t.priority == 'p1' else ('t-amber' if t.priority == 'p2' else 't-gray') }}">{{ t.priority.upper() if t.priority else "No priority" }}</span></span>
+          <span class="chip t-gray{{ ' chip-strong' if t.priority == 'p1' else '' }}">{{ t.priority.upper() if t.priority else "No priority" }}</span></span>
       </label>
       {% endfor %}
     </div>

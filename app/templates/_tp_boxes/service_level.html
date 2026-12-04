@@ -10,7 +10,7 @@
     </ul>
     {% if acknowledged %}<p class="note">{{ acknowledged.line }}</p>{% endif %}
     {% else %}
-    <p class="muted">{{ sla_chip.text }}.</p>
+    <p class="muted">{{ sla_chip.title or sla_chip.text }}.</p>
     {% endif %}
     {% if sla.state != "none" %}
     <p class="sla sla-{{ sla.state }}">SLA: {{ sla.text }}{% if sla.due %} (due {{ sla.due|local_time }}){% endif %}</p>

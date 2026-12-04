@@ -608,6 +608,38 @@ from Teams (and mail through Graph in phase 3) each of those paths must call
 built: breach notifications and Teams alerts (phase 3 and later), business hours,
 and SLA figures in reports (phase 7).
 
+*Targets by type (#420, tracker #419; owner decisions 2 and 3 Dec 2026).* Where a ticket's targets come from depends on its
+type, decided in one place (`app/sla.py` `targets_for`); the clock, the pauses, the reopen restart, the stored deadlines and
+the Due date are shared by every type. An **incident** and a **problem** take them from the priority (a problem's resolution
+is replaced later by a Next review date, #424). A **major incident is always P1**: making a ticket one (triage, the Type
+pencil, raising for someone) sets High impact, High urgency and P1 with a priority event (at triage the triaged event
+carries it), the priority pencil and the impact and urgency boxes are not offered, the server refuses a change ("A major
+incident is always P1") and the triage form hides Impact and Urgency. Retyping it away keeps High/High and unlocks them. A
+**service request** takes its targets from its kind of request, not from its priority: first response from the kind's
+`first_response_minutes`, else the setting `sr_first_response_minutes` (placeholder 480); resolution from the Due date when
+it is the target, else the start (or the latest reopen) plus the kind's `fulfilment_days`, else the setting
+`sr_fulfilment_days` (placeholder 5), 24/7 and plus the time paused. A service request with no kind of request is an
+"Other request" and uses the settings; a blank setting means not tracked. Admin > Request types edits the two fields (blank
+uses the setting), in a Service level section beside the Due and Queue lead time boxes. Changing a kind's values never touches
+open tickets; a ticket's deadlines are worked out again when it is triaged, its kind of request, Due date or type changes, or a
+pause ends.
+
+*Service requests have no impact, urgency or priority (#423, tracker #419; owner decision 2 Dec 2026, no P5: a service
+request is not less important than a P4 incident, and the queue already sorts by time to breach, priority only breaks ties).*
+Urgency is said with the Due date. The triage form, the raise form for someone else and the Type pencil draw Impact and Urgency
+only for a type that has a priority (`ticket_types.takes_priority`: not a service request; a major incident is P1 and does not
+ask); `triage_ticket` takes them as optional, ignores them for a service request and refuses any other type without them
+("Choose the impact and urgency"). The Triage box of a service request shows Type, Category and Kind of request, with no
+priority pencil, and the header's priority chip is not shown. Retyping a service request to an incident or a problem asks for
+impact and urgency in the same form (refused without them; a major incident needs none); retyping to a service request clears
+them, with a `priority_changed` event, and works the deadlines out again from the kind of request. A request type's defaults are
+team and category only (self-triage needs those two, and so does a mailbox action type); the default impact and urgency columns,
+and a sub-request template's impact and urgency, are dropped. The queue shows a dash in the Priority column for a service
+request and sorts it after every priority; the SLA, times and backlog reports list service requests on their own line
+("Service requests") and say that figures by priority cover incidents, major incidents and problems. A migration cleared the
+impact, urgency and priority of open service requests (an event each; stored deadlines unchanged) and left resolved and closed
+ones as they were.
+
 **Priority queue.** Agents' queue sorts by time to breach, then priority,
 with a countdown that turns amber when at risk and red when breached.
 Untriaged tickets pin to the top.
@@ -821,17 +853,17 @@ on/off switch (off hides it from the form; tickets keep it). The raise form (`/p
 ticket a Service Request (`SR-`) and records `request_type_id` and a `request_type` event. Agents
 raising for someone else can pick one too. The agent page shows the request and its approvers; the
 requester sees the request name only. Sub-tickets from a split do not inherit the request type.
-*Request type defaults (#133, built 4 Nov 2026):* a request type can carry a default team, category, impact and urgency
-(Admin > Request types, checked like triage: an active category that belongs to the team). A request raised in the portal for
-a type with all four set triages itself at creation, through the real triage function with the system as the actor: it becomes
-a Service Request in that category and team with that priority, the SLA starts, and approvals start as for an agent's triage
+*Request type defaults (#133, built 4 Nov 2026; impact and urgency removed in #423):* a request type can carry a default team and
+category (Admin > Request types, checked like triage: an active category that belongs to the team). A request raised in the portal for
+a type with both set triages itself at creation, through the real triage function with the system as the actor: it becomes
+a Service Request in that category and team (no priority), the SLA starts from its kind of request, and approvals start as for an agent's triage
 (Awaiting approval with an approval group, otherwise Open and unassigned in the team queue). A type with incomplete defaults,
 and every email- or Teams-raised ticket, still goes to New for an agent. The triaged event says "triaged automatically from
-request type X" and the audit log has an entry. When an agent picks a kind of request on the triage form its defaults are
+request type X" and the audit log has an entry. When an agent picks a kind of request on the triage form its default category is
 prefilled and can be changed.
 *Form questions (#118 part 1, built 4 Nov 2026):* an admin can add questions to a request type (short text, pick list, yes/no, date; each optionally required, in an order they set, switched off rather than deleted once answered). The requester answers them on the portal raise form and the required ones must be filled in; for an email or Teams request an agent fills them in on the triage form when picking the kind of request, and triage will not complete while a required one is missing. A portal request self-triages only when its required answers are present. Answers show on the ticket for agents and in the portal for the requester; agents who work the ticket can change them (a ticket event and an audit entry), which marks the ticket's answers as changed without changing anything else. Sub-request templates that use the answers are part 2 (#118).
 
-*Sub-request templates (#118 part 2, built 4 Nov 2026):* a request type can carry templates that make sub-requests automatically (New starter: laptop, phone, account). Each template names the team and category, optionally a kind of request, impact, urgency and an agent (or the parent's assignee), a subject using the answers (`Laptop for {Name}`) and how many days before the parent's Required by it is due. A template can have conditions on the form answers, in groups (every condition in a group, and any group; none means always) using equals, not equals, is one of and is answered. They are made through the splitting machinery, so the derived status, the shared thread and "resolve the original when every part is done" are unchanged: once approval passes, or at triage when the type needs no approval (an automatic portal triage makes everything the rules produce; an agent sees the list ticked and can untick or add to it). The parent's approval covers them unless the sub-request's own kind of request is set to need its own. One admin setting caps the sub-tickets on a ticket, whether split by hand or made automatically. Changing the answers later changes nothing; agents are shown a note.
+*Sub-request templates (#118 part 2, built 4 Nov 2026):* a request type can carry templates that make sub-requests automatically (New starter: laptop, phone, account). Each template names the team and category, optionally a kind of request and an agent (or the parent's assignee), a subject using the answers (`Laptop for {Name}`) and how many days before the parent's Required by it is due. A template can have conditions on the form answers, in groups (every condition in a group, and any group; none means always) using equals, not equals, is one of and is answered. They are made through the splitting machinery, so the derived status, the shared thread and "resolve the original when every part is done" are unchanged: once approval passes, or at triage when the type needs no approval (an automatic portal triage makes everything the rules produce; an agent sees the list ticked and can untick or add to it). The parent's approval covers them unless the sub-request's own kind of request is set to need its own. One admin setting caps the sub-tickets on a ticket, whether split by hand or made automatically. Changing the answers later changes nothing; agents are shown a note.
 *Built in 1H-ii (14 Oct 2026, decisions confirmed that day):*
 - **A new status, Awaiting approval.** Reached only through triage; it is the one place the plan's
   status list grew. While in it the ticket cannot be moved by hand by anyone (no status buttons;
@@ -859,6 +891,7 @@ prefilled and can be changed.
   days). The email that carries it comes with phase 3; the link, its page and the token are built.
   It is internet-facing, so it belongs with the public routers when `APP_ROLE` splits them.
 - **A super admin can waive** a pending approval (an approver has left); agents cannot.
+- **Approval groups pause the SLA (#421, owner decision 3 Dec 2026, tracker #419).** Each group has a **Waiting for this group pauses the SLA** switch (`ApprovalGroup.pauses_sla`, on by default; turn it off for groups of IT staff), copied onto each approval when its round starts (`TicketApproval.pauses_sla`), so editing the group never changes a request already waiting. Awaiting approval stops the SLA clock when the pending approval has it on (`ticket_types.pauses_sla_for`; with no round yet, the group's own switch); the end of the wait pushes both deadlines out like Awaiting user, and Awaiting approval into Awaiting user is one pause. An IT manager's informal sign-off for an agent's own work is not this status. The chip and Service level box read "Paused · awaiting approval"; the reports leave the time out of resolution times.
 - **Approval groups (decided 21 and 22 Oct 2026; built in 4C-1).** Approvals go to **approval groups** (Admin > Approval groups:
   create, rename, add and remove members by email, all audited). A request type points at one group and carries one percentage a
   super admin sets: **pass %** (1 to 100; there is no fail %). The voters are the group's members when the approval starts, minus the requester, and

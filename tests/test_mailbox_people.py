@@ -34,7 +34,7 @@ def own_access(db_session, world):
     """Full access / Send As with no approval group: the person's own mailbox only, so a request triages itself."""
     kind = create_request_type(
         db_session, "Give someone access to my mailbox", "", None, 60,
-        defaults=TypeDefaults(world.team.id, world.category.id, "low", "low"), mailbox_action="full_access",
+        defaults=TypeDefaults(world.team.id, world.category.id), mailbox_action="full_access",
     )
     db_session.commit()
     db_session.refresh(kind)
