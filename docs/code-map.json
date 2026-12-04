@@ -613,6 +613,7 @@
         "check_file",
         "clean_filename",
         "detect_content_type",
+        "file_origin",
         "files_by_message",
         "is_inline_type",
         "keys_in_use",

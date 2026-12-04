@@ -240,7 +240,7 @@ def test_the_files_that_came_with_a_message_are_listed_on_it_including_pasted_pi
     attachment = db_session.exec(select(Attachment)).first()
     html = page(client, ticket)
 
-    assert f'<a href="/attachments/{attachment.id}" hx-boost="false">error.png</a>' in html and "(2.0 KB)" in html
+    assert f'<a href="/attachments/{attachment.id}" hx-boost="false">error.png</a>' in html and "(2.0 KB)" not in html and "2.0 KB</span>" in html
     assert "pasted-screenshot.png" in html  # a picture kept from the body is evidence too (tiny signature logos are never stored)
 
 

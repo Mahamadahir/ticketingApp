@@ -10,13 +10,14 @@ served is decided by serving_headers below, from the detected type alone.
 import hashlib
 import re
 from dataclasses import dataclass
+from email.utils import parseaddr
 from typing import Optional
 
 from sqlalchemy import text
 from sqlmodel import Session, select
 
 from app.config import settings
-from app.models import Attachment, Message, ReplyHeldFile, TeamsHeldFile, Ticket, User
+from app.models import Attachment, Message, MessageDirection, ReplyHeldFile, TeamsHeldFile, Ticket, User
 from app.storage import Storage, content_disposition
 from app.visibility import AccessContext, may_view_attachment
 
@@ -273,6 +274,23 @@ class TicketFile:
     copies: int = 1  # an emailed picture: how many copies of it this person can see (shown once, "sent N times", #345)
 
 
+def file_origin(person: Optional[User], message: Optional[Message]) -> str:
+    """Who a file on the ticket came from, as the whole phrase the Attachments box shows (#445), decided here and nowhere else.
+    A file a person uploaded (an agent, or a requester in the portal) is "Added by <name>". One that arrived on an email says who
+    sent it ("From jane@example.com"), or "From an email" when the mail carried no sender. Any other message's file is "Added by
+    <the sender's name>"; a file with neither a person nor a message is "Added by Unknown"."""
+    if person is not None:
+        return f"Added by {person.display_name or person.email}"
+    if message is None:
+        return "Added by Unknown"
+    name, address = parseaddr(message.sender or "")
+    emailed = message.channel == "email" or (message.channel is None and message.direction == MessageDirection.INBOUND)
+    if emailed:
+        sender = address or name
+        return f"From {sender}" if sender else "From an email"
+    return f"Added by {name or address or 'Unknown'}"
+
+
 def ticket_files(session: Session, user: User, levels: AccessContext, ticket: Ticket) -> list[TicketFile]:
     """Every file on the ticket, newest first, that this person may download (`may_view_attachment`), with who added it. A file
     an agent uploaded is theirs by name; one that arrived on a message is the message's sender (the requester, a follower, the MSP)."""
@@ -289,8 +307,7 @@ def ticket_files(session: Session, user: User, levels: AccessContext, ticket: Ti
     for attachment, person, message in rows:
         if not may_view_attachment(session, user, attachment, ticket, levels):
             continue
-        who = (person.display_name or person.email) if person is not None else (message.sender if message is not None else None) or "Unknown"
-        files.append(TicketFile(attachment, shown_name(attachment), who, is_inline_type(attachment.content_type)))
+        files.append(TicketFile(attachment, shown_name(attachment), file_origin(person, message), is_inline_type(attachment.content_type)))
     return _one_entry_per_picture(files)
 
 
