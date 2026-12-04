@@ -390,6 +390,13 @@ label { cursor: pointer; }
 .tp-pictures { margin-top: 12px; }
 .tp-pictures summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .tp-factions { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; }
+/* #412 item 9: one row per file in the Attachments box: name, size tag and the actions on the first line, who and when under it. */
+.tp-file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.tp-file-head .tp-fname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.tp-fsize { flex: none; padding: 1px 6px; border-radius: var(--radius); background: var(--raised); border: 1px solid var(--border); white-space: nowrap; }
+.tp-file-head .tp-factions { flex: none; margin-left: auto; flex-wrap: nowrap; gap: 4px; }
+.tp-file-meta { margin: 0; }
+/* The View and Download buttons in the file row share the size of .tp-pencil on purpose. */
 
 /* The composers (Email user and Add note) are cards of the action card; the note's own look is the tint of its box. */
 .tp-composer { position: relative; }

@@ -2,7 +2,7 @@
 {% from "_tp_macros.html" import pencil, edit_form with context %}
   {# One row of the Attachments box: a real file or a picture from an email body. #}
   {% macro file_row(f) %}
-      <li>
+      <li class="tp-frow">
         {% if editing == "file-" ~ f.attachment.id %}
         {% call edit_form("/tickets/" ~ ticket.number ~ "/attachments/" ~ f.attachment.id ~ "/rename", "box-files", "renaming a file") %}
           <label>Shown name
@@ -11,14 +11,20 @@
           <p class="note">Only the name shown here changes. It arrived as {{ f.attachment.filename }}, and that is kept.</p>
           {% endcall %}
         {% else %}
-        <span class="tp-fname">{{ f.name }} <span class="muted small">({{ f.attachment.size|file_size }})</span></span>
-        {% if f.attachment.display_name %}<span class="muted small">Arrived as {{ f.attachment.filename }}</span>{% endif %}
-        <span class="muted small">Added by {{ f.who }} &middot; {{ f.attachment.created_at|local_time }}{% if f.copies > 1 %} &middot; sent {{ f.copies }} times{% endif %}</span>
-        <span class="tp-factions">
-          <a href="/attachments/{{ f.attachment.id }}" hx-boost="false" target="_blank" rel="noopener">View</a>
-          <a href="/attachments/{{ f.attachment.id }}?download=1" hx-boost="false">Download</a>
-          {% if can_work %}{{ pencil("box-files", "file-" ~ f.attachment.id, "the name of " ~ f.name) }}{% endif %}
-        </span>
+        <div class="tp-file-head">
+          <span class="tp-fname">{{ f.name }}</span>
+          <span class="tp-fsize muted small">{{ f.attachment.size|file_size }}</span>
+          <span class="tp-factions">
+            <a class="icon-btn tp-pencil" href="/attachments/{{ f.attachment.id }}" hx-boost="false" target="_blank" rel="noopener" aria-label="View {{ f.name }}" title="View">
+              <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </a>
+            <a class="icon-btn tp-pencil" href="/attachments/{{ f.attachment.id }}?download=1" hx-boost="false" aria-label="Download {{ f.name }}" title="Download">
+              <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>
+            </a>
+            {% if can_work %}{{ pencil("box-files", "file-" ~ f.attachment.id, "the name of " ~ f.name) }}{% endif %}
+          </span>
+        </div>
+        <p class="tp-file-meta muted small">{% if f.attachment.display_name %}Arrived as {{ f.attachment.filename }} &middot; {% endif %}{{ f.who }} &middot; {{ f.attachment.created_at|local_time }}{% if f.copies > 1 %} &middot; sent {{ f.copies }} times{% endif %}</p>
         {% endif %}
       </li>
   {% endmacro %}
