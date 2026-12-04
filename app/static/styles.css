@@ -1308,3 +1308,14 @@ html.act-open { overflow: hidden; }
 .mb-dialog-body p { margin: 0; }
 .mb-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
 .mb-countdown { color: var(--muted); font-size: 14px; }
+
+/* Page header and help (#430): the title, lede and actions of the console and Admin pages, and the collapsed rules text. Tokens only. */
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.page-head-text { flex: 1 1 320px; min-width: 0; }
+.page-head h1 { margin: 0 0 4px; }
+.page-lede { margin: 0; color: var(--muted); }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.page-help { margin: 0 0 16px; }
+.page-help summary { cursor: pointer; color: var(--accent); }
+.page-help-body { margin-top: 8px; max-width: 80ch; color: var(--muted); font-size: 0.9rem; }
+.page-help-body p { margin: 0 0 8px; }
