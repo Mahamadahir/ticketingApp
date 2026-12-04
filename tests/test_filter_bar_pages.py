@@ -203,11 +203,22 @@ def test_settings_search_applies_as_it_is_typed_and_swaps_only_the_layout(client
     page = client.get("/admin/settings", params={"q": "chase"}).text
     assert_a_filter_bar(page, "settings-search", "/admin/settings", "settings-results", trigger="input changed delay:300ms, search, submit")
     assert 'class="filter-bar settings-search"' in page and "<h1>Settings</h1>" in page and "Settings matching" in page
-    assert ">Find</button>" not in page and 'href="/admin/settings">Clear</a>' in page
+    assert ">Find</button>" not in page and 'href="/admin/settings?group=' in page and ">Clear</a>" in page
 
     partial = client.get("/admin/settings", params={"q": "chase"}, headers=hx("settings-results")).text
     assert "<h1>" not in partial and 'class="settings-layout"' in partial and "Settings matching" in partial and ">Clear</a>" in partial
     assert "settings-search" not in partial
+
+
+def test_settings_search_keeps_the_group_so_clearing_it_comes_back(client, db_session):
+    admin(client, db_session)
+    key = GROUPS[-1][0]
+    page = client.get("/admin/settings", params={"group": key}).text
+    assert f'<input type="hidden" name="group" value="{key}" />' in form_of(page, "settings-search")
+    cleared = client.get("/admin/settings", params={"q": "", "group": key}, headers=hx("settings-results")).text
+    assert f'aria-current="page"' in cleared and f'href="/admin/settings?group={key}" aria-current="page"' in cleared
+    found = client.get("/admin/settings", params={"q": "chase", "group": key}, headers=hx("settings-results")).text
+    assert f'href="/admin/settings?group={key}">Clear</a>' in found
 
 
 def test_settings_without_a_search_shows_the_group_form_and_no_clear(client, db_session):

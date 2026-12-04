@@ -2679,7 +2679,8 @@ def view_job_runs(
         message = "'To' date is before the 'From' date"
         if not wants_results_only(request, JOB_RUNS_RESULTS):
             raise HTTPException(status_code=400, detail=message)
-        # A live filter: htmx does not swap a bare 400, so the message goes into the results (HX-Retarget makes the swap happen).
+        # A live filter: htmx does not swap a 4xx on its own; base.html's htmx:beforeSwap handler does when the answer carries HX-Retarget,
+        # so the message goes into the results that way (a test pins it).
         return templates.TemplateResponse(
             request, "_job_runs_results.html", {"date_error": message, "filtered": True, "list_path": "/admin/job-runs"},
             status_code=400, headers={"HX-Retarget": "#" + JOB_RUNS_RESULTS, "HX-Reswap": "innerHTML"},

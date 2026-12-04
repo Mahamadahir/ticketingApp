@@ -1,6 +1,6 @@
 {# The Settings page's results (#431): the group list and either the search results or the open group's form. Swapped alone into
    #settings-results as the search is typed, and included by admin_settings.html. #}
-{% if q %}<p><a class="btn" href="/admin/settings">Clear</a></p>{% endif %}
+{% if q %}<p><a class="btn" href="/admin/settings?group={{ group[0] }}">Clear</a></p>{% endif %}
 <div class="settings-layout">
   <nav class="settings-groups" aria-label="Setting groups">
     {% for key, title, _text in groups %}

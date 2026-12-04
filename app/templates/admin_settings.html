@@ -10,6 +10,7 @@
 </header>
 
 {% call filter_bar("/admin/settings", results_id, "Find a setting", cls="filter-bar settings-search", id="settings-search", trigger="input changed delay:300ms, search, submit") %}
+  <input type="hidden" name="group" value="{{ group[0] }}" />{# the group being looked at: clearing the search comes back to it #}
   <label class="field">Find a setting
     <input type="search" name="q" value="{{ q }}" placeholder="e.g. auto-close, chase, MSP hour" />
   </label>
