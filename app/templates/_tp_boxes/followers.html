@@ -2,11 +2,19 @@
   {# 4. Followers (with Add follower), then Linked. #}
   <section class="card tp-card tp-box" id="box-followers" aria-labelledby="followers-heading">
     <h2 id="followers-heading">Followers</h2>
-    <p class="note">Copied on every email to the requester. External followers also see the ticket in the portal and can reply there. Internal followers are agents, such as whoever escalated the ticket; they are copied while they follow, but following gives them no access to the ticket.</p>
-    <ul class="tp-rows">
+    <p class="note">Copied on every email to the requester.</p>
+    {# Hand-written details.page-help until the page_help macro (#430) is on main. #}
+    <details class="page-help tp-follower-help">
+      <summary>Who followers are</summary>
+      <p class="note">External followers also see the ticket in the portal and can reply there. Internal followers are agents, such as whoever escalated the ticket; they are copied while they follow, but following gives them no access to the ticket.</p>
+    </details>
+    <ul class="tp-rows tp-followers">
       {% for follower in followers %}
       <li>
-        <span>{{ follower.email }}{% if follower.is_internal %} <i>(internal)</i>{% endif %}{% if follower.merged_from_ticket_id %}<br><span class="muted small">Added by merge{% if merge_follower_refs.get(follower.merged_from_ticket_id) %}, from {{ merge_follower_refs[follower.merged_from_ticket_id] }}{% endif %}</span>{% endif %}</span>
+        <div class="tp-follower">
+          <span class="tp-follower-line"><span class="tp-follower-addr">{{ follower.email }}</span>{% if follower.is_internal %}<span class="chip t-gray tp-follower-tag">internal</span>{% endif %}</span>
+          {% if follower.merged_from_ticket_id %}<span class="muted small tp-follower-note">Added by merge{% if merge_follower_refs.get(follower.merged_from_ticket_id) %}, from {{ merge_follower_refs[follower.merged_from_ticket_id] }}{% endif %}</span>{% endif %}
+        </div>
         {% if can_edit_followers %}
         <form hx-post="/tickets/{{ ticket.number }}/followers/{{ follower.id }}/remove" hx-target="main" hx-swap="innerHTML" class="inline-form">
           <button type="submit" class="btn">Remove</button>
