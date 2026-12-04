@@ -1,7 +1,7 @@
 """approval groups: a Pauses the SLA switch, copied onto each approval (#421)
 
 Revision ID: a7e2c4b9d153
-Revises: f3a9c2d7e481
+Revises: a420b7c3d9e1
 Create Date: 2026-12-03 12:00:00.000000
 
 Waiting for approvers outside IT pauses the SLA clock. Every group starts on, so every approval row (all asked of an
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'a7e2c4b9d153'
-down_revision: Union[str, Sequence[str], None] = 'f3a9c2d7e481'
+down_revision: Union[str, Sequence[str], None] = 'a420b7c3d9e1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

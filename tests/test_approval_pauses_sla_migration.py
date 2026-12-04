@@ -3,7 +3,7 @@ pausing when the migration runs (with an event); one that is not, does not."""
 
 from tests.test_approval_groups_migration import REPO_ROOT, rows, scratch  # noqa: F401  (scratch is a fixture)
 
-BEFORE = "f3a9c2d7e481"
+BEFORE = "a420b7c3d9e1"
 AFTER = "a7e2c4b9d153"
 
 SEED = """

@@ -836,6 +836,10 @@ class RequestType(SQLModel, table=True):
     # ranks it (app/required_by.py, app/sla.py). Blank: the global setting is used.
     due_days_before: Optional[int] = Field(default=None)
     queue_lead_days: Optional[int] = Field(default=None)
+    # This kind's SLA targets (#420, app/sla.py `targets_for`): minutes to the first response and whole days to fulfil it
+    # (24/7). Blank: the Service level settings sr_first_response_minutes and sr_fulfilment_days are used.
+    first_response_minutes: Optional[int] = Field(default=None)
+    fulfilment_days: Optional[int] = Field(default=None)
     # Optional defaults (app/request_types.py). All four set: a portal request of this type triages itself
     # when raised (app/request_types.py `self_triage`); some set: they only prefill the triage form.
     default_team_id: Optional[int] = Field(default=None, foreign_key="team.id")

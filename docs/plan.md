@@ -608,6 +608,22 @@ from Teams (and mail through Graph in phase 3) each of those paths must call
 built: breach notifications and Teams alerts (phase 3 and later), business hours,
 and SLA figures in reports (phase 7).
 
+*Targets by type (#420, tracker #419; owner decisions 2 and 3 Dec 2026).* Where a ticket's targets come from depends on its
+type, decided in one place (`app/sla.py` `targets_for`); the clock, the pauses, the reopen restart, the stored deadlines and
+the Due date are shared by every type. An **incident** and a **problem** take them from the priority (a problem's resolution
+is replaced later by a Next review date, #424). A **major incident is always P1**: making a ticket one (triage, the Type
+pencil, raising for someone) sets High impact, High urgency and P1 with a priority event (at triage the triaged event
+carries it), the priority pencil and the impact and urgency boxes are not offered, the server refuses a change ("A major
+incident is always P1") and the triage form hides Impact and Urgency. Retyping it away keeps High/High and unlocks them. A
+**service request** takes its targets from its kind of request, not from its priority: first response from the kind's
+`first_response_minutes`, else the setting `sr_first_response_minutes` (placeholder 480); resolution from the Due date when
+it is the target, else the start (or the latest reopen) plus the kind's `fulfilment_days`, else the setting
+`sr_fulfilment_days` (placeholder 5), 24/7 and plus the time paused. A service request with no kind of request is an
+"Other request" and uses the settings; a blank setting means not tracked. Admin > Request types edits the two fields (blank
+uses the setting). A service request keeps its impact, urgency and priority columns for now (#423 removes them) but they no
+longer feed its targets, so it has deadlines without a priority. Changing a kind's values never touches open tickets; a
+ticket's deadlines are worked out again when it is triaged, its kind of request, Due date or type changes, or a pause ends.
+
 **Priority queue.** Agents' queue sorts by time to breach, then priority,
 with a countdown that turns amber when at risk and red when breached.
 Untriaged tickets pin to the top.

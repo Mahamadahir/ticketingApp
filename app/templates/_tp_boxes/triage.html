@@ -63,8 +63,9 @@
       <dd class="tp-val"><span>{{ (urgency_options|selectattr(0, "equalto", ticket.urgency)|first)[1] if ticket.urgency else "Not set" }}</span>{% if editable.priority %}{{ pencil("box-triage", "priority", "urgency") }}{% endif %}</dd>
       {% endif %}
       <dt>Priority</dt>
-      <dd><span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else "Not set" }}</span> <span class="muted small">from impact and urgency</span></dd>
-      {% if request_info %}<dt>Request</dt><dd>{{ request_info[0].name }}{% if request_info[1] %} (approval group: {{ request_info[1].name }}){% endif %}</dd>{% endif %}
+      <dd><span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else "Not set" }}</span> <span class="muted small">{{ "a major incident is always P1" if ticket.type.value == "major_incident" else "from impact and urgency" }}</span></dd>
+      {% if request_info %}<dt>Request</dt><dd>{{ request_info[0].name }}{% if request_info[1] %} (approval group: {{ request_info[1].name }}){% endif %}</dd>
+      {% elif ticket.type.value == "service_request" %}<dt>Request</dt><dd>Other request</dd>{% endif %}
     </dl>
     {% endif %}
   </section>

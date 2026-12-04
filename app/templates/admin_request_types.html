@@ -52,9 +52,12 @@
       {% for value, label in urgency_options %}<option value="{{ value }}" {{ "selected" if t and value == t.default_urgency else "" }}>{{ label }}</option>{% endfor %}
     </select>
   </label>
-  <p class="note field-wide">Impact x urgency sets the priority and SLA. Set all four defaults (team, category, impact, urgency) to let a request triage itself.</p>
+  <p class="note field-wide">Impact x urgency sets the priority; the SLA targets of a service request come from the two targets below, not the priority. Set all four defaults (team, category, impact, urgency) to let a request triage itself.</p>
   <label class="field">Due: days before Required by (blank: {{ default_due_days }}) <input type="number" name="due_days_before" value="{{ t.due_days_before if t and t.due_days_before is not none else "" }}" min="0" max="365" /></label>
   <label class="field">Queue lead time in days (blank: {{ default_queue_days }}) <input type="number" name="queue_lead_days" value="{{ t.queue_lead_days if t and t.queue_lead_days is not none else "" }}" min="0" max="365" /></label>
+  <label class="field">First response target in minutes (blank: {{ default_first_response or "not tracked" }}) <input type="number" name="first_response_minutes" value="{{ t.first_response_minutes if t and t.first_response_minutes is not none else "" }}" min="1" max="525600" /></label>
+  <label class="field">Fulfilment target in days (blank: {{ default_fulfilment_days or "not tracked" }}) <input type="number" name="fulfilment_days" value="{{ t.fulfilment_days if t and t.fulfilment_days is not none else "" }}" min="1" max="3650" /></label>
+  <p class="note field-wide">Service request targets (24/7). A Due date, when the ticket has one, replaces the fulfilment target. Changing these never touches tickets that already have their deadlines.</p>
   <label class="check field-wide"><input type="checkbox" name="offers_required_by" {{ "checked" if t and t.offers_required_by else "" }} /> Offer a Required by date</label>
 {% endmacro %}
 {% macro approval_fields(t) %}

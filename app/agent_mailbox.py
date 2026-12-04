@@ -38,6 +38,7 @@ from app.portal_mailbox import (
     ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
 )
+from app.sla import recalculate_deadlines
 from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
 from app.ticket_service import EVENT_REQUEST_TYPE, record_event
 from app.time_zones import format_moment, zone_for_user
@@ -355,6 +356,7 @@ def _write(session: Session, agent: User, ticket: Ticket, prepared: Prepared) ->
                     if match is not None:
                         part.request_type_id = match.id
                         session.add(part)
+                        recalculate_deadlines(session, part)  # the kind of request is where a service request's targets come from
                         record_event(session, part, EVENT_REQUEST_TYPE, agent.email, to_value=match.name, detail="set up as a mailbox change")
     made: list[MailboxChange] = []
     for target, group in targets:
@@ -383,6 +385,7 @@ def _set_request_type(session: Session, ticket: Ticket, kind: str, agent: User) 
         return
     ticket.request_type_id = request_type.id
     session.add(ticket)
+    recalculate_deadlines(session, ticket)  # the kind of request is where a service request's targets come from
     record_event(session, ticket, EVENT_REQUEST_TYPE, agent.email, to_value=request_type.name, detail="set up as a mailbox change")
 
 

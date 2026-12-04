@@ -1,21 +1,25 @@
 """Priority and the SLA clock. Nothing here commits.
 
 Impact (how many people) x urgency (how bad for them) gives a priority, P1 to P4.
-The priority picks two targets, first response and resolution, which are admin
-settings (app/settings_store.py), never constants. The clock is 24/7 and stops while
+Where a ticket's two targets, first response and resolution, come from depends on its type, and `targets_for` is the one
+place that decides it (#420): an incident or problem takes them from its priority, a major incident is always P1 (High
+impact, High urgency: `make_major_incident_p1`), and a service request takes them from its kind of request
+(`RequestType.first_response_minutes`, `fulfilment_days`) or, when that is blank or there is no kind ("Other request"),
+from the `sr_*` settings. All of them are admin settings (app/settings_store.py), never constants. The clock is 24/7 and stops while
 the ticket is Awaiting user, and while an incident, major incident or problem is Scheduled (`ticket_types.pauses_sla`;
 a service request's Scheduled does not stop it, its Due date is the target). A service request with a Due date
 (app/required_by.py) is measured against the end of that day in the requester's time zone
 instead of the resolution target, and the wait never moves that date.
 
-A reopen restarts the resolution target (#355): the new deadline is the reopen time plus the priority's resolution
-target, counting only the time paused after the reopen, and a Due date is then no longer the target (it stays on the
+A reopen restarts the resolution target (#355): the new deadline is the reopen time plus the type's resolution
+target (`targets_for`), counting only the time paused after the reopen, and a Due date is then no longer the target (it stays on the
 ticket). `resolution_restarted_at` holds the latest reopen. The first resolution is kept on the ticket
 (`first_resolved_at`, `first_resolution_due_at`, `first_resolution_paused_seconds`) so the reports judge it once, against
 the target it had. Resolving or closing an open ticket that nobody answered counts as the first response (`on_status_change`).
 
 Deadlines are stored on the ticket: sla_start (created_at unless `sla_starts_at` is set) + target + time spent paused. They
-move only when the priority changes or a pause ends, so the queue can sort on them
+move only when the priority, the kind of request, the Due date or the type changes, or a pause ends (changed targets
+never touch tickets that already have deadlines), so the queue can sort on them
 in SQL. While a ticket is paused its stored deadlines are not final, so it is shown
 as paused and sorted after tickets whose clock is running.
 """
@@ -29,7 +33,7 @@ from sqlalchemy import and_, case, func, null, or_, select as sa_select
 from sqlmodel import Session
 
 from app.models import FINISHED_STATUSES, RequestType, Ticket, TicketEvent, TicketStatus, TicketType
-from app.settings_store import SLA_AT_RISK_PERCENT, get_int_setting, sla_key
+from app.settings_store import SLA_AT_RISK_PERCENT, SR_FIRST_RESPONSE_MINUTES, SR_FULFILMENT_DAYS, get_int_setting, sla_key
 from app.time_zones import end_of_day_for_email
 from app.ticket_types import pauses_sla_for, scheduled_date
 from app.ticket_service import EVENT_PRIORITY_CHANGED, EVENT_SLA_START_CHANGED, record_event
@@ -91,6 +95,42 @@ def target_minutes(session: Session, priority: Priority, which: str) -> Optional
     return get_int_setting(session, sla_key(priority.value, which))
 
 
+def targets_for(session: Session, ticket: Ticket) -> tuple[Optional[int], Optional[int]]:
+    """(first response minutes, resolution minutes) for a ticket by its type, each None when not tracked. The one place
+    the source of the targets is decided (#420); `recalculate_deadlines` is its only caller.
+
+    - Incident and problem: from the priority (None without one).
+    - Major incident: from P1, whatever the priority column says.
+    - Service request: first response from its kind of request, else the `sr_first_response_minutes` setting; resolution
+      from the kind's fulfilment days, else the `sr_fulfilment_days` setting (a ticket with no kind of request is an
+      "Other request" and uses the settings). The priority plays no part. A Due date replaces this resolution target
+      (`recalculate_deadlines`); it is what applies once a reopen has restarted the target."""
+    if ticket.type == TicketType.SERVICE_REQUEST:
+        if ticket.triaged_at is None:
+            return None, None  # worked out when it is triaged (a Due date, which does not need triage, still applies)
+        kind = session.get(RequestType, ticket.request_type_id) if ticket.request_type_id is not None else None
+        first = kind.first_response_minutes if kind is not None and kind.first_response_minutes else None
+        if first is None:
+            first = get_int_setting(session, SR_FIRST_RESPONSE_MINUTES)
+        days = kind.fulfilment_days if kind is not None and kind.fulfilment_days else None
+        if days is None:
+            days = get_int_setting(session, SR_FULFILMENT_DAYS)
+        return first or None, days * 1440 if days else None
+    if ticket.type == TicketType.MAJOR_INCIDENT:
+        priority = Priority.P1 if ticket.triaged_at is not None else None
+    else:
+        priority = Priority(ticket.priority) if ticket.priority else None
+    if priority is None:
+        return None, None
+    return target_minutes(session, priority, "first_response"), target_minutes(session, priority, "resolution")
+
+
+def has_sla(ticket: Ticket) -> bool:
+    """Whether a ticket can have an SLA at all: a service request always can (its targets do not need a priority), and so
+    can a major incident (always P1); any other type needs a priority."""
+    return bool(ticket.priority) or ticket.type in (TicketType.SERVICE_REQUEST, TicketType.MAJOR_INCIDENT)
+
+
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
@@ -150,18 +190,16 @@ def start_clock_at(session: Session, ticket: Ticket, moment: datetime, actor_ema
 
 
 def recalculate_deadlines(session: Session, ticket: Ticket) -> None:
-    """Sets both deadlines from sla_start(ticket), the current targets and the time already
-    spent paused. A ticket with no priority has none, and neither has a backdated one.
+    """Sets both deadlines from sla_start(ticket), the targets `targets_for` gives for the ticket's type and the time
+    already spent paused. An incident or problem with no priority has none, and neither has a backdated ticket.
     A Due date replaces the resolution target (app/required_by.py): it is the end of that day in
-    the requester's time zone, so time spent paused does not move it, and it needs no priority."""
-    priority = Priority(ticket.priority) if ticket.priority else None
-    dated = due_date_is_target(ticket)
-    if ticket.is_backdated or (priority is None and not dated):
+    the requester's time zone, so time spent paused does not move it."""
+    if ticket.is_backdated:
         ticket.first_response_due_at = ticket.resolution_due_at = None
         return
+    first, resolution = targets_for(session, ticket)
+    dated = due_date_is_target(ticket)
     base = sla_start(ticket) + timedelta(seconds=ticket.sla_paused_seconds)
-    first = target_minutes(session, priority, "first_response") if priority else None
-    resolution = target_minutes(session, priority, "resolution") if priority else None
     ticket.first_response_due_at = base + timedelta(minutes=first) if first else None
     if dated:
         ticket.resolution_due_at = end_of_day_for_email(session, ticket.due_on, ticket.requester_email)
@@ -183,12 +221,35 @@ def apply_impact_urgency(session: Session, ticket: Ticket, impact: Level, urgenc
     return True
 
 
+class PriorityLocked(ValueError):
+    """The ticket's priority cannot be chosen, worded for the person."""
+
+
+MAJOR_INCIDENT_LOCKED = "A major incident is always P1"
+
+
+def make_major_incident_p1(session: Session, ticket: Ticket, actor_email: Optional[str]) -> bool:
+    """A major incident is always P1 (#420): sets High impact and High urgency (so P1) and works the deadlines out again.
+    An event records the change as for any priority change, unless the ticket is not triaged yet: triage carries its first
+    priority on the triaged event. Returns whether anything changed. Nothing commits."""
+    previous = describe_priority(ticket)
+    if not apply_impact_urgency(session, ticket, Level.HIGH, Level.HIGH):
+        return False
+    session.add(ticket)
+    if ticket.triaged_at is not None:
+        record_event(session, ticket, EVENT_PRIORITY_CHANGED, actor_email, previous, describe_priority(ticket), detail="a major incident is always P1")
+    return True
+
+
 def set_impact_urgency(
     session: Session, ticket: Ticket, impact: Level, urgency: Level, actor_email: Optional[str], reason: Optional[str] = None
 ) -> bool:
     """Records impact and urgency, derives the priority and restarts the deadlines
     from the targets. Returns whether anything changed; an event records the old and
-    new priority when it did, and the reason the agent gave (the ticket page asks for one)."""
+    new priority when it did, and the reason the agent gave (the ticket page asks for one).
+    A major incident's priority is not chosen: PriorityLocked."""
+    if ticket.type == TicketType.MAJOR_INCIDENT:
+        raise PriorityLocked(MAJOR_INCIDENT_LOCKED)
     previous = describe_priority(ticket)
     if not apply_impact_urgency(session, ticket, impact, urgency):
         return False
@@ -333,7 +394,7 @@ def _date_label(ticket: Ticket) -> str:
 def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int) -> SlaView:
     """The SLA position of a ticket, for display. The next deadline is the first
     response until an agent has emailed, then the resolution."""
-    if (not ticket.priority and ticket.due_on is None) or ticket.is_backdated:
+    if not (has_sla(ticket) or ticket.due_on is not None) or ticket.is_backdated:
         return SlaView("none", "")
     if ticket.status in FINISHED_STATUSES:
         due = ticket.resolution_due_at
@@ -451,7 +512,7 @@ def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime],
 def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int) -> list[SlaRow]:
     """The first response and resolution rows of the ticket page's Service level card, in the same words as the
     queue. Empty when the ticket has no clock (untriaged, or backdated: those are out of SLA figures)."""
-    if ticket.is_backdated or (not ticket.priority and not due_date_is_target(ticket)):
+    if ticket.is_backdated or not (has_sla(ticket) or due_date_is_target(ticket)):
         return []
     dated = due_date_is_target(ticket)
     unanswered = ticket.status in FINISHED_STATUSES and ticket.first_responded_at is None  # nothing left to measure
