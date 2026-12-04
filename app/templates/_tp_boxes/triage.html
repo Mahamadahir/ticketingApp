@@ -81,12 +81,12 @@
       {% endcall %}</dd>
       {% else %}
       <dt>Impact</dt>
-      <dd class="tp-val"><span>{{ (impact_options|selectattr(0, "equalto", ticket.impact)|first)[1] if ticket.impact else "Not set" }}</span>{% if editable.priority %}{{ pencil("box-triage", "priority", "impact") }}{% endif %}</dd>
+      <dd class="tp-val">{% if ticket.impact %}{% set lvl = impact_names[ticket.impact] %}<span class="tp-lvl" title="{{ lvl[1] }}">{{ lvl[0] }}<span class="tp-lvl-full muted small">{{ lvl[1] }}</span></span>{% else %}<span>Not set</span>{% endif %}{% if editable.priority %}{{ pencil("box-triage", "priority", "impact") }}{% endif %}</dd>
       <dt>Urgency</dt>
-      <dd class="tp-val"><span>{{ (urgency_options|selectattr(0, "equalto", ticket.urgency)|first)[1] if ticket.urgency else "Not set" }}</span>{% if editable.priority %}{{ pencil("box-triage", "priority", "urgency") }}{% endif %}</dd>
+      <dd class="tp-val">{% if ticket.urgency %}{% set lvl = urgency_names[ticket.urgency] %}<span class="tp-lvl" title="{{ lvl[1] }}">{{ lvl[0] }}<span class="tp-lvl-full muted small">{{ lvl[1] }}</span></span>{% else %}<span>Not set</span>{% endif %}{% if editable.priority %}{{ pencil("box-triage", "priority", "urgency") }}{% endif %}</dd>
       {% endif %}
       <dt>Priority</dt>
-      <dd><span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else "Not set" }}</span> <span class="muted small">{{ "a major incident is always P1" if ticket.type.value == "major_incident" else "from impact and urgency" }}</span></dd>
+      <dd class="tp-prio"><span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else "Not set" }}</span> <span class="muted small">{{ "a major incident is always P1" if ticket.type.value == "major_incident" else "from impact and urgency" }}</span></dd>
       {% endif %}
     </dl>
     {% endif %}

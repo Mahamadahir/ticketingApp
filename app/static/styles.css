@@ -367,12 +367,16 @@ label { cursor: pointer; }
 .tp-inline-add > input { flex: 1 1 160px; width: auto; }
 .tp-approvals { min-width: 0; font-size: 13px; }
 .tp-card .sla { margin: 10px 0 0; font-size: 13px; }
-.tp-box .tp-dl { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
+.tp-box .tp-dl { grid-template-columns: minmax(0, 112px) minmax(0, 1fr); }
 .tp-val { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .tp-val > span { min-width: 0; overflow-wrap: anywhere; }
 .tp-pencil { width: 28px; height: 28px; flex: none; }
 .tp-edit { gap: 8px; }
 .tp-edit .note { margin: 0; }
+/* #412 item 6: the Triage box shows a short name for impact and urgency, the full wording under it, and keeps the priority note beside its chip */
+.tp-lvl { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.tp-lvl-full { font-weight: 400; }
+.tp-prio { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .tp-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .tp-person { display: flex; gap: 12px; align-items: flex-start; overflow-wrap: anywhere; }
 .tp-person .avatar { flex: none; }
