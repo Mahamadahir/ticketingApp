@@ -610,8 +610,8 @@ and SLA figures in reports (phase 7).
 
 *Targets by type (#420, tracker #419; owner decisions 2 and 3 Dec 2026).* Where a ticket's targets come from depends on its
 type, decided in one place (`app/sla.py` `targets_for`); the clock, the pauses, the reopen restart, the stored deadlines and
-the Due date are shared by every type. An **incident** and a **problem** take them from the priority (a problem's resolution
-is replaced later by a Next review date, #424). A **major incident is always P1**: making a ticket one (triage, the Type
+the Due date are shared by every type. An **incident** takes them from the priority; a **problem** takes its first response from the priority and has no
+resolution target (see "Problems: a Next review date" below). A **major incident is always P1**: making a ticket one (triage, the Type
 pencil, raising for someone) sets High impact, High urgency and P1 with a priority event (at triage the triaged event
 carries it), the priority pencil and the impact and urgency boxes are not offered, the server refuses a change ("A major
 incident is always P1") and the triage form hides Impact and Urgency. Retyping it away keeps High/High and unlocks them. A
@@ -639,6 +639,24 @@ request and sorts it after every priority; the SLA, times and backlog reports li
 ("Service requests") and say that figures by priority cover incidents, major incidents and problems. A migration cleared the
 impact, urgency and priority of open service requests (an event each; stored deadlines unchanged) and left resolved and closed
 ones as they were.
+
+*Problems: a Next review date (#424, tracker #419; owner decisions 2 and 3 Dec 2026).* A problem is an investigation, so
+no one can promise when the cause is found; what goes wrong is problems being forgotten. A problem therefore keeps impact x
+urgency -> priority (queue order) and its first-response target, and has **no resolution target**: it has a **Next review**
+date (`Ticket.next_review_on`) that the agent chooses at each review, and its resolution deadline (`resolution_due_at`) is the
+end of that day in the default time zone (`default_time_zone`), so the queue sort and the stored deadline work as for a Due
+date. The date is set when a ticket becomes a problem (triage or retype) to today + the setting `problem_review_days`
+(placeholder 14); retyping away clears it (an event) and the new type's own targets apply. **Record a review**
+(`app/problem_reviews.py`, an action chip and card on the ticket page for agents who work an open, triaged problem) takes a
+required internal note and the next date, prefilled with today + `problem_review_days` and changeable, after today and at most
+`problem_review_max_days` (placeholder 90) ahead; it saves the note, a `problem_reviewed` event (from and to dates) and an audit
+entry, and works the deadline out again. A pause (Awaiting user, Scheduled) does not move the date, as for a Due date: the
+chip says Paused and the date stays. The queue chip reads "Review in 3d", "Review due today" (amber from one day before, the
+same rule as a Due date's, `sla.REVIEW_LEAD_DAYS`) or "Review overdue 2d" (red); the Service level box shows the Next review
+and the last review (who, when). A reopened problem whose date has passed gets a new one. Reports: the SLA compliance report
+leaves problems out of its resolution figures ("Left out: problems (measured by review dates)"; their first response still
+counts); the Incidents per Problem report adds Next review and Review overdue for each open problem and a count of overdue
+reviews. The migration gives every open problem a review 14 days out, with an event, and its deadline from it.
 
 **Priority queue.** Agents' queue sorts by time to breach, then priority,
 with a countdown that turns amber when at risk and red when breached.
