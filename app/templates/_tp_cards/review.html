@@ -1,0 +1,11 @@
+  <p class="note">A problem has no resolution target: nobody can promise when the cause is found. It has a Next review date instead, so it is not forgotten. Say what was found or done; the note is internal. Then choose when to look at it again: up to {{ review_max_days }} days ahead.{{ " The current date is " ~ ticket.next_review_on.isoformat() ~ "." if ticket.next_review_on else "" }}</p>
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/review" hx-post="/tickets/{{ ticket.number }}/review" hx-target="main" hx-swap="innerHTML">
+    <label>What was found or done (internal note)
+      <textarea name="note" rows="3" required>{{ card_values.get('note', '') }}</textarea>
+    </label>
+    <label>Next review
+      <input type="date" name="next_review_on" required min="{{ review_min.isoformat() }}" max="{{ review_max.isoformat() }}"
+             value="{{ card_values.get('next_review_on') if card_error and card_values.get('next_review_on') else review_next.isoformat() }}" />
+    </label>
+    <button type="submit" class="btn btn-primary">Record the review</button>
+  </form>
