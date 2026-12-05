@@ -682,7 +682,7 @@ def test_the_service_level_box_holds_the_clocks_due_required_by_status_and_hold(
     db_session.commit()
     box = sla_box(page(client, ticket).text)
 
-    assert "<span>First response</span>" in box and "<span>Resolution</span>" in box
+    assert "<dt>First response<small" in box and "<dt>Resolution<small" in box
     assert "<dt>Status</dt>" in box and "?edit=status#box-sla" in box
     assert "<dt>Due</dt>" in box and "?edit=due#box-sla" in box
     client.post(f"/tickets/{ticket.number}/assign")  # only the assigned agent may hold

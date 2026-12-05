@@ -419,7 +419,7 @@ def test_the_countdown_and_pages_say_required_by(client, db_session):
     db_session.commit()
 
     detail = client.get(f"/tickets/{ticket.number}").text
-    assert re.search(rf"<dt>Required by</dt>\s*<dd[^>]*><span>{day(5)}</span>", detail) and f"SLA: required by {day(5)}, due in" in detail
+    assert re.search(rf"<dt>Required by</dt>\s*<dd[^>]*><span>{day(5)}</span>", detail) and "SLA: " not in detail and re.search(r"<dt>Resolution<small[^>]*>due [^<]+</small></dt>", detail)
     queue = client.get("/tickets").text  # the queue's own wording (app/sla.py queue_sla): short, the full wording on hover
     assert f"required by {day(5)}, " in queue and "left" in queue and "· required by" not in queue
 

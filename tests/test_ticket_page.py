@@ -286,7 +286,7 @@ def test_the_page_shows_the_service_level_card_and_the_header_chip(client, db_se
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket)
 
-    assert 'id="sla-heading">Service level</h2>' in html and "<span>First response</span>" in html and "<span>Resolution</span>" in html
+    assert 'id="sla-heading">Service level</h2>' in html and "<dt>First response<small" in html and "<dt>Resolution<small" in html
     assert re.search(r'<span class="chip t-\w+">\s*<svg[^>]*>.*?</svg>\s*[^<]*(to first response|left)', html, re.S)
 
 

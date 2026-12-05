@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -307,9 +308,9 @@ def test_the_list_and_ticket_pages_show_priority_and_the_countdown(client, db_se
     listing = client.get("/tickets").text
     detail = client.get(f"/tickets/{ticket.number}").text
 
-    # The queue words the same clock for scanning ("42m to first response"); the ticket page keeps its own sentence.
+    # The queue words the same clock for scanning ("42m to first response"); the ticket page has a row for it (#441).
     assert "P1" in listing and "to first response" in listing
-    assert "<dt>Priority</dt>" in detail and "P1" in detail.split("<dt>Priority</dt>")[1].split("</dd>")[0] and "SLA: first response due in" in detail
+    assert "<dt>Priority</dt>" in detail and "P1" in detail.split("<dt>Priority</dt>")[1].split("</dd>")[0] and re.search(r"<dt>First response<small[^>]*>due [^<]+</small></dt>\s*<dd[^>]*><span class=\"chip t-[a-z]+\">[^<]* left</span>", detail)
 
 
 def test_a_ticket_triaged_before_priorities_existed_still_lists_and_opens(client, db_session):

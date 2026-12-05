@@ -542,6 +542,7 @@ class SlaRow:
     label: str
     tone: str  # gray | blue | amber | red | green
     text: str  # in words, as queue_sla's are
+    due: Optional[datetime] = None  # the target's deadline, shown as the row's second line (none while the clock is stopped)
 
 
 def paused_text(ticket: Ticket) -> str:
@@ -568,18 +569,18 @@ def _clock_row(label: str, due: Optional[datetime], done_at: Optional[datetime],
     if done_at is not None:
         spent = _aware(done_at) - start - (timedelta(seconds=paused_seconds) if minus_pause else timedelta(0))
         taken = _span(max(timedelta(0), spent))
-        return SlaRow(label, "red", f"Missed · {taken}") if _aware(done_at) > due else SlaRow(label, "green", f"Met · {taken}")
-    if ticket.sla_paused_at is not None:
+        return SlaRow(label, "red", f"Missed · {taken}", due) if _aware(done_at) > due else SlaRow(label, "green", f"Met · {taken}", due)
+    if ticket.sla_paused_at is not None:  # a stopped clock's deadline moves when it restarts, so none is shown
         return SlaRow(label, "blue", f"Paused · {paused_text(ticket)}")
     remaining = due - now
     if remaining.total_seconds() < 0:
-        return SlaRow(label, "red", f"Breached {_span(remaining)} ago")
+        return SlaRow(label, "red", f"Breached {_span(remaining)} ago", due)
     if dated_position is not None:
         amber, today, _ = dated_position
-        return SlaRow(label, "amber" if amber else "green", "Due today" if today else f"{_span(remaining)} left")
+        return SlaRow(label, "amber" if amber else "green", "Due today" if today else f"{_span(remaining)} left", due)
     window = due - start - timedelta(seconds=paused_seconds)
     at_risk = window.total_seconds() > 0 and remaining <= window * at_risk_percent / 100
-    return SlaRow(label, "amber" if at_risk else "green", f"{_span(remaining)} left")
+    return SlaRow(label, "amber" if at_risk else "green", f"{_span(remaining)} left", due)
 
 
 def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None) -> list[SlaRow]:
