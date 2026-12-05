@@ -460,7 +460,7 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
         if text.lower().rstrip("!. ") in ("help", "?"):
             session.commit()
             return _help(session, activity)
-        if not offered and is_mailbox_request(text):
+        if not offered and is_mailbox_request(text, session):
             return _mailbox_menu(session, activity, key)  # a mailbox change from Teams (#454, app/teams_mailbox.py)
         if _over_limit(session, person, now):
             log.warning("Teams intake: one person's messages set aside, too many tickets and replies in an hour")
@@ -515,10 +515,10 @@ def _help(session: Session, activity: dict) -> Handled:
     return Handled(after=send)
 
 
-def is_mailbox_request(text: str) -> bool:
-    from app.teams_mailbox import is_mailbox_request as check  # here: teams_mailbox builds on this module
+def is_mailbox_request(text: str, session: Session) -> bool:
+    from app.teams_mailbox import is_mailbox_request as check, is_offered  # here: teams_mailbox builds on this module
 
-    return check(text)
+    return check(text, is_offered(session))
 
 
 def _mailbox_menu(session: Session, activity: dict, key: str) -> Optional[Handled]:

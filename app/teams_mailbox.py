@@ -65,6 +65,9 @@ MAILBOX_WORDS = (
     "mailbox", "mailbox change", "mailbox changes", "set up a mailbox change", "forward", "forwarding", "forward my mail",
     "forward my email", "mail forwarding", "email forwarding",
 )
+# On their own these could be a report of a problem ("forward", "mailbox"), so while the flow is not on offer they are an ordinary message and
+# raise a ticket as before; the others are a plain request for it and are told it is not available.
+AMBIGUOUS_WORDS = ("mailbox", "forward", "forwarding", "mail forwarding", "email forwarding")
 MENU_OUTCOME = "ignored_mailbox_menu"  # the claim of a message that only showed the menu (its outcome is `ignored_*`: nothing was raised)
 
 NOT_AVAILABLE = "Changes to a mailbox are not available from Teams right now. Please contact IT Support."
@@ -77,8 +80,15 @@ UNKNOWN_PERSON = "I could not match your Teams account to an account on the tick
 TICK_THE_BOX = "Tick \"I understand\" to confirm."
 
 
-def is_mailbox_request(text: str) -> bool:
-    return " ".join(text.lower().split()).rstrip("!?. ") in MAILBOX_WORDS
+def _words(text: str) -> str:
+    return " ".join(text.lower().split()).rstrip("!?. ")
+
+
+def is_mailbox_request(text: str, offered: bool = True) -> bool:
+    """Whether the message is one of `MAILBOX_WORDS`. While the flow is not on offer (`offered` false) only the words that cannot be a report of
+    a problem count: the others stay ordinary messages."""
+    words = _words(text)
+    return words in MAILBOX_WORDS and (offered or words not in AMBIGUOUS_WORDS)
 
 
 # ---- What is on offer ----------------------------------------------------------------------------------
@@ -262,7 +272,7 @@ def _form_step(session: Session, person: User, activity: dict, verb: str, data: 
     # Only the Confirm press can confirm, and only with the tick; a form sent again after a change starts at the warning.
     confirmed = verb == VERB_MBX_CONFIRM and _field(data, "understand", 5) == "1"
     rows = rows_for(
-        request_type, [(o, "") for o in _oids(typed["people"])], whose=whose, owner_object_id=typed["owner"] if whose == OTHER else "",
+        request_type, [(o, "") for o in _oids(typed["people"])], whose=whose, owner_object_id=(_oids(typed["owner"]) or [""])[0] if whose == OTHER else "",
         start_mode=typed["start_mode"], start_date=typed["start_date"], start_time=typed["start_time"], end_date=typed["end_date"],
         end_time=typed["end_time"], full_access=what in ("full_access", "both"), send_as=what in ("send_as", "both"), confirm_access=confirmed,
     )

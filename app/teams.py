@@ -351,6 +351,8 @@ def _is_live_started_notice(session: Session, ticket: Ticket, message: Message) 
     """Whether this message is the "it has started" notice of a mailbox change that is still on (`MailboxChange.started_message_id`)."""
     from app.models import MAILBOX_ACTIVE, MailboxChange
 
+    if message.channel != "system":
+        return False  # only an automatic notice is one: no query for an agent's message
     return session.exec(
         select(MailboxChange.id).where(
             MailboxChange.started_message_id == message.id, MailboxChange.ticket_id == ticket.id, MailboxChange.state == MAILBOX_ACTIVE,

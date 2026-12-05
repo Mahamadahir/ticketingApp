@@ -174,18 +174,26 @@ def test_the_welcome_has_a_button_while_mailbox_changes_are_on_offer(public, con
 
 
 def test_with_no_mailbox_request_type_on_offer_the_bot_says_it_is_not_available(public, connector, db_session, ann):
-    say(public, "mailbox")
+    say(public, "set up a mailbox change")
     assert "not available" in last_text(connector) and "IT Support" in last_text(connector)
+    assert the_tickets(db_session) == []
     say(public, "help")
     kind, _ = replies(connector)[-1]
     assert kind == "text"  # the welcome is plain words, with no button
     assert invoke(public, "mailbox.menu")["type"] == "application/vnd.microsoft.activity.message"
 
 
+def test_a_bare_word_that_could_be_a_problem_report_is_an_ordinary_message_while_it_is_not_on_offer(public, connector, db_session, ann):
+    say(public, "forward")
+    [ticket] = the_tickets(db_session)
+    assert ticket.source == TicketSource.TEAMS and ticket.subject == "forward"
+
+
 def test_with_the_executor_off_it_is_not_available(public, connector, db_session, world):
     set_executor(None)
-    say(public, "mailbox")
+    say(public, "mailbox change")
     assert "not available" in last_text(connector)
+    assert the_tickets(db_session) == []
     assert invoke(public, "mailbox.start", {"k": "forwarding", "w": "mine"})["type"] == "application/vnd.microsoft.activity.message"
 
 
@@ -428,6 +436,10 @@ def test_someone_elses_access_asks_for_the_warning_with_the_owners_name(public, 
     assert the_tickets(db_session) == []
     confirm(public, "access", "other", owner=BEE_OID, people="")
     assert [c.kind for c in changes(db_session)] == ["full_access"]
+
+
+def test_the_owner_placeholder_is_no_owner(public, db_session, world):
+    assert "Choose whose mailbox" in card_text(submit(public, "forwarding", "other", owner="none", people=""))
 
 
 def test_the_owner_must_be_chosen_and_must_not_be_the_person_it_goes_to(public, db_session, world):
