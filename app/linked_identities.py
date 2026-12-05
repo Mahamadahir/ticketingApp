@@ -120,6 +120,7 @@ KEPT_COLUMNS = (
     "message.deleted_by_id",  # who deleted a note (#255): history that keeps the original id, and the note goes at the purge
     "ticket_reaction.dismissed_by_id",  # who dismissed a chip: history that keeps the original id
     "ticket_presence.user_id",  # who has a ticket open right now; gone after the "gone after" setting (app/ticket_presence.py)
+    "requesticon.uploaded_by_id",  # who uploaded an icon (#436): history that keeps the original id
 )
 
 
