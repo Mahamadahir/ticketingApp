@@ -1,0 +1,53 @@
+{# The job runs' results (#431): swapped alone into #job-runs-results by the live filters and the paging, and included by
+   admin_job_runs.html, so the full page and the partial are one markup. #}
+{% from "_list_macros.html" import clear_slot %}
+{% if oob %}{{ clear_slot("job-runs-clear", filtered, "/admin/job-runs", oob=true) }}{% endif %}
+{% if date_error %}
+<p class="error" role="alert">{{ date_error }}</p>
+{% elif rows %}
+<div class="table-box">
+  <table class="table log-table">
+    <thead>
+      <tr><th>Job</th><th>Started</th><th>Duration</th><th>Outcome</th><th>What it did</th><th>Triggered</th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      {% set run = r.run %}
+      <tr>
+        <td>{{ run.job_name }}</td>
+        <td>{{ run.started_at|local_time(seconds=True) }}</td>
+        <td>{% if run.duration_ms is not none %}{% if run.duration_ms >= 1000 %}{{ "%.1f"|format(run.duration_ms / 1000) }} s{% else %}{{ run.duration_ms }} ms{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
+        <td><span class="chip {{ r.tone }}">{{ r.label }}</span></td>
+        <td>
+          {% if run.outcome == "failed" %}
+          <span class="error small">{{ r.error or "The run failed" }}</span>
+          {% if run.error %}
+          <details class="job-error-full">
+            <summary class="small">Full error</summary>
+            <div class="mono-wrap">{{ run.error }}</div>
+          </details>
+          {% endif %}
+          {% elif run.outcome == "did_not_finish" %}
+          <span class="muted">The worker stopped before the run finished.</span>
+          {% elif run.outcome == "running" %}
+          <span class="muted">Running.</span>
+          {% else %}
+          {{ r.what }}
+          {% endif %}
+          {% if r.tickets %}
+          <div class="small">
+            {% for t in r.tickets %}<a href="/tickets/{{ t.number }}">{{ t.reference }}</a>{{ ", " if not loop.last else "" }}{% endfor %}{% if run.tickets_more %} and {{ run.tickets_more }} more{% endif %}
+          </div>
+          {% endif %}
+        </td>
+        <td>{{ r.triggered }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><strong>No job runs recorded.</strong><span>Each run of a scheduled job is recorded here once the worker has run it.</span></div>
+{% endif %}
+
+{% if not date_error %}{% include "_pagination.html" %}{% endif %}
