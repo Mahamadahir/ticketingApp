@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Outbound mail{% endblock %}
 {% block content %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {# 9L: the queue as a table with a state chip per email. The app has no retry or cancel route for a queued email (the worker
    retries by itself, with longer waits), so none is drawn here. #}
 <header class="admin-head">
@@ -16,49 +17,10 @@
   when it can never go. Approval emails show the text with the answer link left out. Times are in your time zone.
 </p>
 
-<form class="filter-bar" method="get" action="/admin/outbound-mail" role="search" aria-label="Filter outbound mail">
+{% call filter_bar("/admin/outbound-mail", results_id, "Filter outbound mail", id="outbound-filters") %}
   <label class="field-check"><input type="checkbox" name="waiting" value="true" {{ "checked" if waiting else "" }} /> Waiting only</label>
-  <button type="submit" class="btn btn-primary">Filter</button>
-  {% if waiting %}<a class="btn" href="/admin/outbound-mail">Clear filters</a>{% endif %}
-</form>
+  {{ clear_slot("outbound-clear", waiting, "/admin/outbound-mail") }}
+{% endcall %}
 
-{% if page.items %}
-<div class="table-box">
-  <table class="table mail-table">
-    <thead>
-      <tr><th>Queued</th><th>Kind</th><th>Ticket</th><th>To</th><th>Subject</th><th>State</th><th>Detail</th></tr>
-    </thead>
-    <tbody>
-      {% for row in page.items %}
-      {% set ticket = tickets.get(row.ticket_id) %}
-      <tr>
-        <td>{{ row.created_at|local_time(seconds=True) }}</td>
-        <td>{{ row.kind.replace("_", " ") }}</td>
-        <td>{% if ticket %}<a href="/tickets/{{ ticket.number }}">{{ ticket.reference }}</a>{% endif %}</td>
-        <td>{{ row.to_address }}{% if row.cc %}<br /><span class="muted">cc {{ row.cc }}</span>{% endif %}</td>
-        <td>{{ row.subject or "" }}</td>
-        <td>
-          {% if row.sent_at %}<span class="chip t-green">Sent</span><br /><span class="muted small">sent {{ row.sent_at|local_time(seconds=True) }}</span>
-          {% elif row.attempts >= max_attempts %}<span class="chip t-red">Given up</span>
-          {% elif row.attempts %}<span class="chip t-amber">Retrying</span><br /><span class="muted small">try {{ row.attempts }}</span>
-          {% else %}<span class="chip t-gray">Waiting</span>{% endif %}
-        </td>
-        <td>
-          {% if row.last_error %}{{ row.last_error }}{% endif %}
-          {% if row.body %}<details><summary>Text</summary><pre>{{ row.body }}</pre></details>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% else %}
-{% if waiting %}
-<div class="empty-state"><strong>Nothing waiting.</strong><span>Every queued email has been sent or given up on.</span></div>
-{% else %}
-<div class="empty-state"><strong>No emails yet.</strong><span>Emails the app queues will be listed here.</span></div>
-{% endif %}
-{% endif %}
-
-{% include "_pagination.html" %}
+{% call results(results_id) %}{% include "_outbound_mail_results.html" %}{% endcall %}
 {% endblock %}

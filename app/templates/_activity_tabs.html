@@ -1,0 +1,7 @@
+{# The Team activity tabs (#431). Their links carry the Team and Show filters, so a live filter change sends them again out of band
+   (`oob`) along with the results. #}
+<div class="act-tabs" id="act-tabs"{% if oob %} hx-swap-oob="true"{% endif %} role="group" aria-label="Whose activity">
+  {% for value, label in tabs %}
+  <a class="act-tab" href="{{ tab_links[value] }}" aria-current="{{ 'true' if tab == value else 'false' }}">{{ label }}{% if value == "mine" %} <span class="chip t-gray" title="Your steps today">{{ mine_count }}</span>{% endif %}</a>
+  {% endfor %}
+</div>
