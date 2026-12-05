@@ -786,10 +786,46 @@ def test_the_attachments_box_lists_every_file_newest_first_with_who_and_when(cli
 
     assert box.index("new.pdf") < box.index("old.png")  # newest first
     assert "Added by Test User" in box or "Added by agent@example.com" in box
-    assert "Added by Pat Requester" in box
+    assert "From me@example.com" in box and "Added by Unknown" not in box  # a file that came on an email says who sent it (#445)
     for attachment in (first, second_file):
         assert f'href="/attachments/{attachment.id}"' in box and f'href="/attachments/{attachment.id}?download=1"' in box
     assert "Delete" not in box and "delete" not in box  # never delete
+
+
+def test_each_file_is_one_row_with_the_name_and_meta_on_the_left_and_the_actions_together_on_the_right(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    me = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
+    file = add_file(db_session, storage, ticket, "IMG_1.png", PNG, me)
+    client.post(f"/tickets/{ticket.number}/attachments/{file.id}/rename", data={"name": "Till.png"})
+    box = files_box(page(client, ticket).text)
+    [row] = re.findall(r'<li class="tp-frow">(.*?)</li>', box, re.S)
+    main, actions = row.split('<span class="tp-factions">')
+    assert 'class="tp-fname"' in main and "Till.png" in main and "href" not in main
+    meta = main.split('<p class="tp-file-meta')[1]
+    assert meta.index("tp-fsize") < meta.index("Arrived as IMG_1.png") < meta.index("Added by")  # the size starts the meta line
+    assert actions.index(f'href="/attachments/{file.id}"') < actions.index("?download=1") < actions.index("?edit=file-")  # pencil last
+    assert actions.count('hx-boost="false"') == 2 and 'target="_blank"' in actions  # View and Download keep their attributes
+    assert "tp-fsize" not in actions
+
+
+def test_a_file_that_came_on_an_email_says_who_sent_it_and_never_unknown(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    named = Message(ticket_id=ticket.id, sender="Jane Doe <jane@example.com>", body="x", direction=MessageDirection.INBOUND, channel="email")
+    blank = Message(ticket_id=ticket.id, sender="", body="y", direction=MessageDirection.INBOUND, channel="email")
+    db_session.add_all([named, blank])
+    db_session.commit()
+    add_file(db_session, storage, ticket, "a.pdf", b"%PDF-1.7\n" + b"a" * 100, None, named)
+    add_file(db_session, storage, ticket, "b.pdf", b"%PDF-1.7\n" + b"b" * 100, None, blank)
+    nameless = Message(ticket_id=ticket.id, sender="Pat Requester", body="z", direction=MessageDirection.INBOUND, channel="email")
+    reply = Message(ticket_id=ticket.id, sender="Agent Smith", body="w", direction=MessageDirection.OUTBOUND, channel="email")
+    db_session.add_all([nameless, reply])
+    db_session.commit()
+    add_file(db_session, storage, ticket, "c.pdf", b"%PDF-1.7\n" + b"c" * 100, None, nameless)
+    add_file(db_session, storage, ticket, "d.pdf", b"%PDF-1.7\n" + b"d" * 100, None, reply)
+    box = files_box(page(client, ticket).text)
+    assert "From jane@example.com" in box and box.count("From an email") == 2  # a sender with no address is not shown as one
+    assert "Added by Agent Smith" in box and "From Agent" not in box  # an agent's emailed reply is not "from" the requester
+    assert "Unknown" not in box and "Added by Jane" not in box
 
 
 def test_an_empty_attachments_box_says_so(client, db_session):
