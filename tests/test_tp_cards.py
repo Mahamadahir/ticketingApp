@@ -4,7 +4,7 @@ the frame alone is what an htmx swap of #tp-card returns."""
 
 import pytest
 
-from app.models import TicketSource, TicketStatus, UserRole
+from app.models import TicketSource, TicketStatus, TicketType, UserRole
 from app.ticket_actions import CARDS
 from app.settings_store import MSP_ADDRESS, set_setting
 from tests.conftest import create_team, escalatable, login_as, set_role
@@ -51,6 +51,12 @@ def resolved(client, db_session, request):
 def reopened(client, db_session, request):
     ticket = triaged(client, db_session, request)
     save(db_session, ticket, reopen_count=1)
+    return ticket
+
+
+def problem(client, db_session, request):
+    ticket = triaged(client, db_session, request)
+    save(db_session, ticket, type=TicketType.PROBLEM)
     return ticket
 
 
@@ -105,6 +111,7 @@ STATES = {
     "mbx_done": (failed_mailbox_change, 'action="/tickets/{n}/mailbox/done-by-hand"'),
     "mbx_cancel": (failed_mailbox_change, 'action="/tickets/{n}/mailbox/cancel"'),
     "mailbox": (mailbox_request, 'action="/tickets/{n}/mailbox/set-up"'),
+    "review": (problem, 'action="/tickets/{n}/review"'),
 }
 
 
