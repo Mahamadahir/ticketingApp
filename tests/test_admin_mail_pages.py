@@ -179,8 +179,8 @@ def test_mail_intake_long_values_get_the_fit_classes_and_wrap_points(client, db_
     assert f'<dd class="mono-wrap">{_break_points(resource)}</dd>' in card and "<wbr>" in str(_break_points(resource))
     assert '<dd class="mono-wrap">3f2a1c9e-<wbr>7b44-<wbr>' in card
     assert 'class="dl"' in card
-    assert len(re.findall(r'<div class="status-grid">', page)) == 1 and "intake-cards" not in page
-    grid = page.split('<div class="status-grid">')[1].split('<section class="mail-section"')[0]
+    assert len(re.findall(r'<div class="status-grid status-grid-wide">', page)) == 1 and "intake-cards" not in page
+    grid = page.split('<div class="status-grid status-grid-wide">')[1].split('<section class="mail-section"')[0]
     assert re.findall(r'<h2 id="(in-[a-z]+)">', grid) == ["in-sub", "in-sync", "in-react", "in-last", "in-wait"]
     assert grid.count('class="card status-card"') == 5
 
@@ -199,7 +199,7 @@ def test_the_status_card_puts_the_title_then_the_chip_then_the_body(client, db_s
 def test_outage_mode_and_the_admin_home_use_the_status_card(client, db_session):
     admin(client, db_session)
     outage_page = client.get("/admin/outage").text
-    assert outage_page.count('class="card status-card"') == 2 and 'class="status-grid"' in outage_page
+    assert outage_page.count('class="card status-card"') == 2 and 'class="status-grid status-grid-wide"' in outage_page
     assert re.search(r'<h2 id="out-status">Status</h2>\s*<span class="chip t-green">Off</span>', outage_page)
     assert 'id="out-ready"' in outage_page and "outage-cards" not in outage_page
     home = client.get("/admin").text

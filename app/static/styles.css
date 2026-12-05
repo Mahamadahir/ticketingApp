@@ -892,8 +892,11 @@ th { color: var(--muted); font-weight: 600; }
 .intake-warnings { margin: 0 0 16px; }
 /* #412 item 4: the status card (_status_macros.html), used by Mail intake, Outage mode and the Admin home. One even grid:
    as many columns as fit, none left empty beside a wide card. */
-.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; align-items: start; }
+.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; align-items: stretch; }
+.status-grid-wide { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); }
 .status-grid > * { min-width: 0; }
+.status-card { display: flex; flex-direction: column; }
+.status-card .dl { grid-template-columns: minmax(110px, 45%) minmax(0, 1fr); }
 .status-card .card-header { margin-bottom: 10px; }
 .status-card .card-header h2 { font-size: 16px; }
 .status-body { display: flex; flex-direction: column; gap: 8px; }

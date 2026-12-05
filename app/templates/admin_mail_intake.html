@@ -24,7 +24,7 @@
 <p class="attention-clear" role="status"><span class="chip t-green">OK</span> No problems found.</p>
 {% endif %}
 
-<div class="status-grid">
+<div class="status-grid status-grid-wide">
   {% set in_sub_chip, in_sub_tone = ("Not set up", "gray") if not subscription else ("Needs attention", "amber") if subscription_problem else ("Healthy", "green") %}
   {% call status_card("Subscription", in_sub_chip, in_sub_tone, "in-sub") %}
     {% if subscription %}

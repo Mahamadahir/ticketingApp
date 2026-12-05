@@ -16,7 +16,7 @@
 </p>
 {% if message %}<div class="notice-bar" role="status">{{ message }}</div>{% endif %}
 
-<div class="status-grid">
+<div class="status-grid status-grid-wide">
   {% call status_card("Status", "On" if status else "Off", "red" if status else "green", "out-status") %}
     {% if status %}
     <p><strong>Outage mode is ON</strong>{% if status.since %} since {{ status.since|local_time }}{% endif %}{% if status.by %}, switched on by {{ status.by }}{% endif %}.</p>
