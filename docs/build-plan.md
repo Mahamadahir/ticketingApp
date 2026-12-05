@@ -796,8 +796,10 @@ base image digest by taking Dependabot's docker PR, or by hand with `docker buil
 
 The full list is "Azure-only verification" in `docs/plan.md`. Added by work so far:
 - Dependency hygiene 2: after merge, confirm Dependabot opens its next PRs as expected (inputs only, no Python 3.15 image PR, action bumps keep the SHA plus comment form, a digest PR for the base image) and that GitHub's Dependabot tab shows no config error. First staging image build: the `--require-hashes` install runs on the real runner (verified here in a local WSL Docker build only).
-- `FORWARDED_ALLOW_IPS` set to the Container Apps subnet, so the activity log records
-  real client IPs and cannot be forged.
+- `FORWARDED_ALLOW_IPS` set to the Container Apps subnet plus the platform's reserved
+  100.100.x.x ranges (where the Envoy ingress connects from in a workload profiles
+  environment), so the activity log records real client IPs and cannot be forged. Seen on
+  staging (3 Dec 2026): with the subnet alone every sign-in was logged as 100.100.0.x.
 - htmx behaviour and `datetime-local` inputs in a real browser (backdating, split, link,
   canned-response picker and raise-a-ticket forms, including the `HX-Redirect` after raising);
   tests use the HTTP layer only.

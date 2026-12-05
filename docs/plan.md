@@ -211,8 +211,8 @@ keep them current (details: `docs/build-plan.md`, "Dependency lock").
 - `RUN_MIGRATIONS=false` makes the entrypoint skip `alembic upgrade head`, so
   replicas do not race; the migrate job runs it instead. Done.
 - uvicorn proxy headers: uvicorn trusts `X-Forwarded-*` from the addresses in
-  `FORWARDED_ALLOW_IPS`, which the Bicep sets to the Container Apps subnet (where
-  the ingress proxies run), not `*`. With `*` uvicorn takes the leftmost
+  `FORWARDED_ALLOW_IPS`, which the Bicep sets to the Container Apps subnet plus the
+  platform's reserved 100.100.x.x ranges (where the Envoy ingress connects from), not `*`. With `*` uvicorn takes the leftmost
   `X-Forwarded-For` entry as the client address, and a client can forge that.
   No code change needed. Verify on staging: the HTTPS-only cookie works, and a
   request with a forged `X-Forwarded-For` is recorded with the real address.
@@ -302,7 +302,7 @@ under Admin > Audit log with the existing filters plus date range and result:
   reporting in phase 7. Still to add: outage-mode changes and unlock events (when
   those exist), and a retention decision. It lives on a separate page from the audit log, with filters for
   event type, person, date range and problems only. Staging check: the IP is only
-  trustworthy once `FORWARDED_ALLOW_IPS` is the ingress subnet.
+  trustworthy once `FORWARDED_ALLOW_IPS` covers the ingress addresses.
 
 Fixes, first:
 
