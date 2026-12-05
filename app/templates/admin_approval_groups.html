@@ -1,15 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Admin: Approval groups{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Admin > Approval groups (9K): the list beside the panel of the group chosen (?group=<id>) or the new-group panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
-<header class="users-head">
-  <div class="admin-head">
-    <h1>Approval groups</h1>
-    <p>A group is the set of people who vote on a kind of request. A request type (Admin &gt; Request types) points at one group.</p>
-  </div>
-  <a class="btn btn-primary users-new" href="/admin/approval-groups?new=1">New approval group</a>
-</header>
+{% call page_head("Approval groups", "A group is the set of people who vote on a kind of request. A request type (Admin > Request types) points at one group.") %}
+  <a class="btn btn-primary" href="/admin/approval-groups?new=1">New approval group</a>
+{% endcall %}
+{% call page_help("How approval groups work") %}
+  <p>
+    Members need an account (they sign in once first); they need not be agents, managers are typical.
+    When a request is triaged, the members at that moment become its voters and the number is fixed: adding or
+    removing people later does not change a request already waiting, although someone removed can no longer answer it.
+    A super admin can waive a request that can then never be decided. The pass percentage is one setting for every group, under
+    <a href="/admin/settings?group=approvals">Settings</a>.
+  </p>
+{% endcall %}
 
 <div class="users-cols">
   <div class="users-list">
@@ -32,13 +38,6 @@
         </tbody>
       </table>
     </div>
-    <p class="note">
-      Members need an account (they sign in once first); they need not be agents, managers are typical.
-      When a request is triaged, the members at that moment become its voters and the number is fixed: adding or
-      removing people later does not change a request already waiting, although someone removed can no longer answer it.
-      A super admin can waive a request that can then never be decided. The pass percentage is one setting for every group, under
-      <a href="/admin/settings?group=approvals">Settings</a>.
-    </p>
   </div>
 
   {% if creating %}

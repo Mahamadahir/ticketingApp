@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Admin: Email template: {{ defn.label }}{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L: the full-page editor of one email template. The form posts to the existing save route, Reset to default to the existing
    reset route, and the preview (htmx, as before) sits beside the editor on a wide screen and below it on a narrow one. #}
-<header class="admin-head">
-  <p><a href="/admin/email-templates">&larr; Email templates</a></p>
-  <h1>{{ defn.label }}{% if customised %} <span class="chip t-amber">Changed from the default</span>{% endif %}</h1>
-  <p>{{ defn.description }}</p>
-</header>
+<p class="pp-crumb"><a href="/admin/email-templates">&larr; Email templates</a></p>
+{% set head_title %}{{ defn.label }}{% if customised %} <span class="chip t-amber">Changed from the default</span>{% endif %}{% endset %}
+{{ page_head(head_title, defn.description) }}
 
 <div class="tpl-editor">
   <form method="post" action="/admin/email-templates/{{ defn.key }}" id="tpl-{{ defn.key }}" class="card tpl-form"

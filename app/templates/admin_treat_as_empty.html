@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 {% block title %}Admin: Treat as empty{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# #359: the rules table with an edit panel per rule, the add form. On the Thanks rules pattern. #}
-<header class="admin-head">
-  <h1>Treat as empty</h1>
-  <p>Lines above a forwarded email that do not count as something the forwarder wrote.</p>
-</header>
-<p class="note">
-  When someone inside the organisation forwards an email to the support mailbox, the forward rules look at what they wrote
-  above the forwarded message. Nothing written means the person who sent the original is the requester; any words mean the
-  forwarder is. Mail programs add lines of their own (such as "Sent from my iPhone"), so a line that matches an enabled rule
-  below does not count as writing. Lines are compared in lower case with punctuation removed, and a pattern may use
-  <code>*</code> as a wildcard (for example <code>sent from outlook for*</code>). Regular expressions are not supported.
-</p>
-<p class="note">
-  Also never counted, without any rule: the forwarder's own signature, meaning a line that is only their name, job title or
-  department from the directory, a line that is only a bracketed picture name such as <code>[Vardags]</code>, and a line that
-  starts with {% for label in labels %}<code>{{ label }}:</code>{{ ", " if not loop.last }}{% endfor %}.
-  Only the forward decision is affected: the email is stored and shown whole, and Thanks rules are separate.
-</p>
+{{ page_head("Treat as empty", "Lines above a forwarded email that do not count as something the forwarder wrote.") }}
+{% call page_help("How treat as empty works") %}
+  <p>
+    When someone inside the organisation forwards an email to the support mailbox, the forward rules look at what they wrote
+    above the forwarded message. Nothing written means the person who sent the original is the requester; any words mean the
+    forwarder is. Mail programs add lines of their own (such as "Sent from my iPhone"), so a line that matches an enabled rule
+    below does not count as writing. Lines are compared in lower case with punctuation removed, and a pattern may use
+    <code>*</code> as a wildcard (for example <code>sent from outlook for*</code>). Regular expressions are not supported.
+  </p>
+  <p>
+    Also never counted, without any rule: the forwarder's own signature, meaning a line that is only their name, job title or
+    department from the directory, a line that is only a bracketed picture name such as <code>[Vardags]</code>, and a line that
+    starts with {% for label in labels %}<code>{{ label }}:</code>{{ ", " if not loop.last }}{% endfor %}.
+    Only the forward decision is affected: the email is stored and shown whole, and Thanks rules are separate.
+  </p>
+{% endcall %}
 
 <section class="mail-section" aria-labelledby="te-rules">
   <h2 id="te-rules">Rules</h2>

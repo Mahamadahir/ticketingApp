@@ -596,9 +596,6 @@ th { color: var(--muted); font-weight: 600; }
 }
 
 /* The admin home (9H) */
-.admin-head { margin-bottom: 18px; }
-.admin-head h1 { margin: 0 0 4px; }
-.admin-head p { margin: 0; color: var(--muted); }
 .admin-attention { margin-bottom: 18px; }
 .admin-attention h2, .admin-area h2 { margin: 0 0 10px; font-size: 16px; }
 .attention-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -773,9 +770,6 @@ th { color: var(--muted); font-weight: 600; }
 .ap-head h2 a:hover { color: var(--accent); }
 
 /* Admin > Users (9I): the list beside the panel of the chosen person; the panel goes below the list on a narrow screen. */
-.users-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
-.users-head .admin-head { margin: 0; }
-.users-new { margin-left: auto; }
 .users-filters { margin-bottom: 8px; }
 .users-filters .form-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 8px; }
 .users-filters .users-q { grid-column: span 2; }
@@ -865,8 +859,6 @@ th { color: var(--muted); font-weight: 600; }
 .rt-item { padding: 14px 0; border-top: 1px solid var(--border); }
 .rt-item-actions { align-items: center; margin-top: 8px; }
 .rt-danger { color: var(--red); }
-.rt-help { margin-top: 16px; }
-.rt-help summary { cursor: pointer; color: var(--accent); }
 
 /* Admin > Mail pages (9L part 1): Email templates, Never follow, Thanks rules, Mail intake, Outbound mail. Tokens only. */
 .mail-section { margin: 24px 0; }
@@ -1318,3 +1310,14 @@ html.act-open { overflow: hidden; }
 .mb-dialog-body p { margin: 0; }
 .mb-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
 .mb-countdown { color: var(--muted); font-size: 14px; }
+
+/* Page header and help (#430): the title, lede and actions of the console and Admin pages, and the collapsed rules text. Tokens only. */
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.page-head-text { flex: 1 1 320px; min-width: 0; }
+.page-head h1 { margin: 0 0 4px; }
+.page-lede { margin: 0; color: var(--muted); }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.page-help { margin: 0 0 16px; }
+.page-help summary { cursor: pointer; color: var(--accent); }
+.page-help-body { margin-top: 8px; max-width: 80ch; color: var(--muted); font-size: 0.9rem; }
+.page-help-body p { margin: 0 0 8px; }
