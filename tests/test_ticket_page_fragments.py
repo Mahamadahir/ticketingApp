@@ -226,8 +226,9 @@ def test_triage_box_shows_short_impact_and_urgency_names_with_the_full_wording_u
     ticket, _ = triaged_ticket(client, db_session, impact="high", urgency="medium")
     box = box_of(client.get(f"/tickets/{ticket.number}").text, "box-triage")
     full_impact, full_urgency = "Many people (a department or more)", "Work is slowed"
-    assert f'<span class="tp-lvl" title="{full_impact}">High<span class="tp-lvl-full muted small">{full_impact}</span></span>' in box
-    assert f'<span class="tp-lvl" title="{full_urgency}">Medium<span class="tp-lvl-full muted small">{full_urgency}</span></span>' in box
+    assert f'<span class="tp-lvl" title="{full_impact}">High</span>' in box
+    assert f'<span class="tp-lvl" title="{full_urgency}">Medium</span>' in box
+    assert "tp-lvl-full" not in box and full_impact in box  # the full wording is only the title
     assert 'class="tp-prio"' in box and "from impact and urgency" in box
     editor = box_of(client.get(f"/tickets/{ticket.number}?edit=priority").text, "box-triage")
     assert f">{full_impact}</option>" in editor and ">Work is slowed</option>" in editor
