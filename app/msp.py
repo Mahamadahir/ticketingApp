@@ -206,9 +206,8 @@ def _sla_text(ticket: Ticket, zone: str) -> str:
         parts.append(f"first response by {format_moment(ticket.first_response_due_at, zone)}")
     if ticket.type == TicketType.PROBLEM:
         # A problem's stored deadline is the end of its Next review day: IT's own check, not a resolution target.
-        review = ticket.next_review_on or ticket.resolution_due_at
-        if review is not None:
-            parts.append(f"next review {format_long_date(review, zone)}")
+        if ticket.next_review_on is not None:
+            parts.append(f"next review {format_long_date(ticket.next_review_on, zone)}")
     elif ticket.resolution_due_at is not None:
         parts.append(f"resolution by {format_moment(ticket.resolution_due_at, zone)}")
     return "; ".join(parts) or "none set"
