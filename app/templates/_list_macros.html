@@ -4,10 +4,11 @@
 {# The filter form. Still a plain GET form (works without scripts: a <noscript> button applies it); with htmx a change in
    any field fetches `action` and swaps only #target, pushing the address. The page's fields are the call body:
    {% call filter_bar("/admin/feedback", "feedback-results", "Filter feedback") %} ...fields... {% endcall %}
-   `cls` is the form's class (the default is the 9G filter bar); `id` names the form (htmx puts it in HX-Trigger). #}
-{% macro filter_bar(action, target, label, cls="filter-bar", id=none) %}
+   `cls` is the form's class (the default is the 9G filter bar); `id` names the form (htmx puts it in HX-Trigger); `trigger` is the
+   htmx event that applies it ("change"; a search box that applies as it is typed says "input changed delay:300ms, search"). #}
+{% macro filter_bar(action, target, label, cls="filter-bar", id=none, trigger="change") %}
 <form class="{{ cls }}" method="get" action="{{ action }}"{% if id %} id="{{ id }}"{% endif %} role="search" aria-label="{{ label }}"
-      hx-get="{{ action }}" hx-trigger="change" hx-target="#{{ target }}" hx-swap="innerHTML" hx-push-url="true">
+      hx-get="{{ action }}" hx-trigger="{{ trigger }}" hx-target="#{{ target }}" hx-swap="innerHTML" hx-push-url="true">
   {{ caller() }}
   <noscript><button type="submit" class="btn">Apply filters</button></noscript>
 </form>
@@ -45,6 +46,11 @@
 {% macro priority_chip(ticket) %}
 <span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "–") }}</span>
 {%- endmacro %}
+
+{# The Clear link's slot in the filter row (#431): a span with a stable id holding a plain "Clear" link, or nothing while no filter is
+   set. The full page draws it inside the filter bar's body; a results-only answer draws it again with `oob` so htmx swaps it out of
+   band and it shows or hides as the filters change (the form itself is never swapped). #}
+{% macro clear_slot(id, show, href, oob=false) %}<span id="{{ id }}"{% if oob %} hx-swap-oob="true"{% endif %}>{% if show %}<a class="btn" href="{{ href }}">Clear</a>{% endif %}</span>{% endmacro %}
 
 {# The wrapper htmx swaps. The body is the results template, which the full page and the results-only response share. #}
 {% macro results(id) %}<div id="{{ id }}">{{ caller() }}</div>{% endmacro %}
