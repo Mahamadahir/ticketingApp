@@ -367,6 +367,14 @@ label { cursor: pointer; }
 .tp-inline-add > input { flex: 1 1 160px; width: auto; }
 .tp-approvals { min-width: 0; font-size: 13px; }
 .tp-card .sla { margin: 10px 0 0; font-size: 13px; }
+/* #412 item 8: the MSP card */
+.msp-status { margin: 0 0 12px; font-size: 13px; }
+.msp-pending h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
+.msp-pending > .note { font-size: 13px; }
+.msp-pending-item { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 10px; font-size: 13px; }
+.msp-pending-item .message-body { margin: 0 0 10px; }
+.msp-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.msp-pending-actions .btn { min-height: 28px; padding: 0 10px; }
 .tp-box .tp-dl { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
 .tp-val { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .tp-val > span { min-width: 0; overflow-wrap: anywhere; }
