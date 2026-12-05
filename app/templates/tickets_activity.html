@@ -1,22 +1,19 @@
 {% extends "base.html" %}
-{% from "_activity_card.html" import card %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {% block title %}Team activity{% endblock %}
 {% block content %}
 {% from "_page_macros.html" import page_head, page_help %}
-{# Team activity (#243): steps folded into cards by app/team_activity.py, newest first under day headings. #}
+{# Team activity (#243): steps folded into cards by app/team_activity.py, newest first under day headings. From the list macros (#431) the
+   filters apply as they change and the cards (_activity_results.html) are swapped alone. #}
 <div class="act-page">
   {{ page_head("Team activity", "What is happening on the tickets you can open, newest first.") }}
   {% call page_help("How team activity works") %}
     <p>One person's steps on one ticket are one card, a line for each step. It follows the same access as the queue, so a ticket moved to another team leaves your feed.</p>
   {% endcall %}
 
-  <div class="act-tabs" role="group" aria-label="Whose activity">
-    {% for value, label in tabs %}
-    <a class="act-tab" href="{{ tab_links[value] }}" aria-current="{{ 'true' if tab == value else 'false' }}">{{ label }}{% if value == "mine" %} <span class="chip t-gray" title="Your steps today">{{ mine_count }}</span>{% endif %}</a>
-    {% endfor %}
-  </div>
+  {% include "_activity_tabs.html" %}
 
-  <form method="get" action="/tickets/activity" class="filter-bar">
+  {% call filter_bar("/tickets/activity", results_id, "Filter the team activity", id="activity-filters") %}
     <input type="hidden" name="tab" value="{{ tab if tab == 'mine' else '' }}" />
     <label class="field">Team
       <select name="team_id">
@@ -38,21 +35,9 @@
       </select>
     </label>
     {% endif %}
-    <button type="submit" class="btn">Filter</button>
-  </form>
+    {{ clear_slot("activity-clear", filtered, clear_link) }}
+  {% endcall %}
 
-  {% if latest %}<p><a href="{{ latest }}">&larr; Back to the latest</a></p>{% endif %}
-  {% for day in timeline.days %}
-  <section class="act-day" aria-labelledby="act-day-{{ loop.index }}">
-    <h2 class="act-day-head" id="act-day-{{ loop.index }}">{{ day.label }}</h2>
-    <div class="act-cards">
-      {% for c in day.cards %}{{ card(c) }}{% endfor %}
-    </div>
-  </section>
-  {% else %}
-  <div class="empty-state"><strong>Nothing yet</strong>No steps match.</div>
-  {% endfor %}
-
-  {% if earlier %}<p class="act-earlier"><a class="btn" href="{{ earlier }}">Show earlier</a></p>{% endif %}
+  {% call results(results_id) %}{% include "_activity_results.html" %}{% endcall %}
 </div>
 {% endblock %}

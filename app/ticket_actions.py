@@ -9,6 +9,7 @@ answers in as plain booleans so the rules for the row can be read, and tested, i
 - An untriaged ticket offers Triage in place of Re-assign and Escalate; a triaged one offers Re-assign and Escalate.
 - A ticket at the MSP offers Take back in place of Send to MSP.
 - Link and Split only when the agent may do them.
+- Record a review (#424) on a triaged, unfinished problem the agent works, after Link and Split.
 - Set up mailbox change (#364) after them, on a triaged Service Request with no live mailbox change (`agent_mailbox.card_offered`).
 - Resolve is the one primary button; once the ticket is resolved it is Reopen (or Reclose).
 - Backdate, Merge into... (#381) and Close sit under the small more button.
@@ -69,6 +70,8 @@ CARDS: dict[str, tuple[str, str]] = {
     "mbx_cancel": ("Cancel the mailbox change", "cancelling the mailbox change"),
     # Setting one up for a request that arrived by email or Teams (app/agent_mailbox.py, #364)
     "mailbox": ("Set up mailbox change", "setting up a mailbox change"),
+    # A problem's Next review (app/problem_reviews.py, #424)
+    "review": ("Record a review", "recording a review"),
 }
 
 
@@ -95,6 +98,7 @@ def action_chips(
     can_merge: bool = False,  # an open ticket the agent works that has not been merged (#381); the card says if it cannot be merged
     mailbox_phase: Optional[str] = None,  # "start" or "removal" when a scheduled mailbox change on this ticket failed for good
     can_mailbox: bool = False,  # a triaged Service Request with no live mailbox change (app/agent_mailbox.py card_offered)
+    can_review: bool = False,  # a triaged, unfinished problem (app/problem_reviews.py review_offered)
 ) -> Chips:
     chips = Chips()
     if can_work and triaged:  # email to the requester is unavailable before triage (app/messages.py)
@@ -136,6 +140,8 @@ def action_chips(
         chips.row.append(Chip("link", "Link"))
     if can_split:
         chips.row.append(Chip("split", "Split"))
+    if can_review:
+        chips.row.append(Chip("review", "Record a review"))
     if can_mailbox:
         chips.row.append(Chip("mailbox", "Set up mailbox change"))
 

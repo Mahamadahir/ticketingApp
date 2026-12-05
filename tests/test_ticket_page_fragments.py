@@ -38,9 +38,10 @@ def box_of(html, box):
     return found.group(0)
 
 
-def service_request(client, db_session):
+def service_request(client, db_session, keep_incident=False):
     ticket, _ = triaged_ticket(client, db_session)
-    ticket.type = TicketType.SERVICE_REQUEST  # Required by and Due are a service request's
+    if not keep_incident:  # the priority pencil is an incident's: a service request has no priority (#423)
+        ticket.type = TicketType.SERVICE_REQUEST  # Required by and Due are a service request's
     ticket.required_by = date(2026, 12, 31)
     db_session.add(ticket)
     db_session.commit()
@@ -61,7 +62,7 @@ def test_every_fragment_target_is_a_box_the_page_draws_with_its_template():
 
 @pytest.mark.parametrize("mode", EDIT_FIELDS)
 def test_a_box_edit_returns_only_that_box_as_the_page_draws_it(client, db_session, mode):
-    ticket = service_request(client, db_session)
+    ticket = service_request(client, db_session, keep_incident=mode == "priority")
     url = f"/tickets/{ticket.number}?edit={mode}"
     box = BOX_OF[mode]
 

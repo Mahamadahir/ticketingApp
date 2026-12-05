@@ -43,7 +43,7 @@ def test_first_response_counts_down_to_the_first_response():
 def test_resolution_counts_down_and_a_due_date_is_named():
     assert words(resolution_due_at=NOW + timedelta(days=1, hours=4), created_at=NOW - timedelta(hours=1)) == ("green", "1d 4h left")
     tone, text = words(resolution_due_at=NOW + timedelta(hours=30), due_on=date(2026, 11, 10), type=TicketType.SERVICE_REQUEST, created_at=NOW - timedelta(hours=1))
-    assert (tone, text) == ("green", "1d 6h left · due 2026-11-10")
+    assert (tone, text) == ("green", "Due Tue 10 Nov")
 
 
 def test_paused_says_who_is_waited_on():

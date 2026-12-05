@@ -30,7 +30,6 @@ from app.auth import get_current_user, hash_password, require_permission, requir
 from app.user_filters import USER_STATUS_LABELS, filter_users
 from app.permissions import ASSIGNABLE_ROLES, MANAGE_REQUEST_TEMPLATES, PERMISSIONS
 from app.visibility import ASSIGNEE_ROLES
-from app.sla import impact_options, urgency_options
 from app.categories import (
     CATEGORY_REVIEW_CONDITIONS,
     CategoryError,
@@ -52,6 +51,7 @@ from app.approval_groups import (
     remove_member as remove_group_member,
     rename_group,
     set_notice,
+    set_pauses_sla,
     types_using,
 )
 from app.request_questions import (
@@ -166,6 +166,8 @@ from app.settings_store import (
     APPROVAL_DEFAULT_PASS_PERCENT,
     DUE_DAYS_BEFORE_REQUIRED_BY,
     REQUIRED_BY_LEAD_DAYS,
+    SR_FIRST_RESPONSE_MINUTES,
+    SR_FULFILMENT_DAYS,
     JOB_LATE_MINUTES,
     MIN_NOTIFICATION_DELETE_DAYS,
     MSP_BUSINESS_END,
@@ -649,6 +651,36 @@ def unlock_user(
     session.add(target)
     session.commit()
     return _person_redirect(user_id, "signin", "unlocked")
+
+
+@router.post("/users/{user_id}/emergency-password")
+def issue_emergency_password(
+    request: Request,
+    user_id: int,
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
+    """Sets or resets an agent's emergency password (#428). The app makes it up; it is shown once, in this response
+    (not a redirect, never cached), and nowhere else."""
+    target = session.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not emergency.may_hold_one(target):
+        return refusal_page(request, session, admin, target, "signin", "This account cannot hold an emergency password.")
+    if not target.is_active:
+        return refusal_page(request, session, admin, target, "signin", "This account is inactive. Activate it first.")
+    try:
+        password = emergency.issue_for(session, target, admin)
+    except emergency.PasswordRefused as refused:
+        return refusal_page(request, session, admin, target, "signin", str(refused))
+    session.commit()
+    session.refresh(target)
+    return templates.TemplateResponse(
+        request,
+        "admin_user_person.html",
+        person_page_context(session, admin, target, issued_password=password),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.post("/users")
@@ -1535,6 +1567,24 @@ def set_approval_group_notice(
     return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)
 
 
+@router.post("/approval-groups/{group_id}/pauses-sla")
+def set_approval_group_pauses_sla(
+    group_id: int,
+    pauses_sla: Optional[str] = Form(None),
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
+    group = session.get(ApprovalGroup, group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Approval group not found")
+    before = group.pauses_sla
+    set_pauses_sla(session, group, pauses_sla == "on")
+    if before != group.pauses_sla:
+        log_action(session, admin.email, "approval_group", group.id, "pauses_sla_changed", "pauses the SLA" if group.pauses_sla else "does not pause the SLA")
+    session.commit()
+    return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)
+
+
 @router.post("/approval-groups/{group_id}/members")
 def add_approval_group_member(
     group_id: int,
@@ -1587,17 +1637,14 @@ def _type_snapshot(session: Session, request_type: RequestType) -> tuple:
         request_type.due_days_before, request_type.queue_lead_days,
         _defaults_text(session, request_type), request_type.subrequests_need_own_approval,
         request_type.approvers_may_self_approve, request_type.is_featured, request_type.icon, request_type.mailbox_action,
-        request_type.any_one_approver,
+        request_type.any_one_approver, request_type.first_response_minutes, request_type.fulfilment_days,
     )
 
 
 def _defaults_text(session: Session, request_type: RequestType) -> str:
     team = session.get(Team, request_type.default_team_id) if request_type.default_team_id else None
     category = session.get(Category, request_type.default_category_id) if request_type.default_category_id else None
-    return "team {}, category {}, impact {}, urgency {}".format(
-        team.name if team else "(none)", path_of(session, category) if category else "(none)",
-        request_type.default_impact or "(none)", request_type.default_urgency or "(none)",
-    )
+    return "team {}, category {}".format(team.name if team else "(none)", path_of(session, category) if category else "(none)")
 
 
 def _stale_default_categories(session: Session, types: list[RequestType]) -> dict[int, str]:
@@ -1611,8 +1658,8 @@ def _stale_default_categories(session: Session, types: list[RequestType]) -> dic
     return stale
 
 
-def _defaults_from_form(team_id, category_id, impact, urgency) -> TypeDefaults:
-    return TypeDefaults(optional_int(team_id), optional_int(category_id), (impact or "").strip() or None, (urgency or "").strip() or None)
+def _defaults_from_form(team_id, category_id) -> TypeDefaults:
+    return TypeDefaults(optional_int(team_id), optional_int(category_id))
 
 
 @router.get("/request-types", response_class=HTMLResponse)
@@ -1640,14 +1687,14 @@ def list_request_types(
             "default_pass": get_setting(session, APPROVAL_DEFAULT_PASS_PERCENT),
             "default_due_days": get_setting(session, DUE_DAYS_BEFORE_REQUIRED_BY),
             "default_queue_days": get_setting(session, REQUIRED_BY_LEAD_DAYS),
+            "default_first_response": get_setting(session, SR_FIRST_RESPONSE_MINUTES),
+            "default_fulfilment_days": get_setting(session, SR_FULFILMENT_DAYS),
             "max_name_length": MAX_REQUEST_NAME_LENGTH,
             "max_description_length": MAX_REQUEST_DESCRIPTION_LENGTH,
             "icons": ICONS,
             "mailbox_action_labels": MAILBOX_ACTION_LABELS,
             "teams": session.exec(select(Team).order_by(Team.name)).all(),
             "category_options": selectable(session),
-            "impact_options": impact_options(),
-            "urgency_options": urgency_options(),
             "stale_categories": _stale_default_categories(session, types),
             "self_triages": {t.id for t in types if self_triage_defaults(session, t) is not None},
             "questions": all_questions_by_type(session),
@@ -1682,10 +1729,10 @@ def add_request_type(
     offers_required_by: Optional[str] = Form(None),
     due_days_before: Optional[str] = Form(None),
     queue_lead_days: Optional[str] = Form(None),
+    first_response_minutes: Optional[str] = Form(None),
+    fulfilment_days: Optional[str] = Form(None),
     default_team_id: Optional[str] = Form(None),
     default_category_id: Optional[str] = Form(None),
-    default_impact: Optional[str] = Form(None, max_length=20),
-    default_urgency: Optional[str] = Form(None, max_length=20),
     subrequests_need_own_approval: Optional[str] = Form(None),
     approvers_may_self_approve: Optional[str] = Form(None),
     is_featured: Optional[str] = Form(None),
@@ -1702,11 +1749,12 @@ def add_request_type(
             session, name, description, optional_int(approval_group_id),
             _posted_pass_percent(pass_percent, approval_group_id, any_one_approver, get_int_setting(session, APPROVAL_DEFAULT_PASS_PERCENT) or 51), is_active == "on",
             offers_required_by == "on", optional_int(due_days_before), optional_int(queue_lead_days),
-            defaults=_defaults_from_form(default_team_id, default_category_id, default_impact, default_urgency),
+            defaults=_defaults_from_form(default_team_id, default_category_id),
             subrequests_need_own_approval=subrequests_need_own_approval == "on",
             approvers_may_self_approve=approvers_may_self_approve == "on",
             is_featured=is_featured == "on", icon=icon, mailbox_action=mailbox_action,
             any_one_approver=any_one_approver == "on",
+            first_response_minutes=optional_int(first_response_minutes), fulfilment_days=optional_int(fulfilment_days),
         )
     except RequestTypeError as error:
         session.rollback()
@@ -1727,10 +1775,10 @@ def edit_request_type(
     offers_required_by: Optional[str] = Form(None),
     due_days_before: Optional[str] = Form(None),
     queue_lead_days: Optional[str] = Form(None),
+    first_response_minutes: Optional[str] = Form(None),
+    fulfilment_days: Optional[str] = Form(None),
     default_team_id: Optional[str] = Form(None),
     default_category_id: Optional[str] = Form(None),
-    default_impact: Optional[str] = Form(None, max_length=20),
-    default_urgency: Optional[str] = Form(None, max_length=20),
     subrequests_need_own_approval: Optional[str] = Form(None),
     approvers_may_self_approve: Optional[str] = Form(None),
     is_featured: Optional[str] = Form(None),
@@ -1756,11 +1804,12 @@ def edit_request_type(
             session, request_type, name, description, optional_int(approval_group_id),
             _posted_pass_percent(pass_percent, approval_group_id, any_one_approver, request_type.pass_percent), is_active == "on", offers_required_by == "on",
             optional_int(due_days_before), optional_int(queue_lead_days),
-            defaults=_defaults_from_form(default_team_id, default_category_id, default_impact, default_urgency),
+            defaults=_defaults_from_form(default_team_id, default_category_id),
             subrequests_need_own_approval=subrequests_need_own_approval == "on",
             approvers_may_self_approve=approvers_may_self_approve == "on",
             is_featured=is_featured == "on", icon=icon, set_icon=True, mailbox_action=mailbox_action, set_mailbox_action=True,
             any_one_approver=any_one_approver == "on",
+            first_response_minutes=optional_int(first_response_minutes), fulfilment_days=optional_int(fulfilment_days), set_targets=True,
         )
     except RequestTypeError as error:
         session.rollback()
@@ -1798,6 +1847,10 @@ def edit_request_type(
             changes.append(f"mailbox action {before[12] or '(none)'} -> {after[12] or '(none)'}")
         if before[13] != after[13]:
             changes.append(f"any one approver is enough {before[13]} -> {after[13]}")
+        if before[14] != after[14]:
+            changes.append(f"first response target {before[14] or '(setting)'} -> {after[14] or '(setting)'}")
+        if before[15] != after[15]:
+            changes.append(f"fulfilment days {before[15] or '(setting)'} -> {after[15] or '(setting)'}")
         log_action(session, admin.email, "request_type", request_type.id, "edited", "; ".join(changes))
     if request_type.is_active != was_active:
         log_action(
@@ -1816,7 +1869,7 @@ def _get_question(session: Session, question_id: int) -> RequestTypeQuestion:
 
 
 def _template_args(
-    subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency, assignee, due_days_before,
+    subject_pattern, team_id, category_id, sub_request_type_id, assignee, due_days_before,
     conditions, is_active,
 ) -> dict:
     """The form fields of a sub-request template as save_sub_template takes them. The assignee box holds an agent's id,
@@ -1824,8 +1877,8 @@ def _template_args(
     parent = (assignee or "").strip() == "parent"
     return dict(
         subject_pattern=subject_pattern, team_id=optional_int(team_id), category_id=optional_int(category_id),
-        sub_request_type_id=optional_int(sub_request_type_id), impact=(impact or "").strip() or None,
-        urgency=(urgency or "").strip() or None, assignee_id=None if parent else optional_int(assignee),
+        sub_request_type_id=optional_int(sub_request_type_id),
+        assignee_id=None if parent else optional_int(assignee),
         assign_to_parent_assignee=parent, due_days_before=optional_int(due_days_before),
         conditions_text=conditions, is_active=is_active == "on",
     )
@@ -1838,8 +1891,6 @@ def add_subrequest_template(
     team_id: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
     sub_request_type_id: Optional[str] = Form(None),
-    impact: Optional[str] = Form(None, max_length=20),
-    urgency: Optional[str] = Form(None, max_length=20),
     assignee: Optional[str] = Form(None, max_length=20),
     due_days_before: Optional[str] = Form(None),
     conditions: str = Form("", max_length=5000),
@@ -1851,7 +1902,7 @@ def add_subrequest_template(
         raise HTTPException(status_code=404, detail="Request type not found")
     try:
         template = save_sub_template(session, request_type, None, **_template_args(
-            subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency, assignee, due_days_before,
+            subject_pattern, team_id, category_id, sub_request_type_id, assignee, due_days_before,
             conditions, "on",
         ))
     except SubTemplateError as error:
@@ -1876,8 +1927,6 @@ def edit_subrequest_template(
     team_id: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
     sub_request_type_id: Optional[str] = Form(None),
-    impact: Optional[str] = Form(None, max_length=20),
-    urgency: Optional[str] = Form(None, max_length=20),
     assignee: Optional[str] = Form(None, max_length=20),
     due_days_before: Optional[str] = Form(None),
     conditions: str = Form("", max_length=5000),
@@ -1890,7 +1939,7 @@ def edit_subrequest_template(
     before = describe_template(session, template)
     try:
         save_sub_template(session, request_type, template, **_template_args(
-            subject_pattern, team_id, category_id, sub_request_type_id, impact, urgency, assignee, due_days_before,
+            subject_pattern, team_id, category_id, sub_request_type_id, assignee, due_days_before,
             conditions, is_active,
         ))
     except SubTemplateError as error:
@@ -2154,6 +2203,9 @@ def _clean_setting_value(session: Session, definition, value: str, submitted: di
         # Up to a year; a blank value means the target is not tracked.
         if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 525600:
             raise ValueError("Enter a whole number of minutes, 1 to 525600, or leave it blank")
+    if definition.kind == "days" and value:
+        if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 3650:
+            raise ValueError("Enter a whole number of days, 1 to 3650, or leave it blank")
     if definition.kind == "count":
         if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 1000:
             raise ValueError("Enter a whole number from 1 to 1000")
@@ -2276,6 +2328,9 @@ def _settings_rows(session: Session, definitions, values=None, errors=None) -> l
     return rows
 
 
+SETTINGS_RESULTS = "settings-results"  # the wrapper the Settings search swaps (_settings_results.html)
+
+
 def _settings_page(request, session, user, group_key, q="", values=None, errors=None, saved=None, status_code=200):
     group = _group_of(group_key)
     query = q.strip()[:100]
@@ -2289,8 +2344,9 @@ def _settings_page(request, session, user, group_key, q="", values=None, errors=
         rows = _settings_rows(session, group_definitions(group[0]), values, errors)
     return templates.TemplateResponse(
         request,
-        "admin_settings.html",
+        "_settings_results.html" if wants_results_only(request, SETTINGS_RESULTS) else "admin_settings.html",
         {
+            "results_id": SETTINGS_RESULTS, "oob": wants_results_only(request, SETTINGS_RESULTS),
             "groups": GROUPS,
             "group": group,
             "rows": rows,
@@ -2508,6 +2564,9 @@ def view_activity_log(
 
 # ---- Outbound mail --------------------------------------------------------------
 
+OUTBOUND_RESULTS = "outbound-results"  # the wrapper the Outbound mail filter and paging swap (_outbound_mail_results.html)
+
+
 @router.get("/outbound-mail", response_class=HTMLResponse)
 def view_outbound_mail(
     request: Request,
@@ -2529,8 +2588,9 @@ def view_outbound_mail(
     } if rows_page.items else {}
     return templates.TemplateResponse(
         request,
-        "admin_outbound_mail.html",
+        "_outbound_mail_results.html" if wants_results_only(request, OUTBOUND_RESULTS) else "admin_outbound_mail.html",
         {
+            "results_id": OUTBOUND_RESULTS, "oob": wants_results_only(request, OUTBOUND_RESULTS), "list_path": "/admin/outbound-mail",
             "page": rows_page, "tickets": tickets, "waiting": waiting, "mode": settings.mail_sending,
             "max_attempts": MAX_ATTEMPTS, "user": user,
         },
@@ -2642,6 +2702,9 @@ def view_scheduled_jobs(
     )
 
 
+JOB_RUNS_RESULTS = "job-runs-results"  # the wrapper the Job runs filters and paging swap (_job_runs_results.html)
+
+
 @router.get("/job-runs", response_class=HTMLResponse)
 def view_job_runs(
     request: Request,
@@ -2665,7 +2728,15 @@ def view_job_runs(
         query = query.where(ScheduledJobRun.requested_by.is_not(None))
     start, end = _parse_day(date_from), _parse_day(date_to)
     if start is not None and end is not None and end < start:
-        raise HTTPException(status_code=400, detail="'To' date is before the 'From' date")
+        message = "'To' date is before the 'From' date"
+        if not wants_results_only(request, JOB_RUNS_RESULTS):
+            raise HTTPException(status_code=400, detail=message)
+        # A live filter: htmx does not swap a 4xx on its own; base.html's htmx:beforeSwap handler does when the answer carries HX-Retarget,
+        # so the message goes into the results that way (a test pins it).
+        return templates.TemplateResponse(
+            request, "_job_runs_results.html", {"date_error": message, "filtered": True, "oob": True, "list_path": "/admin/job-runs"},
+            status_code=400, headers={"HX-Retarget": "#" + JOB_RUNS_RESULTS, "HX-Reswap": "innerHTML"},
+        )
     if start is not None:
         query = query.where(ScheduledJobRun.started_at >= start)
     if end is not None:
@@ -2694,10 +2765,12 @@ def view_job_runs(
     ]
     return templates.TemplateResponse(
         request,
-        "admin_job_runs.html",
+        "_job_runs_results.html" if wants_results_only(request, JOB_RUNS_RESULTS) else "admin_job_runs.html",
         {
+            "results_id": JOB_RUNS_RESULTS, "oob": wants_results_only(request, JOB_RUNS_RESULTS), "list_path": "/admin/job-runs",
             "page": runs_page, "rows": rows, "jobs": jobs, "outcomes": OUTCOME_LABELS, "job": job or "", "outcome": outcome or "",
             "run_now_only": run_now_only, "date_from": date_from or "", "date_to": date_to or "", "user": user,
+            "filtered": bool(job or outcome in OUTCOME_LABELS or run_now_only or date_from or date_to),
         },
     )
 

@@ -248,7 +248,7 @@ def test_retyping_a_service_request_clears_due_and_required_by_with_events(clien
     db_session.commit()
     assert aware(ticket.resolution_due_at) > aware(ticket.created_at) + P3_RESOLUTION + timedelta(days=3)
 
-    assert client.post(f"/tickets/{ticket.number}/type", data={"ticket_type": "incident"}).status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/type", data={"ticket_type": "incident", "impact": "medium", "urgency": "medium"}).status_code == 200
 
     db_session.refresh(ticket)
     assert ticket.type == INC and ticket.due_on is None and ticket.required_by is None and ticket.request_type_id is None
@@ -265,7 +265,7 @@ def test_retyping_a_scheduled_service_request_keeps_its_day_and_pauses_the_clock
     set_status(db_session, ticket, TicketStatus.SCHEDULED, "agent@example.com")
     assert ticket.sla_paused_at is None  # a service request's Scheduled does not pause
 
-    change_type(db_session, ticket, INC, "agent@example.com")
+    change_type(db_session, ticket, INC, "agent@example.com", sla.Level.LOW, sla.Level.LOW)
     db_session.commit()
 
     assert ticket.due_on is None and ticket.scheduled_for == datetime.now(timezone.utc).date() + timedelta(days=3)
@@ -471,7 +471,7 @@ def test_existing_incidents_with_a_due_date_are_migrated(scratch):
     with connect() as connection, connection.cursor() as cursor:
         cursor.execute(SEED)
 
-    alembic("upgrade", "head")
+    alembic("upgrade", "c4d8e1f5a926")  # up to #423 (clears an open service request's priority); #424's problem review dates would move a problem's deadline
 
     got = {
         row[0]: row[1:] for row in rows(
@@ -483,13 +483,15 @@ def test_existing_incidents_with_a_due_date_are_migrated(scratch):
     assert got[1] == (None, "2026-12-03", None, True, "2026-11-23 10:10:00+00")
     # Open with a Due date: cleared, deadline from the priority (P2 = 8h after creation).
     assert got[2] == (None, None, None, False, "2026-11-20 18:00:00+00")
-    # A service request is left alone.
+    # A service request keeps its dates and deadline (its priority is cleared by #423's migration, with an event).
     assert got[3] == ("2026-12-03", None, "2026-12-04", False, "2026-12-04 00:00:00+00")
     # Resolved: the deadline it was judged against stays.
     assert got[4][4] == "2026-12-04 00:00:00+00"
     assert got[5] == (None, None, None, False, "2026-11-20 18:00:00+00")
     events_ = rows(connect, "SELECT ticket_id, event_type, from_value, to_value FROM ticketevent WHERE event_type <> 'status_changed' ORDER BY ticket_id")
-    assert events_ == [(1, "scheduled_for_changed", None, "2026-12-03"), (2, "due_changed", "2026-12-03", None)]
+    assert events_ == [(1, "scheduled_for_changed", None, "2026-12-03"), (2, "due_changed", "2026-12-03", None),
+        (3, "priority_changed", "P2 (? impact, ? urgency)", None),
+    ]
 
     alembic("downgrade", BEFORE)
     alembic("upgrade", "head")
@@ -509,7 +511,7 @@ def test_a_pause_started_by_a_retype_counts_from_when_the_ticket_went_into_sched
     db_session.add(event)
     db_session.commit()
 
-    change_type(db_session, ticket, INC, "agent@example.com")
+    change_type(db_session, ticket, INC, "agent@example.com", sla.Level.LOW, sla.Level.LOW)
 
     assert abs((aware(ticket.sla_paused_at) - entered).total_seconds()) < 1  # not the moment of the retype
 

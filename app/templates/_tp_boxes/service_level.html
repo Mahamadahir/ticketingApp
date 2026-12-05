@@ -10,7 +10,7 @@
     </ul>
     {% if acknowledged %}<p class="note">{{ acknowledged.line }}</p>{% endif %}
     {% else %}
-    <p class="muted">{{ sla_chip.text }}.</p>
+    <p class="muted">{{ sla_chip.title or sla_chip.text }}.</p>
     {% endif %}
     {% if sla.state != "none" %}
     <p class="sla sla-{{ sla.state }}">SLA: {{ sla.text }}{% if sla.due %} (due {{ sla.due|local_time }}){% endif %}</p>
@@ -67,6 +67,10 @@
       {% else %}
       <dd class="tp-val"><span>{{ ticket.due_on.isoformat() ~ ", end of day" if ticket.due_on else "Not set" }}</span>{% if editable.due %}{{ pencil("box-sla", "due", "Due date") }}{% endif %}</dd>
       {% endif %}
+      {% endif %}
+      {% if ticket.type.value == "problem" and ticket.next_review_on and ticket.status.value not in ("resolved", "closed") %}
+      <dt>Next review</dt><dd>{{ ticket.next_review_on.isoformat() }}{% if ticket.sla_paused_at %} (paused: the date stays){% endif %}</dd>
+      <dt>Last review</dt><dd>{% if last_review %}{{ last_review[0] }}, {{ last_review[1]|local_time }}{% else %}None yet{% endif %}</dd>
       {% endif %}
       {% if ticket.scheduled_for and ticket.type.value != "service_request" %}<dt>Scheduled for</dt><dd>{{ ticket.scheduled_for.isoformat() }}{% if ticket.scheduled_reason %}: {{ ticket.scheduled_reason }}{% endif %}</dd>{% endif %}
       {% if ticket.resolved_at %}<dt>Resolved</dt><dd>{{ ticket.resolved_at|local_time }}</dd>{% endif %}

@@ -258,7 +258,8 @@ def test_sla_edge_cases_finished_without_an_email_due_dates_and_pauses(db_sessio
     make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER,
                 sla_paused_at=at("2026-10-06"), resolution_due_at=at("2026-10-08"))
     report = run(db_session, admin, "sla")
-    assert table(report)[("Desk", "P4")] == [1, 1, 50.0, 0, 1, 0.0]
+    assert table(report)[("Desk", "P4")] == [1, 1, 50.0, 0, 0, None]
+    assert table(report)[("Desk", "Service requests")] == [0, 0, None, 0, 1, 0.0]  # a service request is its own line (#423)
     assert notes(report)["Resolution not yet decided (clock running or paused)"] == "1"
 
 

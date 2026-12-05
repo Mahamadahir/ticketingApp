@@ -33,13 +33,13 @@
   <div class="tp-meta">
     <span class="chip t-gray tp-ref">{{ ticket.reference }}</span>
     <span class="chip t-gray">{{ ticket.type.label }}</span>
-    <span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "No priority") }}</span>
+    {% if ticket.type.value != "service_request" or not ticket.triaged_at %}<span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "No priority") }}</span>{% endif %}
     {% if merged_target %}
     <span class="chip t-gray">Merged into {{ merged_target.reference }}</span>
     <span class="chip t-gray">SLA stopped {{ ticket.merged_at|local_time }}</span>
     {% else %}
     <span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
-    <span class="chip t-{{ sla_chip.tone }}">
+    <span class="chip t-{{ sla_chip.tone }}"{% if sla_chip.title %} title="{{ sla_chip.title }}"{% endif %}>
       <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
       {{ sla_chip.text }}
     </span>

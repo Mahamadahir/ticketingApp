@@ -37,6 +37,7 @@ from app.notification_settings import EMAIL, RAISED_FOR_YOU, is_enabled
 from app.settings_store import TELL_REQUESTER_RAISED_FOR, get_flag
 from app.required_by import RequiredByError, set_required_by
 from app.sla import Level
+from app.ticket_types import takes_priority
 from app.storage import Storage
 from app.resolution import ResolveError, clean_notes, resolve_ticket
 from app.ticket_service import EVENT_REQUEST_TYPE, create_ticket, record_event
@@ -139,7 +140,8 @@ def raise_ticket(
             raise RaiseError("Classifying, assigning or backdating is only for a ticket raised for someone else")
         requester, source = creator.email.lower(), TicketSource.PORTAL
 
-    if category is not None and (impact is None or urgency is None):
+    # A major incident is always P1 and a service request has no priority (#423): neither needs them.
+    if category is not None and (impact is None or urgency is None) and takes_priority(ticket_type) and ticket_type != TicketType.MAJOR_INCIDENT:
         raise RaiseError("Choose the impact and urgency to classify the ticket")
     if (impact is not None or urgency is not None) and category is None:
         raise RaiseError("Choose a category to classify the ticket")
@@ -202,7 +204,7 @@ def raise_ticket(
     if category is not None:
         triage_ticket(
             session, ticket, creator, ticket_type=ticket_type, category=category,
-            impact=impact, urgency=urgency, assignee=assignee,
+            impact=impact, urgency=urgency, assignee=assignee,  # ignored for a major incident (always P1) and a service request (none)
         )
         if resolved_at is None:
             # No list is shown to the agent here, so everything the rules produce is made (now, or once approved);

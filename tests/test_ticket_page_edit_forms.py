@@ -33,7 +33,8 @@ def edit_forms(html):
 )
 def test_each_box_edit_mode_draws_one_form_with_save_and_cancel(client, db_session, mode, route, box, doing):
     ticket, _ = triaged_ticket(client, db_session)
-    ticket.type = TicketType.SERVICE_REQUEST  # Required by and Due are a service request's
+    if mode != "priority":  # the priority pencil is an incident's: a service request has no priority (#423)
+        ticket.type = TicketType.SERVICE_REQUEST  # Required by and Due are a service request's
     ticket.required_by = date(2026, 12, 31)  # Required by is offered once it has a value
     db_session.add(ticket)
     db_session.commit()

@@ -13,6 +13,7 @@ from app.ticket_service import create_ticket, set_status
 from tests.test_reports import at, make_ticket, notes, run, table, world  # noqa: F401  (world is a fixture)
 
 P1_RESOLUTION = timedelta(minutes=240)  # the placeholder P1 targets (app/settings_store.py)
+SR_FULFILMENT = timedelta(days=5)  # the placeholder service request fulfilment target (sr_fulfilment_days)
 P1_FIRST_RESPONSE = timedelta(minutes=15)
 
 
@@ -20,7 +21,7 @@ def aware(value):
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def triaged(db_session, impact=Level.HIGH, urgency=Level.HIGH, requester="jo@example.com", ticket_type=TicketType.SERVICE_REQUEST):
+def triaged(db_session, impact=Level.HIGH, urgency=Level.HIGH, requester="jo@example.com", ticket_type=TicketType.INCIDENT):
     ticket = create_ticket(db_session, subject="Forward my mail", requester_email=requester, source=TicketSource.PORTAL, ticket_type=ticket_type)
     ticket.triaged_at = datetime.now(timezone.utc)
     ticket.status = TicketStatus.OPEN
@@ -125,7 +126,7 @@ def test_the_first_resolution_stays_on_record_as_met_or_missed(db_session):
 
 
 def test_a_ticket_with_a_due_date_that_has_passed_is_not_breached_on_reopen(db_session):
-    ticket = triaged(db_session)
+    ticket = triaged(db_session, ticket_type=TicketType.SERVICE_REQUEST)  # only a service request has a Due date
     ticket.due_on = date.today() - timedelta(days=1)
     sla.recalculate_deadlines(db_session, ticket)
     assert aware(ticket.resolution_due_at) < datetime.now(timezone.utc)  # the Due date was the target
@@ -133,21 +134,22 @@ def test_a_ticket_with_a_due_date_that_has_passed_is_not_breached_on_reopen(db_s
     reopen(db_session, ticket)
 
     assert ticket.due_on is not None  # the date stays on the ticket
-    assert aware(ticket.resolution_due_at) == aware(ticket.resolution_restarted_at) + P1_RESOLUTION
+    # A service request restarts from its fulfilment days (#420: the placeholder setting, 5 days), not from its priority.
+    assert aware(ticket.resolution_due_at) == aware(ticket.resolution_restarted_at) + SR_FULFILMENT
     resolution = rows(ticket)["Resolution"]
     assert resolution.tone == "green" and "restarted when reopened on" in resolution.text
     view = sla.sla_view(ticket, datetime.now(timezone.utc), 25)
     assert view.which != "due" and view.state != "breached"
 
 
-def test_a_reopened_ticket_with_a_due_date_and_no_priority_has_no_resolution_target(db_session):
-    ticket = triaged(db_session, impact=None, urgency=None)
+def test_a_reopened_service_request_with_a_due_date_and_no_priority_restarts_from_the_fulfilment_days(db_session):
+    ticket = triaged(db_session, impact=None, urgency=None, ticket_type=TicketType.SERVICE_REQUEST)
     ticket.due_on = date.today() + timedelta(days=2)
     sla.recalculate_deadlines(db_session, ticket)
     assert ticket.resolution_due_at is not None
     resolve(db_session, ticket)
     reopen(db_session, ticket)
-    assert ticket.resolution_due_at is None and ticket.due_on is not None
+    assert aware(ticket.resolution_due_at) == aware(ticket.resolution_restarted_at) + SR_FULFILMENT and ticket.due_on is not None
 
 
 def test_awaiting_user_after_a_reopen_pauses_from_the_reopen_only(db_session):
@@ -207,7 +209,7 @@ def test_a_ticket_never_reopened_behaves_as_before_including_the_due_date_target
     assert aware(plain.first_response_due_at) == created + P1_FIRST_RESPONSE
     assert plain.resolution_restarted_at is None and plain.first_resolved_at is None
 
-    dated = triaged(db_session)
+    dated = triaged(db_session, ticket_type=TicketType.SERVICE_REQUEST)
     dated.due_on = date.today() + timedelta(days=3)
     sla.recalculate_deadlines(db_session, dated)
     assert sla.due_date_is_target(dated)

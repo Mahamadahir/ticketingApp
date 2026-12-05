@@ -437,6 +437,9 @@ class Ticket(SQLModel, table=True):
     # moved it, so a later change of Required by clamps it instead of recalculating it. Scheduled needs one.
     due_on: Optional[date] = Field(default=None)
     due_set_by_hand: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # A problem's Next review date (#424, app/problem_reviews.py): it has no resolution target, so its resolution deadline is
+    # the end of this day in the default time zone, and an agent chooses the next one at each review. None for every other type.
+    next_review_on: Optional[date] = Field(default=None)
     # The day an incident, major incident or problem in Scheduled comes back to Open (#372), and why. NEVER an SLA
     # target (only a service request's Due date is, `due_on`): the clock pauses while such a ticket is Scheduled.
     # Cleared when the ticket leaves Scheduled. A service request's Scheduled date is its Due date instead.
@@ -784,6 +787,9 @@ class ApprovalGroup(SQLModel, table=True):
     # The sentence a requester reads on the New request form for a kind that this group approves (#206); blank: the
     # default wording in app/request_types.py.
     request_notice: Optional[str] = Field(default=None)
+    # On by default (#421): the SLA clock stops while a request waits for this group, because its approvers are outside IT.
+    # Off for a group of IT staff, whose approval is part of IT's own time. Copied onto each approval when the round starts.
+    pauses_sla: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -814,8 +820,6 @@ class RequestType(SQLModel, table=True):
     it from the request form; it is never deleted, so tickets keep their request type."""
 
     __table_args__ = (
-        one_of("requesttype", "default_impact", LEVELS),
-        one_of("requesttype", "default_urgency", LEVELS),
         one_of("requesttype", "mailbox_action", ("forwarding", "full_access", "send_as")),  # MAILBOX_KINDS
     )
 
@@ -833,12 +837,14 @@ class RequestType(SQLModel, table=True):
     # ranks it (app/required_by.py, app/sla.py). Blank: the global setting is used.
     due_days_before: Optional[int] = Field(default=None)
     queue_lead_days: Optional[int] = Field(default=None)
-    # Optional defaults (app/request_types.py). All four set: a portal request of this type triages itself
-    # when raised (app/request_types.py `self_triage`); some set: they only prefill the triage form.
+    # This kind's SLA targets (#420, app/sla.py `targets_for`): minutes to the first response and whole days to fulfil it
+    # (24/7). Blank: the Service level settings sr_first_response_minutes and sr_fulfilment_days are used.
+    first_response_minutes: Optional[int] = Field(default=None)
+    fulfilment_days: Optional[int] = Field(default=None)
+    # Optional defaults (app/request_types.py). Both set: a portal request of this type triages itself
+    # when raised (app/request_types.py `self_triage`); one set: it only prefills the triage form.
     default_team_id: Optional[int] = Field(default=None, foreign_key="team.id")
     default_category_id: Optional[int] = Field(default=None, foreign_key="category.id")
-    default_impact: Optional[str] = Field(default=None)  # a sla.Level value
-    default_urgency: Optional[str] = Field(default=None)
     # Off by default (#118 part 2): a sub-request of THIS kind made automatically from another type's templates is
     # covered by its parent's approval. On: it goes through this type's own approval group like any request.
     subrequests_need_own_approval: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
@@ -855,7 +861,7 @@ class RequestType(SQLModel, table=True):
     icon: Optional[str] = Field(default=None)
     # Blank for an ordinary request; else one of MAILBOX_KINDS (#309): the portal shows that kind's own form instead of form
     # questions and the request makes a scheduled mailbox change (app/mailbox_changes.py). Such a type may have an approval group (#311), which then only applies to requests about SOMEONE ELSE'S mailbox, and
-    # needs all four self-triage defaults (app/request_types.py).
+    # needs both self-triage defaults, team and category (app/request_types.py).
     mailbox_action: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -865,12 +871,11 @@ class RequestSubTemplate(SQLModel, table=True):
     triaged (once approved, if it needs approval) each template whose conditions hold becomes a sub-ticket.
     `condition_groups` is a list of groups, each a list of {"question_id", "operator", "value"}: every condition of a
     group must hold (AND) and the template applies when any group does (OR); no groups means always. The sub-request
-    gets `team_id` and `category_id` (the category belongs to the team), the optional kind of request, impact and
-    urgency (the parent's when blank), the subject from `subject_pattern` ({Question label} is replaced by the answer),
+    gets `team_id` and `category_id` (the category belongs to the team), the optional kind of request (a
+    service request has no impact or urgency, #423), the subject from `subject_pattern` ({Question label} is replaced by the answer),
     the named agent or the parent's assignee when they are available, and a Due date `due_days_before` days before the
     parent's Required by (blank: the Due date setting)."""
 
-    __table_args__ = (one_of("requestsubtemplate", "impact", LEVELS), one_of("requestsubtemplate", "urgency", LEVELS))
 
     id: Optional[int] = Field(default=None, primary_key=True)
     request_type_id: int = Field(foreign_key="requesttype.id", index=True)
@@ -879,8 +884,6 @@ class RequestSubTemplate(SQLModel, table=True):
     sub_request_type_id: Optional[int] = Field(default=None, foreign_key="requesttype.id")
     team_id: int = Field(foreign_key="team.id")
     category_id: int = Field(foreign_key="category.id")
-    impact: Optional[str] = Field(default=None)
-    urgency: Optional[str] = Field(default=None)
     subject_pattern: str
     assignee_id: Optional[int] = Field(default=None, foreign_key="user.id")
     assign_to_parent_assignee: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
@@ -944,6 +947,8 @@ class TicketApproval(SQLModel, table=True):
     status: str = Field(default="pending")  # pending, approved, declined, waived, withdrawn, superseded (app/approvals.py)
     # Copied from the request type when the round starts (#311): the first answer settles it (RequestType.any_one_approver).
     any_one: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Copied from the group when the round starts (#421): whether the SLA clock stops while this approval is pending.
+    pauses_sla: bool = Field(default=True, sa_column_kwargs={"server_default": "true"})
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     settled_at: Optional[datetime] = Field(default=None)
     # Set once when the super admins were told this approval has waited too long (app/approval_reminders.py).

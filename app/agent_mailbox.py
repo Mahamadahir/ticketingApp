@@ -38,8 +38,10 @@ from app.portal_mailbox import (
     ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
 )
+from app.sla import recalculate_deadlines
 from app.splitting import MAX_DETAILS, MAX_SUBJECT, SplitError, has_sub_tickets, max_sub_tickets, split_ticket, sub_ticket_count, sync_original_status
 from app.ticket_service import EVENT_REQUEST_TYPE, record_event
+from app.ticket_types import takes_priority
 from app.time_zones import format_moment, zone_for_user
 
 log = logging.getLogger("app.people")
@@ -260,8 +262,11 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
     if len(groups) > 1:  # several requests split the ticket: say so now, not after the check has approved the form
         if ticket.split_from_id is not None:
             raise MailboxFormError("This ticket is itself a part of a split, so it cannot be split again. Set up one request on it")
-        if ticket.category_id is None or ticket.impact is None or ticket.urgency is None:
-            raise MailboxFormError("This ticket has no category, impact and urgency to give its parts, so it cannot be split")
+        if ticket.category_id is None or (takes_priority(ticket.type) and (ticket.impact is None or ticket.urgency is None)):
+            raise MailboxFormError(
+                "This ticket has no category, impact and urgency to give its parts, so it cannot be split" if takes_priority(ticket.type)
+                else "This ticket has no category to give its parts, so it cannot be split"
+            )
         limit = max_sub_tickets(session)
         if sub_ticket_count(session, ticket) + len(groups) > limit:
             raise MailboxFormError(f"These rows make {len(groups)} requests, but a ticket can have at most {limit} sub-tickets. Put the rest in another ticket")
@@ -355,6 +360,7 @@ def _write(session: Session, agent: User, ticket: Ticket, prepared: Prepared) ->
                     if match is not None:
                         part.request_type_id = match.id
                         session.add(part)
+                        recalculate_deadlines(session, part)  # the kind of request is where a service request's targets come from
                         record_event(session, part, EVENT_REQUEST_TYPE, agent.email, to_value=match.name, detail="set up as a mailbox change")
     made: list[MailboxChange] = []
     for target, group in targets:
@@ -383,6 +389,7 @@ def _set_request_type(session: Session, ticket: Ticket, kind: str, agent: User) 
         return
     ticket.request_type_id = request_type.id
     session.add(ticket)
+    recalculate_deadlines(session, ticket)  # the kind of request is where a service request's targets come from
     record_event(session, ticket, EVENT_REQUEST_TYPE, agent.email, to_value=request_type.name, detail="set up as a mailbox change")
 
 
