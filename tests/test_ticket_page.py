@@ -265,7 +265,7 @@ def test_the_service_level_rows_use_the_queues_wording():
     assert row(late) == [("First response", "red", "Missed · 4h 0m"), ("Resolution", "red", "Breached 1h 20m ago")]
     waiting = clocked(first_responded_at=NOW, first_response_due_at=NOW, resolution_due_at=NOW + timedelta(hours=3),
                       sla_paused_at=NOW - timedelta(hours=1))
-    assert row(waiting)[1] == ("Resolution", "blue", "Paused · waiting on requester")
+    assert row(waiting)[1] == ("Resolution", "blue", "Paused")  # the reason is the chip's title and the Status row
     near = clocked(first_responded_at=NOW, first_response_due_at=NOW, resolution_due_at=NOW + timedelta(minutes=30))
     assert row(near)[1] == ("Resolution", "amber", "30m left")  # inside the last quarter of its window
 
@@ -286,7 +286,7 @@ def test_the_page_shows_the_service_level_card_and_the_header_chip(client, db_se
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket)
 
-    assert 'id="sla-heading">Service level</h2>' in html and "<span>First response</span>" in html and "<span>Resolution</span>" in html
+    assert 'id="sla-heading">Service level</h2>' in html and "<dt>First response</dt>" in html and "<dt>Resolution</dt>" in html
     assert re.search(r'<span class="chip t-\w+">\s*<svg[^>]*>.*?</svg>\s*[^<]*(to first response|left)', html, re.S)
 
 

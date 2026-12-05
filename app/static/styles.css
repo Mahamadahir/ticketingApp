@@ -368,6 +368,12 @@ label { cursor: pointer; }
 .tp-approvals { min-width: 0; font-size: 13px; }
 .tp-card .sla { margin: 10px 0 0; font-size: 13px; }
 .tp-box .tp-dl { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
+/* #412 item 5: the Service level box is one grid. Targets, Status, Required by, Due and the rest share the columns, labels line
+   up with their values on the first baseline, and a second line is small and muted: under the chip (a due time, the acknowledged
+   note) or under the label (the Due day rule). Chips never wrap (.chip is nowrap), so the label column stays at 100px. */
+.tp-box .tp-sla { grid-template-columns: minmax(0, 100px) minmax(0, 1fr); align-items: baseline; }
+.tp-sla .tp-sla-sub { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--muted); }
+.tp-sla dd > .chip + .tp-sla-sub { margin-top: 4px; }
 .tp-val { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .tp-val > span { min-width: 0; overflow-wrap: anywhere; }
 .tp-pencil { width: 28px; height: 28px; flex: none; }
