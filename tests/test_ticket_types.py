@@ -152,7 +152,7 @@ def test_the_ticket_page_shows_due_and_required_by_only_on_a_service_request(cli
 
     assert "<dt>Due<small" in client.get(f"/tickets/{request.number}").text  # a set Due date has its rule under the label (#441)
     page = client.get(f"/tickets/{incident.number}").text
-    assert "<dt>Due" not in page and "<dt>Required by</dt>" not in page
+    assert "<dt>Due" not in page and "<dt>Due</dt>" not in page and "<dt>Required by</dt>" not in page
     assert "Scheduled needs a date: Due" not in client.get(f"/tickets/{incident.number}?edit=status").text
     assert "Scheduled for" in client.get(f"/tickets/{incident.number}?edit=status").text
 
