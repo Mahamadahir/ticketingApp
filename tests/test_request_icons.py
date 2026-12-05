@@ -111,6 +111,22 @@ def test_path_data_and_transforms_must_look_like_path_data_and_transforms():
     assert '<path d="M2 2h3"/>' in cleaned  # the bad transform is dropped, the path stays
 
 
+def test_a_crafted_transform_cannot_make_the_check_slow():
+    import time
+    started = time.monotonic()
+    cleaned = clean_svg(svg('<path d="M1 1h5" transform="translate(' + "1" * 5000 + 'x)"/><path d="M2 2h3" transform="' + "translate(1 " * 300 + '"/>')).elements
+    assert time.monotonic() - started < 2 and cleaned == '<path d="M1 1h5"/><path d="M2 2h3"/>'
+    ok = clean_svg(svg('<path d="M1 1h5" transform="translate(1, 2) rotate(45 12 12) scale(.5)"/>')).elements
+    assert 'transform="translate(1, 2) rotate(45 12 12) scale(.5)"' in ok
+
+
+def test_a_huge_icon_id_is_a_validation_error_not_a_server_error(client, db_session):
+    admin(client, db_session)
+    kind = make(db_session, "Laptop")
+    form = {"name": "Laptop", "description": "", "approval_group_id": kind.approval_group_id, "pass_percent": 51, "is_active": "on"}
+    assert client.post(f"/admin/request-types/{kind.id}", data={**form, "icon": "custom:" + "9" * 30}).status_code == 400
+
+
 def test_a_dtd_or_an_entity_is_refused():
     with pytest.raises(IconError) as caught:
         clean_svg(b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "boom">]><svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1h5"/><title>&a;</title></svg>')

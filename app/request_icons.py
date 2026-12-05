@@ -89,8 +89,9 @@ CUSTOM_PREFIX = "custom:"
 def custom_icon_id(name: Optional[str]) -> Optional[int]:
     """The id in `custom:<id>`, or None when the name is not an uploaded icon's."""
     text = name or ""
-    if text.startswith(CUSTOM_PREFIX) and text[len(CUSTOM_PREFIX):].isascii() and text[len(CUSTOM_PREFIX):].isdigit():
-        return int(text[len(CUSTOM_PREFIX):])
+    digits = text[len(CUSTOM_PREFIX):]
+    if text.startswith(CUSTOM_PREFIX) and digits.isascii() and digits.isdigit() and len(digits) <= 9:  # fits the integer column
+        return int(digits)
     return None
 
 

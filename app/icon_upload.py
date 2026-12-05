@@ -33,11 +33,14 @@ STROKE_WIDTH = 1.8  # the width _icons.html draws with
 
 SVG_NS = "http://www.w3.org/2000/svg"
 
-_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+_NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 _NUMBER_RE = re.compile(rf"^{_NUMBER}$")
 _PATH_DATA_RE = re.compile(r"^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]*$")
 _POINTS_RE = re.compile(r"^[0-9eE+\-.,\s]*$")
-_TRANSFORM_RE = re.compile(rf"^(?:\s*(?:translate|scale|rotate|skewX|skewY|matrix)\(\s*(?:{_NUMBER}[\s,]*)+\))+\s*$")
+# A transform is checked function by function, each with a number list that needs a separator between numbers, so no pattern
+# can backtrack exponentially on a crafted value.
+_TRANSFORM_FUNCTION_RE = re.compile(r"\s*(?:translate|scale|rotate|skewX|skewY|matrix)\(([^()]*)\)\s*")
+_NUMBER_LIST_RE = re.compile(rf"^\s*{_NUMBER}(?:[\s,]+{_NUMBER})*\s*$")
 
 # The shapes that may stay, and for each the attributes that may stay (geometry only) and how each is checked.
 _NUMBER_ATTRS = {
@@ -96,6 +99,16 @@ def _number(value: str) -> Optional[str]:
     return text if _NUMBER_RE.match(text) and len(text) <= 24 else None
 
 
+def _valid_transform(value: str) -> bool:
+    position = 0
+    while position < len(value):
+        found = _TRANSFORM_FUNCTION_RE.match(value, position)
+        if found is None or not _NUMBER_LIST_RE.match(found.group(1)):
+            return False
+        position = found.end()
+    return position > 0
+
+
 def _clean_attrs(tag: str, element: Element) -> str:
     """The attributes of `element` that may stay, as ` name="value"` text. Anything not listed, or with a value that does not
     match its pattern, is dropped (a path without a valid `d` has nothing to draw and is dropped by the caller)."""
@@ -104,7 +117,7 @@ def _clean_attrs(tag: str, element: Element) -> str:
         if not isinstance(key, str) or key.startswith("{") or len(value) > MAX_VALUE_LENGTH:
             continue  # a namespaced attribute (xlink:href, xml:space) or an oversize one
         if key == "transform":
-            if _TRANSFORM_RE.match(value):
+            if _valid_transform(value):
                 out.append(f' transform="{" ".join(value.split())}"')
         elif tag == "path" and key == "d":
             if _PATH_DATA_RE.match(value):
@@ -227,7 +240,8 @@ def types_using(session: Session, icon_id: int) -> list[RequestType]:
 
 
 def delete_icon(session: Session, actor: User, icon: RequestIcon) -> None:
-    """Removes an uploaded icon and audits it; refused (IconError) while a request type uses it. The caller commits."""
+    """Removes an uploaded icon and audits it; refused (IconError) while a request type uses it. The caller commits. (There is no
+    foreign key from a request type to its icon; a type saved at the very moment its icon is deleted would show the generic icon.)"""
     using = types_using(session, icon.id)
     if using:
         raise IconError("in_use")
