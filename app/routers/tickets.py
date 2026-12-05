@@ -139,7 +139,9 @@ from app.team_activity import (
     person_choices,
 )
 from app.sla import (
+    impact_names,
     impact_options,
+    urgency_names,
     urgency_options,
     Level,
     at_risk_percent,
@@ -2878,6 +2880,7 @@ def _fill_triage_box(ctx: dict, session: Session, ticket: Ticket) -> None:
     _need(ctx, "request_info", lambda: request_type_of(session, ticket))
     ctx.update(
         ticket_types=list(TicketType), impact_options=impact_options(), urgency_options=urgency_options(),
+        impact_names=impact_names(), urgency_names=urgency_names(),
         category_path=path_of(session, category) if category else None,
     )
 
