@@ -107,6 +107,8 @@ REPLY_HELD_FILE_HOURS = "reply_held_file_hours"
 SLA_AT_RISK_PERCENT = "sla_at_risk_percent"
 SR_FIRST_RESPONSE_MINUTES = "sr_first_response_minutes"  # service request targets (#420): what a kind of request falls back to
 SR_FULFILMENT_DAYS = "sr_fulfilment_days"
+PROBLEM_REVIEW_DAYS = "problem_review_days"  # a problem's Next review date (#424): how far ahead it is first set and what a review is prefilled with
+PROBLEM_REVIEW_MAX_DAYS = "problem_review_max_days"  # the furthest ahead an agent may set the next review
 REPORT_MAX_DAYS = "report_max_days"
 SUBJECT_ACCESS_MAX_MB = "subject_access_max_mb"
 GRAPH_SUBSCRIPTION_MINUTES = "graph_subscription_minutes"
@@ -1229,6 +1231,29 @@ REGISTRY: dict[str, SettingDef] = {
             "Placeholder value until the real target is agreed; blank means not tracked."
         ),
         default="5",
+    ),
+    PROBLEM_REVIEW_DAYS: SettingDef(
+        key=PROBLEM_REVIEW_DAYS,
+        group=GROUP_SERVICE,
+        label="Problem review interval (days)",
+        kind="count",
+        description=(
+            "A problem has no resolution target, because no one can promise when a cause is found; it has a Next review date "
+            "instead, so it is not forgotten. This is how many days ahead that date is set when a ticket becomes a problem, and "
+            "what Record a review offers as the next date (the agent can choose another). Placeholder value until agreed."
+        ),
+        default="14",
+    ),
+    PROBLEM_REVIEW_MAX_DAYS: SettingDef(
+        key=PROBLEM_REVIEW_MAX_DAYS,
+        group=GROUP_SERVICE,
+        label="Problem review: furthest date ahead (days)",
+        kind="count",
+        description=(
+            "The furthest ahead an agent may set a problem's Next review date when recording a review (for example when a "
+            "vendor's fix is due in next month's update). Placeholder value until agreed."
+        ),
+        default="90",
     ),
     SLA_AT_RISK_PERCENT: SettingDef(
         key=SLA_AT_RISK_PERCENT,
