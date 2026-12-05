@@ -1105,7 +1105,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   automatically; an agent can still send them by hand.
 - At 18:00 daily, every ticket due to breach before the next business
   morning (08:00, Monday to Friday, UK bank holidays excluded) goes to the
-  MSP, unless the assigned agent has put it on hold. A hold lasts until the
+  MSP (a problem's Next review date is IT's own check and never counts, only its first response; the email says "next review <day>"), unless the assigned agent has put it on hold. A hold lasts until the
   agent releases it. *Built (5E, #151):* UK bank holidays come from gov.uk (job `bank-holidays`, every six hours, cached in the database, region an admin setting; the typed list stays for extra closure days), and the assignee gets a bell entry (in app and Teams) `msp_handoff_warn_minutes` before the handoff for each ticket that would go (Hold cancels) and another when the job sends it. *Built (5A):* the hour (18), the business morning (8) and the bank holidays are admin settings and
   the time is in the organisation time zone. The job (`msp-handoff` in the recurring jobs table, every 5 minutes) works
   from the tickets: open (Open or In progress, triaged), in an included team, not held, not a split
