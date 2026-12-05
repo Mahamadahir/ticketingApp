@@ -456,10 +456,12 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
         offered = offered_files(activity)
         if not text and not offered:
             session.commit()
-            return _say(activity, HELP)
+            return _help(session, activity)
         if text.lower().rstrip("!. ") in ("help", "?"):
             session.commit()
-            return _say(activity, HELP)
+            return _help(session, activity)
+        if not offered and is_mailbox_request(text):
+            return _mailbox_menu(session, activity, key)  # a mailbox change from Teams (#454, app/teams_mailbox.py)
         if _over_limit(session, person, now):
             log.warning("Teams intake: one person's messages set aside, too many tickets and replies in an hour")
             session.commit()
@@ -494,6 +496,49 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
 
         return Handled(after=send)
     return Handled(after=lambda: _reply(activity, text=result.text, ticket_id=ticket_id))
+
+
+def _help(session: Session, activity: dict) -> Handled:
+    """The welcome: the help words, with a button to set up a mailbox change while that is on offer (#454)."""
+    from app.bot_mailbox_cards import help_card
+    from app.teams_mailbox import is_offered
+
+    if not is_offered(session):
+        return _say(activity, HELP)
+    card = help_card(HELP)
+    session.rollback()  # nothing is held while Teams answers
+
+    def send() -> None:
+        if not _reply(activity, card=card):
+            _reply(activity, text=HELP)
+
+    return Handled(after=send)
+
+
+def is_mailbox_request(text: str) -> bool:
+    from app.teams_mailbox import is_mailbox_request as check  # here: teams_mailbox builds on this module
+
+    return check(text)
+
+
+def _mailbox_menu(session: Session, activity: dict, key: str) -> Optional[Handled]:
+    """"mailbox", "forward" and the other words of `teams_mailbox.MAILBOX_WORDS`: the first card of the mailbox change flow, or that it
+    is not available. The message is claimed (an outcome that raised nothing), so Teams sending it again shows the card once."""
+    from app.teams_mailbox import MENU_OUTCOME, NOT_AVAILABLE, menu_for
+
+    card = menu_for(session)
+    if _claim(session, key, MENU_OUTCOME) is None:
+        session.rollback()
+        return None
+    session.commit()
+    if card is None:
+        return _say(activity, NOT_AVAILABLE)
+
+    def send() -> None:
+        if not _reply(activity, card=card):
+            _reply(activity, text=NOT_AVAILABLE)  # the card could not be shown
+
+    return Handled(after=send)
 
 
 def _ask(

@@ -1709,6 +1709,9 @@ class MailboxChange(SQLModel, table=True):
     last_job_id: Optional[str] = Field(default=None)
     applied_at: Optional[datetime] = Field(default=None)
     removed_at: Optional[datetime] = Field(default=None)
+    # The "it has started" notice sent to the requester (a Message id, no foreign key: only a pointer). The Teams copy of that one
+    # notice carries a Stop now button (app/teams.py requester_message_post, #454).
+    started_message_id: Optional[int] = Field(default=None)
     created_by: str  # the email of the person (or "system") who asked for it
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

@@ -347,6 +347,17 @@ def notification_post(session: Session, post: TeamsPost, bot_refused: bool = Fal
     raise Unsendable("No Teams conversation with the bot, and notifications to the channel are switched off")
 
 
+def _is_live_started_notice(session: Session, ticket: Ticket, message: Message) -> bool:
+    """Whether this message is the "it has started" notice of a mailbox change that is still on (`MailboxChange.started_message_id`)."""
+    from app.models import MAILBOX_ACTIVE, MailboxChange
+
+    return session.exec(
+        select(MailboxChange.id).where(
+            MailboxChange.started_message_id == message.id, MailboxChange.ticket_id == ticket.id, MailboxChange.state == MAILBOX_ACTIVE,
+        ).limit(1)
+    ).first() is not None
+
+
 def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool = False) -> "BotDelivery":
     """The text of a message for the requester, under the ticket's reference so they can tell which request it is about.
     The same rules as the email (app/mail.py build_message_mail): the ticket is triaged and the message is one the
@@ -391,6 +402,14 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
         footer = f"\n\n{noun} attached: open it in the portal" + (f": {link}" if link else ".")
     from app.reactions import kind_of_requester_message
 
+    if _is_live_started_notice(session, ticket, message):
+        # The notice that a mailbox change has started, while it is on: a card with Stop now (#454, app/teams_mailbox.py).
+        from app.bot_mailbox_cards import started_card
+
+        return BotDelivery(
+            conversation.service_url, conversation.conversation_id, card=started_card(f"{mail_subject(session, ticket)}\n\n{body}", ticket),
+            ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
+        )
     return BotDelivery(
         conversation.service_url, conversation.conversation_id, text=f"{mail_subject(session, ticket)}\n\n{body}{footer}",
         ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
