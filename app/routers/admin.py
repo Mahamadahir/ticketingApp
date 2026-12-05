@@ -1,9 +1,10 @@
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from collections import Counter
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.list_views import checked_sort, list_context, wants_results_only
 from app.templating import templates
@@ -73,6 +74,9 @@ from app.subrequests import (
     move_template,
     save_template as save_sub_template,
 )
+from app.icon_upload import MAX_BYTES as MAX_ICON_BYTES, MAX_NAME_LENGTH as MAX_ICON_NAME_LENGTH, ERRORS as ICON_ERRORS, IconError, add_icon, all_icons, delete_icon
+from app.models import RequestIcon
+from app.request_icons import custom_icon_id, custom_icon_name
 from app.request_types import (
     ICONS,
     MAILBOX_ACTION_LABELS,
@@ -1667,10 +1671,13 @@ def list_request_types(
     request: Request,
     chosen: Optional[str] = Query(None, alias="type"),
     new: Optional[str] = None,
+    icon: Optional[str] = None,
+    icon_error: Optional[str] = None,
     user: User = Depends(require_request_templates),
     session: Session = Depends(get_session),
 ):
     types = all_request_types(session)
+    custom_icons = all_icons(session)
     type_id = _query_id(chosen)
     selected = next((t for t in types if t.id == type_id), None)  # a value that means nothing shows the list
     sub_templates = all_templates_by_type(session)
@@ -1692,6 +1699,13 @@ def list_request_types(
             "max_name_length": MAX_REQUEST_NAME_LENGTH,
             "max_description_length": MAX_REQUEST_DESCRIPTION_LENGTH,
             "icons": ICONS,
+            "custom_icons": custom_icons,
+            "icon_choice": _icon_choice(icon, selected, custom_icons),
+            "max_icon_kb": MAX_ICON_BYTES // 1024,
+            "max_icon_name_length": MAX_ICON_NAME_LENGTH,
+            "icon_error": ICON_ERRORS.get(icon_error or ""),
+            "icon_use": Counter(t.icon for t in types),
+            "icon_labels": {**{k: label for k, (label, _m) in ICONS.items()}, **{custom_icon_name(i.id): i.name for i in custom_icons}},
             "mailbox_action_labels": MAILBOX_ACTION_LABELS,
             "teams": session.exec(select(Team).order_by(Team.name)).all(),
             "category_options": selectable(session),
@@ -1706,6 +1720,57 @@ def list_request_types(
             "user": user,
         },
     )
+
+
+def _icon_choice(posted: Optional[str], selected: Optional[RequestType], custom_icons: list[RequestIcon]) -> str:
+    """The icon the picker marks: the one just uploaded (?icon=custom:<id>, not saved until the type is), else the type's own."""
+    wanted = (posted or "").strip()
+    if wanted in ICONS or custom_icon_id(wanted) in {i.id for i in custom_icons}:
+        return wanted
+    return (selected.icon or "") if selected is not None else ""
+
+
+def _back_to_editor(type_id: Optional[str], extra: str = "") -> RedirectResponse:
+    where = f"type={_query_id(type_id)}" if _query_id(type_id) else "new=1"
+    return RedirectResponse(f"/admin/request-types?{where}{extra}", status_code=303)
+
+
+@router.post("/request-icons")
+def upload_request_icon(
+    file: UploadFile = File(...),
+    name: str = Form("", max_length=200),
+    back_type: Optional[str] = Form(None, max_length=20),
+    admin: User = Depends(require_request_templates),
+    session: Session = Depends(get_session),
+):
+    """Upload an SVG icon (#436). Cleaned by app/icon_upload.py; the editor is shown again with the new icon marked."""
+    data = file.file.read(MAX_ICON_BYTES + 1)  # never reads more than the limit plus one byte
+    try:
+        icon = add_icon(session, admin, name, file.filename, data)
+    except IconError as error:
+        session.rollback()
+        return _back_to_editor(back_type, "&icon_error=" + error.code)
+    session.commit()
+    return _back_to_editor(back_type, "&icon=" + custom_icon_name(icon.id))
+
+
+@router.post("/request-icons/{icon_id}/delete")
+def delete_request_icon(
+    icon_id: int,
+    back_type: Optional[str] = Form(None, max_length=20),
+    admin: User = Depends(require_request_templates),
+    session: Session = Depends(get_session),
+):
+    icon = session.get(RequestIcon, icon_id)
+    if icon is None:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    try:
+        delete_icon(session, admin, icon)
+    except IconError as error:
+        session.rollback()
+        return _back_to_editor(back_type, "&icon_error=" + error.code)
+    session.commit()
+    return _back_to_editor(back_type)
 
 
 def _posted_pass_percent(raw: Optional[str], approval_group_id: Optional[str], any_one_approver: Optional[str], kept: int) -> int:
