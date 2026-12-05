@@ -25,6 +25,7 @@ from app.models import (
     TicketType,
     User,
 )
+from app.problem_reviews import clear_review, start_review
 from app.sla import (
     Level, apply_impact_urgency, clear_priority, describe_priority, follow_type_change, make_major_incident_p1,
     recalculate_deadlines, set_impact_urgency,
@@ -85,6 +86,10 @@ def change_type(
     session.add(ticket)
     record_event(session, ticket, EVENT_TYPE_CHANGED, actor_email, old_type.value, new_type.value)
     _follow_type_dates(session, ticket, old_type, actor_email)
+    if new_type == TicketType.PROBLEM:
+        start_review(session, ticket, actor_email)  # no resolution target: a Next review date (#424)
+    elif old_type == TicketType.PROBLEM:
+        clear_review(session, ticket, actor_email)  # the type's own targets apply again (#420)
     if not takes_priority(new_type):
         clear_priority(session, ticket, actor_email)
     elif new_type == TicketType.MAJOR_INCIDENT:

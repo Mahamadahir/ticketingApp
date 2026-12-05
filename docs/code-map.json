@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
+        "revision": "b3f9d1a6e824"
+      },
+      {
         "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
         "revision": "c4d8e1f5a926"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
         "revision": "f3a9c2d7e481"
-      },
-      {
-        "file": "migrations/versions/d8a3f5b1c209_user_job_title.py",
-        "revision": "d8a3f5b1c209"
       }
     ],
-    "count": 98,
+    "count": 99,
     "heads": [
       {
-        "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
-        "revision": "c4d8e1f5a926"
+        "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
+        "revision": "b3f9d1a6e824"
       }
     ]
   },
@@ -2907,6 +2907,7 @@
         "app.merging",
         "app.msp",
         "app.msp_actions",
+        "app.problem_reviews",
         "app.raising",
         "app.reopening",
         "app.reply_channel",
@@ -3122,6 +3123,7 @@
         "app.person_data",
         "app.portal_mailbox",
         "app.presence",
+        "app.problem_reviews",
         "app.raising",
         "app.reactions",
         "app.reopening",
@@ -3524,6 +3526,7 @@
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_presence.py",
+        "tests/test_problem_reviews.py",
         "tests/test_public_surface.py",
         "tests/test_queue_page.py",
         "tests/test_queue_requester_assignee_sort.py",
@@ -4414,6 +4417,39 @@
       "tables": [],
       "tests": [
         "tests/test_presence.py"
+      ]
+    },
+    {
+      "classes": [
+        "ReviewError"
+      ],
+      "file": "app/problem_reviews.py",
+      "functions": [
+        "check_can_review",
+        "clear_review",
+        "last_review",
+        "parse_review_date",
+        "record_review",
+        "review_offered",
+        "start_review"
+      ],
+      "imported_by": [
+        "app.routers.tickets",
+        "app.triage"
+      ],
+      "imports": [
+        "app.messages",
+        "app.models",
+        "app.settings_store",
+        "app.sla",
+        "app.ticket_service"
+      ],
+      "module": "app.problem_reviews",
+      "routes": [],
+      "summary": "A problem's Next review date (#424). Nothing here commits.",
+      "tables": [],
+      "tests": [
+        "tests/test_problem_reviews.py"
       ]
     },
     {
@@ -6703,6 +6739,7 @@
         "preview_take_back",
         "reassign",
         "reclose",
+        "record_problem_review",
         "remove_note",
         "remove_ticket_follower",
         "rename_file",
@@ -6755,6 +6792,7 @@
         "app.people_directory",
         "app.portal_mailbox",
         "app.presence",
+        "app.problem_reviews",
         "app.raising",
         "app.rate_limit",
         "app.reactions",
@@ -7051,6 +7089,11 @@
           "handler": "preview_resolve",
           "method": "POST",
           "path": "/tickets/{number}/resolve/preview"
+        },
+        {
+          "handler": "record_problem_review",
+          "method": "POST",
+          "path": "/tickets/{number}/review"
         },
         {
           "handler": "send_ticket_to_msp",
@@ -7360,6 +7403,7 @@
         "app.people_directory",
         "app.portal_mailbox",
         "app.presence",
+        "app.problem_reviews",
         "app.raising",
         "app.reactions",
         "app.reply_files",
@@ -7448,6 +7492,7 @@
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_presence.py",
+        "tests/test_problem_reviews.py",
         "tests/test_queue_urgency_colour.py",
         "tests/test_raising.py",
         "tests/test_reactions.py",
@@ -7499,6 +7544,7 @@
         "clear_priority",
         "dated_rule",
         "dated_target_open",
+        "default_review_date",
         "describe_priority",
         "due_date_is_target",
         "follow_type_change",
@@ -7516,12 +7562,16 @@
         "resolution_paused_seconds",
         "resolution_start",
         "restart_note",
+        "review_is_target",
+        "review_text",
+        "review_today",
         "set_impact_urgency",
         "sla_rows",
         "sla_start",
         "sla_view",
         "start_clock_at",
         "sync_approval_pause",
+        "target_day",
         "target_minutes",
         "targets_for",
         "urgency_options"
@@ -7533,6 +7583,7 @@
         "app.logged_resolved",
         "app.mailbox_changes",
         "app.messages",
+        "app.problem_reviews",
         "app.raising",
         "app.reports",
         "app.requester_change",
@@ -7558,6 +7609,7 @@
       "tests": [
         "tests/test_approval_pauses_sla.py",
         "tests/test_backdating.py",
+        "tests/test_problem_reviews.py",
         "tests/test_queue_page.py",
         "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
@@ -8645,6 +8697,7 @@
         "app.messages",
         "app.msp",
         "app.msp_actions",
+        "app.problem_reviews",
         "app.raising",
         "app.reactions",
         "app.reopening",
@@ -8697,6 +8750,7 @@
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_portal.py",
+        "tests/test_problem_reviews.py",
         "tests/test_reactions.py",
         "tests/test_reopening.py",
         "tests/test_reply_notification.py",
@@ -8832,6 +8886,7 @@
         "tests/test_msp.py",
         "tests/test_msp_mail.py",
         "tests/test_portal_home.py",
+        "tests/test_problem_reviews.py",
         "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
         "tests/test_schema_values.py",
@@ -8901,6 +8956,7 @@
         "app.categories",
         "app.models",
         "app.notifications",
+        "app.problem_reviews",
         "app.request_questions",
         "app.required_by",
         "app.sla",
@@ -8915,6 +8971,7 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_escalation_tidy.py",
+        "tests/test_problem_reviews.py",
         "tests/test_sr_no_priority.py",
         "tests/test_ticket_types.py"
       ]
@@ -9746,6 +9803,8 @@
     "tests/test_portal_new.py",
     "tests/test_portal_request.py",
     "tests/test_presence.py",
+    "tests/test_problem_review_migration.py",
+    "tests/test_problem_reviews.py",
     "tests/test_public_surface.py",
     "tests/test_queue_live_filters.py",
     "tests/test_queue_page.py",
