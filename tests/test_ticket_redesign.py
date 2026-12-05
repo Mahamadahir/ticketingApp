@@ -792,18 +792,20 @@ def test_the_attachments_box_lists_every_file_newest_first_with_who_and_when(cli
     assert "Delete" not in box and "delete" not in box  # never delete
 
 
-def test_each_file_is_one_row_with_its_actions_on_the_first_line_and_who_under_it(client, db_session, storage):
+def test_each_file_is_one_row_with_the_name_and_meta_on_the_left_and_the_actions_together_on_the_right(client, db_session, storage):
     ticket, _ = triaged_ticket(client, db_session)
     me = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
     file = add_file(db_session, storage, ticket, "IMG_1.png", PNG, me)
     client.post(f"/tickets/{ticket.number}/attachments/{file.id}/rename", data={"name": "Till.png"})
     box = files_box(page(client, ticket).text)
     [row] = re.findall(r'<li class="tp-frow">(.*?)</li>', box, re.S)
-    head, meta = row.split('<p class="tp-file-meta')
-    assert 'class="tp-fname"' in head and 'class="tp-fsize' in head and "Till.png" in head
-    assert head.index("tp-fsize") < head.index(f'href="/attachments/{file.id}"') < head.index("?download=1") < head.index("?edit=file-")  # pencil last
-    assert head.count('hx-boost="false"') == 2 and 'target="_blank"' in head  # View and Download keep their attributes
-    assert "Arrived as IMG_1.png" in meta and "Added by" in meta and "href" not in meta
+    main, actions = row.split('<span class="tp-factions">')
+    assert 'class="tp-fname"' in main and "Till.png" in main and "href" not in main
+    meta = main.split('<p class="tp-file-meta')[1]
+    assert meta.index("tp-fsize") < meta.index("Arrived as IMG_1.png") < meta.index("Added by")  # the size starts the meta line
+    assert actions.index(f'href="/attachments/{file.id}"') < actions.index("?download=1") < actions.index("?edit=file-")  # pencil last
+    assert actions.count('hx-boost="false"') == 2 and 'target="_blank"' in actions  # View and Download keep their attributes
+    assert "tp-fsize" not in actions
 
 
 def test_a_file_that_came_on_an_email_says_who_sent_it_and_never_unknown(client, db_session, storage):
