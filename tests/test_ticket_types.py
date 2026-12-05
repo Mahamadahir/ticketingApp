@@ -326,8 +326,8 @@ def test_the_clock_pauses_while_scheduled_and_the_deadline_moves_by_the_paused_t
     db_session.refresh(ticket)
     assert sla.sla_view(ticket, datetime.now(timezone.utc), 25).state == "paused"
     row = {r.label: r for r in sla.sla_rows(ticket, datetime.now(timezone.utc), 25)}["Resolution"]
-    assert row.text == f"Paused · scheduled for {datetime.fromisoformat(day(3)):%d %b %Y}"
-    assert sla.queue_sla(ticket, sla.sla_view(ticket, datetime.now(timezone.utc), 25), datetime.now(timezone.utc)).text == row.text
+    assert row.text == "Paused" and row.title == f"Paused · scheduled for {datetime.fromisoformat(day(3)):%d %b %Y}"
+    assert sla.queue_sla(ticket, sla.sla_view(ticket, datetime.now(timezone.utc), 25), datetime.now(timezone.utc)).text == row.title
 
     ticket.sla_paused_at -= timedelta(days=3)  # as if it had been Scheduled for three days
     db_session.add(ticket)

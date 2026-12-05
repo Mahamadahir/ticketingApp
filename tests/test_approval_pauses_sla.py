@@ -165,7 +165,7 @@ def test_the_chip_and_the_service_level_box_say_awaiting_approval(client, db_ses
     view = sla_view(ticket, now, 25)
     assert view.state == "paused" and view.text == "paused (awaiting approval)"
     assert queue_sla(ticket, view, now).text == "Paused · awaiting approval"
-    assert [row.text for row in sla_rows(ticket, now, 25)] == ["Paused · awaiting approval"] * 2
+    assert [row.text for row in sla_rows(ticket, now, 25)] == ["Paused"] * 2
 
 
 def test_the_reports_leave_the_approval_wait_out_of_a_resolution_time(client, db_session):

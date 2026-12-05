@@ -40,7 +40,7 @@ def test_each_running_target_is_one_row_with_its_due_time_under_the_label(client
     assert labels(html) == ["First response", "Resolution", "Status"]  # one grid: the targets and the status share it
     assert html.count("<dl") == 1 and "tp-rows" not in html and "SLA: " not in html
     assert len(re.findall(r'<small class="tp-sla-sub">due [^<]+</small>', html)) == 2
-    assert re.search(r'<dt>First response<small class="tp-sla-sub">due [^<]+</small></dt>\s*<dd class="tp-val"><span class="chip t-[a-z]+">[^<]* left</span>', html)
+    assert re.search(r'<dt>First response</dt>\s*<dd><span class="chip t-[a-z]+">[^<]* left</span><small class="tp-sla-sub">due [^<]+</small></dd>', html)
     assert 'class="sla ' not in html
 
 
@@ -51,7 +51,7 @@ def test_a_breached_target_keeps_its_deadline_as_the_second_line(client, db_sess
 
     html = box(client, ticket)
 
-    assert re.search(r'<dt>First response<small class="tp-sla-sub">due [^<]+</small></dt>\s*<dd[^>]*><span class="chip t-red">Breached 2h \d+m ago</span>', html)
+    assert re.search(r'<dt>First response</dt>\s*<dd[^>]*><span class="chip t-red">Breached 2h \d+m ago</span><small class="tp-sla-sub">due [^<]+</small>', html)
 
 
 def test_a_paused_clock_has_no_due_line(client, db_session, dev_mail):
@@ -61,7 +61,7 @@ def test_a_paused_clock_has_no_due_line(client, db_session, dev_mail):
 
     html = box(client, ticket)
 
-    assert "Paused · waiting on requester" in html and "tp-sla-sub" not in html
+    assert re.search(r'<span class="chip t-blue" title="Paused · waiting on requester">Paused</span>', html) and "tp-sla-sub" not in html
     assert labels(html) == ["First response", "Resolution", "Status"]
 
 

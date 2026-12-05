@@ -9,8 +9,8 @@
     {# #412 item 5: one grid. Each target is a label (its due time under it), then its chip; Status, Required by, Due and the rest follow on the same columns. #}
     <dl class="dl tp-dl tp-sla">
       {% for row in sla_rows %}
-      <dt>{{ row.label }}{% if row.due %}<small class="tp-sla-sub">due {{ row.due|local_time }}</small>{% endif %}</dt>
-      <dd class="tp-val"><span class="chip t-{{ row.tone }}">{{ row.text }}</span></dd>
+      <dt>{{ row.label }}</dt>
+      <dd><span class="chip t-{{ row.tone }}"{% if row.title %} title="{{ row.title }}"{% endif %}>{{ row.text }}</span>{% if row.due %}<small class="tp-sla-sub">due {{ row.due|local_time }}</small>{% endif %}</dd>
       {% endfor %}
       {% if acknowledged %}
       <dt>Acknowledged</dt>
