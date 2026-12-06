@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
+        "revision": "d7e2a9b4c615"
+      },
+      {
         "file": "migrations/versions/dd2cbc772264_request_icons.py",
         "revision": "dd2cbc772264"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
         "revision": "a7e2c4b9d153"
-      },
-      {
-        "file": "migrations/versions/a420b7c3d9e1_request_type_sla_targets.py",
-        "revision": "a420b7c3d9e1"
       }
     ],
-    "count": 100,
+    "count": 101,
     "heads": [
       {
-        "file": "migrations/versions/dd2cbc772264_request_icons.py",
-        "revision": "dd2cbc772264"
+        "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
+        "revision": "d7e2a9b4c615"
       }
     ]
   },
@@ -416,7 +416,8 @@
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
         "tests/test_request_types.py",
-        "tests/test_teams_approvals.py"
+        "tests/test_teams_approvals.py",
+        "tests/test_teams_mailbox.py"
       ]
     },
     {
@@ -717,6 +718,7 @@
         "app.subrequests",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.ticket_deletion",
         "app.ticket_emails"
       ],
@@ -921,10 +923,12 @@
         "what_happened_card"
       ],
       "imported_by": [
+        "app.bot_mailbox_cards",
         "app.teams",
         "app.teams_approvals",
         "app.teams_bot",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.approvals",
@@ -990,6 +994,38 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py"
       ]
+    },
+    {
+      "classes": [],
+      "file": "app/bot_mailbox_cards.py",
+      "functions": [
+        "confirmation_card",
+        "form_card",
+        "help_card",
+        "menu_card",
+        "note_card",
+        "other_card",
+        "plain_long",
+        "started_card",
+        "warning_card",
+        "wide"
+      ],
+      "imported_by": [
+        "app.teams",
+        "app.teams_intake",
+        "app.teams_mailbox"
+      ],
+      "imports": [
+        "app.bot_cards",
+        "app.models",
+        "app.portal_mailbox",
+        "app.teams"
+      ],
+      "module": "app.bot_mailbox_cards",
+      "routes": [],
+      "summary": "The Adaptive Cards of the Teams mailbox change flow (#454; tracker #305): what the bot shows a person who sets up a mailbox change",
+      "tables": [],
+      "tests": []
     },
     {
       "classes": [
@@ -1323,6 +1359,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_time_zones.py",
         "tests/test_visibility.py",
@@ -1980,6 +2017,7 @@
         "app.teams_approvals",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.teams_reactions",
         "app.time_zones",
         "app.visibility"
@@ -2630,7 +2668,8 @@
         "app.routers.portal",
         "app.routers.tickets",
         "app.scheduled_jobs",
-        "app.splitting"
+        "app.splitting",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.approvals",
@@ -2662,7 +2701,8 @@
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_portal_mailbox.py",
-        "tests/test_schema_values.py"
+        "tests/test_schema_values.py",
+        "tests/test_teams_mailbox.py"
       ]
     },
     {
@@ -2702,7 +2742,8 @@
         "tests/test_mailbox_executor_azure.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_people.py",
-        "tests/test_portal_mailbox.py"
+        "tests/test_portal_mailbox.py",
+        "tests/test_teams_mailbox.py"
       ]
     },
     {
@@ -3111,6 +3152,7 @@
         "app.backdating",
         "app.bank_holidays",
         "app.bot_cards",
+        "app.bot_mailbox_cards",
         "app.breakglass",
         "app.bulk_resolve",
         "app.canned",
@@ -3204,6 +3246,7 @@
         "app.teams_approvals",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.teams_pending",
         "app.teams_reactions",
         "app.templating",
@@ -3619,6 +3662,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_mailbox.py",
         "tests/test_thanks_rules.py",
         "tests/test_ticket_core.py",
         "tests/test_ticket_deletion.py",
@@ -4267,7 +4311,8 @@
         "app.portal_mailbox",
         "app.requester_change",
         "app.routers.portal",
-        "app.routers.tickets"
+        "app.routers.tickets",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.config",
@@ -4344,7 +4389,8 @@
         "app.subject_access",
         "app.teams",
         "app.teams_conversations",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.identity",
@@ -4395,6 +4441,7 @@
         "lock_rows",
         "prepare",
         "read_times",
+        "rows_for",
         "submit_access",
         "submit_forwarding",
         "submit_rows",
@@ -4405,9 +4452,11 @@
       ],
       "imported_by": [
         "app.agent_mailbox",
+        "app.bot_mailbox_cards",
         "app.routers.approvals",
         "app.routers.portal",
-        "app.routers.tickets"
+        "app.routers.tickets",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.approvals",
@@ -4417,6 +4466,7 @@
         "app.models",
         "app.people_directory",
         "app.raising",
+        "app.reply_channel",
         "app.request_types",
         "app.settings_store",
         "app.time_zones"
@@ -4429,7 +4479,8 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_people.py",
         "tests/test_mailbox_third_person.py",
-        "tests/test_portal_mailbox.py"
+        "tests/test_portal_mailbox.py",
+        "tests/test_teams_mailbox.py"
       ]
     },
     {
@@ -4582,7 +4633,8 @@
         "app.routers.teams_bot",
         "app.routers.tickets",
         "app.routers.webhooks",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.config"
@@ -4596,7 +4648,8 @@
         "tests/test_public_surface.py",
         "tests/test_teams_bot.py",
         "tests/test_teams_hold.py",
-        "tests/test_teams_intake.py"
+        "tests/test_teams_intake.py",
+        "tests/test_teams_mailbox.py"
       ]
     },
     {
@@ -4731,11 +4784,13 @@
         "app.inbound",
         "app.intake",
         "app.messages",
+        "app.portal_mailbox",
         "app.raising",
         "app.requester_change",
         "app.routers.portal",
         "app.teams",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.thread"
       ],
       "imports": [
@@ -4755,6 +4810,7 @@
         "tests/test_message_channel.py",
         "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
+        "tests/test_teams_mailbox.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -4989,7 +5045,8 @@
         "app.raising",
         "app.routers.admin",
         "app.routers.portal",
-        "app.routers.tickets"
+        "app.routers.tickets",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.approval_groups",
@@ -5023,7 +5080,8 @@
         "tests/test_request_type_defaults.py",
         "tests/test_request_types.py",
         "tests/test_schema_values.py",
-        "tests/test_sla_targets.py"
+        "tests/test_sla_targets.py",
+        "tests/test_teams_mailbox.py"
       ]
     },
     {
@@ -7486,6 +7544,7 @@
         "app.subscriptions",
         "app.team_activity",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.teams_pending",
         "app.ticket_presence",
         "app.ticket_service",
@@ -7578,6 +7637,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_ticket_presence.py",
         "tests/test_ticket_thread.py",
@@ -8111,6 +8171,7 @@
         "app.auto_close_chase",
         "app.bot_cards",
         "app.bot_connector",
+        "app.bot_mailbox_cards",
         "app.inbound",
         "app.jobs",
         "app.linked_identities",
@@ -8124,6 +8185,7 @@
         "app.action_links",
         "app.bot_cards",
         "app.bot_connector",
+        "app.bot_mailbox_cards",
         "app.config",
         "app.identity",
         "app.messages",
@@ -8159,6 +8221,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_wiring_3f.py",
         "tests/test_withdraw.py"
@@ -8174,7 +8237,8 @@
       ],
       "imported_by": [
         "app.teams_bot",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.approvals",
@@ -8209,6 +8273,7 @@
         "app.routers.teams_bot",
         "app.teams_approvals",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.teams_reactions"
       ],
       "imports": [
@@ -8220,6 +8285,7 @@
         "app.teams_bot_auth",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.teams_reactions"
       ],
       "module": "app.teams_bot",
@@ -8302,6 +8368,7 @@
         "answer",
         "answer_card",
         "clean_body_of",
+        "is_mailbox_request",
         "load_files",
         "offered_files",
         "plan_for",
@@ -8309,13 +8376,15 @@
         "teams_tickets"
       ],
       "imported_by": [
-        "app.teams_bot"
+        "app.teams_bot",
+        "app.teams_mailbox"
       ],
       "imports": [
         "app.attachments",
         "app.audit",
         "app.bot_cards",
         "app.bot_connector",
+        "app.bot_mailbox_cards",
         "app.config",
         "app.database",
         "app.email_templates",
@@ -8335,6 +8404,7 @@
         "app.teams_approvals",
         "app.teams_bot",
         "app.teams_conversations",
+        "app.teams_mailbox",
         "app.teams_pending",
         "app.thanks_rules",
         "app.ticket_service"
@@ -8348,6 +8418,50 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py"
       ]
+    },
+    {
+      "classes": [
+        "Offer"
+      ],
+      "file": "app/teams_mailbox.py",
+      "functions": [
+        "answer_card",
+        "identity_key",
+        "is_mailbox_request",
+        "is_offered",
+        "menu_for",
+        "offer",
+        "type_for"
+      ],
+      "imported_by": [
+        "app.teams_bot",
+        "app.teams_intake"
+      ],
+      "imports": [
+        "app.audit",
+        "app.bot_cards",
+        "app.bot_mailbox_cards",
+        "app.identity",
+        "app.mailbox_changes",
+        "app.models",
+        "app.people_directory",
+        "app.person_data",
+        "app.portal_mailbox",
+        "app.rate_limit",
+        "app.reply_channel",
+        "app.request_types",
+        "app.settings_store",
+        "app.teams_approvals",
+        "app.teams_bot",
+        "app.teams_intake",
+        "app.ticket_service",
+        "app.time_zones"
+      ],
+      "module": "app.teams_mailbox",
+      "routes": [],
+      "summary": "Setting up, cancelling and stopping a mailbox change from the Teams bot (#454; tracker #305).",
+      "tables": [],
+      "tests": []
     },
     {
       "classes": [],
@@ -8780,6 +8894,7 @@
         "app.splitting",
         "app.subrequests",
         "app.teams_intake",
+        "app.teams_mailbox",
         "app.ticket_deletion",
         "app.ticket_emails",
         "app.triage"
@@ -8927,6 +9042,7 @@
         "app.routers.tickets",
         "app.sla",
         "app.team_activity",
+        "app.teams_mailbox",
         "app.templating",
         "app.ticket_service"
       ],
@@ -9927,6 +10043,7 @@
     "tests/test_teams_followups.py",
     "tests/test_teams_hold.py",
     "tests/test_teams_intake.py",
+    "tests/test_teams_mailbox.py",
     "tests/test_test_db_cleanup.py",
     "tests/test_thanks_rules.py",
     "tests/test_ticket_core.py",

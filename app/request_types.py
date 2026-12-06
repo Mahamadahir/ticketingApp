@@ -170,9 +170,11 @@ def self_triage(session: Session, ticket: Ticket, request_type: RequestType) -> 
     type's defaults (team and category) are set: the type becomes Service Request, the type's team (through its category)
     applies, the SLA starts from its kind of request, and approvals start as for an agent's triage (Awaiting approval with a group,
     else Open unassigned in the team queue). Returns whether it did. Only when the type's required form questions
-    are answered (app/request_questions.py). An email- or Teams-raised ticket never comes
-    here. Records the triaged event (naming the type) and a `triaged_automatically` audit entry. Does not commit."""
-    if ticket.triaged_at is not None or ticket.source != TicketSource.PORTAL:
+    are answered (app/request_questions.py). An email-raised ticket never comes
+    here, nor does a Teams message (only a mailbox change set up in the bot, #454). Records the triaged event (naming the type) and a `triaged_automatically` audit entry. Does not commit."""
+    # The portal, and the Teams bot for a mailbox change set up there (#454: the same request, raised through the same checks).
+    from_a_form = ticket.source == TicketSource.PORTAL or (ticket.source == TicketSource.TEAMS and bool(request_type.mailbox_action))
+    if ticket.triaged_at is not None or not from_a_form:
         return False
     category = self_triage_defaults(session, request_type)
     if category is None:
