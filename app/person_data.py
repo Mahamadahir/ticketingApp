@@ -310,6 +310,8 @@ COLUMNS: dict[str, ColumnUse] = {
     "category.name": _use(NOT_PERSON, LABEL),
     "team.name": _use(NOT_PERSON, LABEL),
     "requesttype.name": _use(NOT_PERSON, LABEL),
+    "requesticon.name": _use(NOT_PERSON, LABEL, "an admin-chosen name for an icon"),
+    "requesticon.uploaded_by_id": _use(STAFF, USER_ID, "the admin who uploaded the icon"),
     "requesttype.offers_required_by": _use(NOT_PERSON, LABEL, "a flag"),
     "numbercounter.name": _use(NOT_PERSON, LABEL),
     "scheduledjob.name": _use(NOT_PERSON, LABEL),

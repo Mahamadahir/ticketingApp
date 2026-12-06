@@ -22,8 +22,8 @@ from app.approvals import PercentError, check_percentages
 from app.audit import log_action
 from app.categories import is_selectable, path_of, team_id_for
 from app.mailbox_executor import is_enabled as mailbox_changes_enabled
-from app.models import MAILBOX_KINDS, ApprovalGroup, Category, RequestType, Team, Ticket, TicketSource, TicketType
-from app.request_icons import DEFAULT_ICON, ICONS, PROBLEM_ICON, icon_path
+from app.models import MAILBOX_KINDS, ApprovalGroup, Category, RequestIcon, RequestType, Team, Ticket, TicketSource, TicketType
+from app.request_icons import DEFAULT_ICON, ICONS, PROBLEM_ICON, custom_icon_id
 from app.request_questions import missing_required
 from app.triage import triage_ticket
 
@@ -53,11 +53,15 @@ def _clean(name: str, description: str) -> tuple[str, str]:
     return name, description
 
 
-def _clean_icon(icon: Optional[str]) -> Optional[str]:
+def _clean_icon(session: Session, icon: Optional[str]) -> Optional[str]:
+    """A built-in icon's key, `custom:<id>` of an uploaded icon that exists (#436), or None for blank."""
     icon = (icon or "").strip() or None
-    if icon is not None and icon not in ICONS:
-        raise RequestTypeError("Choose an icon from the list")
-    return icon
+    if icon is None or icon in ICONS:
+        return icon
+    icon_id = custom_icon_id(icon)
+    if icon_id is not None and session.get(RequestIcon, icon_id) is not None:
+        return f"custom:{icon_id}"  # the canonical spelling (no leading zeros)
+    raise RequestTypeError("Choose an icon from the list")
 
 
 def _name_taken(session: Session, name: str, except_id: Optional[int]) -> bool:
@@ -231,7 +235,7 @@ def create_request_type(
 ) -> RequestType:
     name, description = _clean(name, description)
     _check_targets(first_response_minutes, fulfilment_days)
-    icon = _clean_icon(icon)
+    icon = _clean_icon(session, icon)
     mailbox_action = _clean_mailbox_action(mailbox_action)
     _check_days(due_days_before, queue_lead_days)
     defaults = defaults or TypeDefaults()
@@ -271,7 +275,7 @@ def update_request_type(
     blank); a caller that does not know about icons leaves it as it is. The mailbox action changes only with
     `set_mailbox_action`, likewise; whichever action the type ends up with is checked against the group and defaults it ends up with."""
     name, description = _clean(name, description)
-    icon = _clean_icon(icon) if set_icon else request_type.icon
+    icon = _clean_icon(session, icon) if set_icon else request_type.icon
     action = _clean_mailbox_action(mailbox_action) if set_mailbox_action else request_type.mailbox_action
     _check_days(due_days_before, queue_lead_days)
     if set_targets:

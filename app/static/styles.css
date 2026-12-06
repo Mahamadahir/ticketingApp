@@ -1318,3 +1318,25 @@ html.act-open { overflow: hidden; }
 .mb-dialog-body p { margin: 0; }
 .mb-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
 .mb-countdown { color: var(--muted); font-size: 14px; }
+
+/* The icon picker on Admin > Request types (#436): the icons themselves as radio tiles. The radio is visually hidden but
+   focusable; the chosen tile has the accent border and soft fill. The search box is shown by icon-picker.js (hidden without it). */
+.icon-picker { min-width: 0; }
+.icon-picker .icon-search { max-width: 320px; margin-bottom: 8px; }
+.icon-group { margin: 12px 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
+.icon-cell { position: relative; display: block; }
+.icon-tile { display: block; position: relative; cursor: pointer; }
+.icon-tile input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.icon-tile-face {
+  display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface);
+}
+.icon-tile:hover .icon-tile-face { border-color: var(--accent); background: var(--raised); }
+.icon-tile input:checked + .icon-tile-face { border: 2px solid var(--accent); background: var(--accent-soft); }
+.icon-tile input:focus-visible + .icon-tile-face { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon-tile[hidden], .icon-cell[hidden] { display: none; }
+.icon-delete { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; min-height: 0; padding: 0; background: var(--surface); }
+.icon-upload { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 14px; }
+.icon-upload .field { flex: 1 1 200px; }
+.icon-none { margin: 8px 0 0; color: var(--muted); }

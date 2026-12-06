@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/dd2cbc772264_request_icons.py",
+        "revision": "dd2cbc772264"
+      },
+      {
         "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
         "revision": "b3f9d1a6e824"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/a420b7c3d9e1_request_type_sla_targets.py",
         "revision": "a420b7c3d9e1"
-      },
-      {
-        "file": "migrations/versions/f3a9c2d7e481_schema_audit_fixes.py",
-        "revision": "f3a9c2d7e481"
       }
     ],
-    "count": 99,
+    "count": 100,
     "heads": [
       {
-        "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
-        "revision": "b3f9d1a6e824"
+        "file": "migrations/versions/dd2cbc772264_request_icons.py",
+        "revision": "dd2cbc772264"
       }
     ]
   },
@@ -688,6 +688,7 @@
         "app.emergency",
         "app.entra_check",
         "app.escalation",
+        "app.icon_upload",
         "app.identity",
         "app.inbound",
         "app.intake",
@@ -1897,6 +1898,38 @@
     },
     {
       "classes": [
+        "CleanIcon",
+        "IconError"
+      ],
+      "file": "app/icon_upload.py",
+      "functions": [
+        "add_icon",
+        "all_icons",
+        "clean_name",
+        "clean_svg",
+        "custom_markups",
+        "delete_icon",
+        "types_using"
+      ],
+      "imported_by": [
+        "app.routers.admin",
+        "app.templating"
+      ],
+      "imports": [
+        "app.audit",
+        "app.models",
+        "app.request_icons"
+      ],
+      "module": "app.icon_upload",
+      "routes": [],
+      "summary": "Uploaded request type icons (#436): the sanitiser for an uploaded SVG, and adding, listing and deleting the icons.",
+      "tables": [],
+      "tests": [
+        "tests/test_request_icons.py"
+      ]
+    },
+    {
+      "classes": [
         "SsoRefused"
       ],
       "file": "app/identity.py",
@@ -3020,6 +3053,7 @@
         "PendingBlobDelete",
         "RelatedTicket",
         "ReplyHeldFile",
+        "RequestIcon",
         "RequestSubTemplate",
         "RequestType",
         "RequestTypeQuestion",
@@ -3092,6 +3126,7 @@
         "app.follower_updates",
         "app.followers",
         "app.forwards",
+        "app.icon_upload",
         "app.identity",
         "app.inbound",
         "app.intake",
@@ -3314,6 +3349,10 @@
         {
           "class": "ReplyHeldFile",
           "table": "reply_held_file"
+        },
+        {
+          "class": "RequestIcon",
+          "table": "requesticon"
         },
         {
           "class": "RequestSubTemplate",
@@ -3540,6 +3579,7 @@
         "tests/test_reply_notification.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
+        "tests/test_request_icons.py",
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
         "tests/test_request_types.py",
@@ -4850,19 +4890,24 @@
       "classes": [],
       "file": "app/request_icons.py",
       "functions": [
-        "icon_path"
+        "custom_icon_id",
+        "custom_icon_name",
+        "icon_markup"
       ],
       "imported_by": [
+        "app.icon_upload",
         "app.request_types",
+        "app.routers.admin",
         "app.templating"
       ],
       "imports": [],
       "module": "app.request_icons",
       "routes": [],
-      "summary": "The icons of the request types (#206). Kept apart from app/request_types.py so the template environment can use",
+      "summary": "The icons of the request types (#206, #436). Kept apart from app/request_types.py so the template environment can use",
       "tables": [],
       "tests": [
-        "tests/test_portal_new.py"
+        "tests/test_portal_new.py",
+        "tests/test_request_icons.py"
       ]
     },
     {
@@ -4973,6 +5018,7 @@
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
+        "tests/test_request_icons.py",
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
         "tests/test_request_types.py",
@@ -5202,6 +5248,7 @@
         "create_local_user",
         "create_team",
         "decline_link",
+        "delete_request_icon",
         "delete_subrequest_template",
         "delete_treat_as_empty",
         "delete_type_question",
@@ -5258,6 +5305,7 @@
         "unlock_user",
         "update_category",
         "update_user",
+        "upload_request_icon",
         "view_activity_log",
         "view_audit_log",
         "view_feedback",
@@ -5288,6 +5336,7 @@
         "app.feedback",
         "app.followers",
         "app.forms",
+        "app.icon_upload",
         "app.inbound",
         "app.job_errors",
         "app.job_runs",
@@ -5301,6 +5350,7 @@
         "app.pagination",
         "app.permissions",
         "app.reactions",
+        "app.request_icons",
         "app.request_questions",
         "app.request_types",
         "app.scheduled_jobs",
@@ -5508,6 +5558,16 @@
           "handler": "view_outbound_mail",
           "method": "GET",
           "path": "/admin/outbound-mail"
+        },
+        {
+          "handler": "upload_request_icon",
+          "method": "POST",
+          "path": "/admin/request-icons"
+        },
+        {
+          "handler": "delete_request_icon",
+          "method": "POST",
+          "path": "/admin/request-icons/{icon_id}/delete"
         },
         {
           "handler": "list_request_types",
@@ -8401,6 +8461,7 @@
         "app.backdating",
         "app.database",
         "app.forms",
+        "app.icon_upload",
         "app.mail_display",
         "app.models",
         "app.navigation",
@@ -9820,6 +9881,7 @@
     "tests/test_reply_notification.py",
     "tests/test_reports.py",
     "tests/test_reports_more.py",
+    "tests/test_request_icons.py",
     "tests/test_request_questions.py",
     "tests/test_request_type_defaults.py",
     "tests/test_request_types.py",
