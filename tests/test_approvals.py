@@ -936,9 +936,9 @@ def test_the_portal_approvals_page_has_no_width_of_its_own_like_the_other_portal
     from pathlib import Path
 
     css = (Path(__file__).parent.parent / "app" / "static" / "styles.css").read_text()
-    rule = next(line for line in css.splitlines() if line.startswith(".ap {"))
-    assert "max-width" not in rule
-    assert ".portal-shell .content { margin: 0 auto; max-width: 1120px" in css  # the one width every portal page shares
+    rules = [line for line in css.splitlines() if line.startswith((".ap {", ".ap-card {"))]
+    assert rules and not any("max-width" in rule for rule in rules)
+    assert any(line.startswith(".portal-shell .content {") and "max-width" in line for line in css.splitlines())  # the one width every portal page shares
 
 
 def test_the_portal_approvals_page_keeps_its_structure(client, db_session):

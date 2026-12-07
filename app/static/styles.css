@@ -808,9 +808,8 @@ th { color: var(--muted); font-weight: 600; }
 .ap-head h2 a { text-decoration: none; color: var(--text); }
 .ap-head h2 a:hover { color: var(--accent); }
 /* #412 item 15: the approvals page fills the portal content width like the other portal pages (no max-width of its own); the answers keep a
-   readable label column and the note and comment box run the card's full width. */
-.ap-answers { grid-template-columns: minmax(110px, 220px) minmax(0, 1fr); }
-@media (max-width: 600px) { .ap-answers { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .ap-answers dd { margin-bottom: 8px; } }
+   readable label column. The comment box keeps running the card's full width (a long note needs the room). */
+@media (min-width: 601px) { .ap-answers { grid-template-columns: minmax(110px, 220px) minmax(0, 1fr); } }
 
 /* Admin > Users (9I): the list beside the panel of the chosen person; the panel goes below the list on a narrow screen. */
 .users-filters { margin-bottom: 8px; }
