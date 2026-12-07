@@ -50,6 +50,7 @@
           {% elif row.failures_in_a_row %}<span class="chip t-red">Failing</span>
           {% elif row.lease_expires_at and row.lease_expires_at <= now %}<span class="chip t-amber">Did not finish</span>
           {% elif row.name in overdue %}<span class="chip t-amber">Overdue</span>
+          {% elif row.name in some_failed %}{% if some_failed[row.name] %}<a class="chip t-amber" href="{{ some_failed[row.name] }}">Some failed</a>{% else %}<span class="chip t-amber">Some failed</span>{% endif %}
           {% elif row.last_success_at %}<span class="chip t-green">Worked</span>
           {% else %}<span class="chip t-gray">Never run</span>{% endif %}
           <div class="muted small">{% if row.last_success_at %}last success {{ row.last_success_at|local_time }}{% else %}no success yet{% endif %}</div>

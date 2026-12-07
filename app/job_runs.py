@@ -102,6 +102,33 @@ SENTENCES: dict[str, dict[str, tuple[str, str]]] = {
 }
 
 
+# job name -> the count keys that mean items failed (#461). A run that did finish but has a non-zero count under one of these
+# shows an amber "Some failed" chip instead of "Worked"/"Did work". It is a display state derived from the counts, not an outcome.
+# `mailbox-changes.retried` is a quiet planned retry, so it is not here. A test checks every key is worded in SENTENCES.
+PROBLEM_KEYS: dict[str, frozenset[str]] = {
+    "blob-cleanup": frozenset({"failed"}),
+    "mailbox-changes": frozenset({"failed"}),
+    "chase": frozenset({"gave_up"}),
+    "inbound-attachments": frozenset({"gave_up"}),
+    "bank-holidays": frozenset({"fetch_failed"}),
+}
+# job name -> the page that lists its failed items, only where one exists today
+PROBLEM_LINKS: dict[str, str] = {"blob-cleanup": "/admin/data-protection"}
+SOME_FAILED_LABEL = "Some failed"
+
+
+def has_problems(job_name: str, counts: Optional[dict]) -> bool:
+    keys = PROBLEM_KEYS.get(job_name, frozenset())
+    return any(isinstance(number, int) and number > 0 for key, number in (counts or {}).items() if key in keys)
+
+
+def run_label_and_tone(run: ScheduledJobRun) -> tuple[str, str]:
+    """The chip for a run on the job history page: its outcome, or Some failed (amber) for a finished run with a problem count."""
+    if run.outcome in (RUN_DID_WORK, RUN_NOTHING) and has_problems(run.job_name, run.summary_counts):
+        return SOME_FAILED_LABEL, "t-amber"
+    return OUTCOME_LABELS.get(run.outcome, run.outcome), OUTCOME_TONES.get(run.outcome, "t-gray")
+
+
 def count_sentence(job_name: str, key: str, number: int) -> str:
     one_many = SENTENCES.get(job_name, {}).get(key)
     if one_many is None:
@@ -220,3 +247,15 @@ def latest_run_sentences(session: Session) -> dict[str, str]:
     """Job name -> the sentence for its most recent run (the Last run column of Scheduled jobs)."""
     newest = select(func.max(ScheduledJobRun.id)).group_by(ScheduledJobRun.job_name)
     return {run.job_name: run_sentence(run) for run in session.exec(select(ScheduledJobRun).where(ScheduledJobRun.id.in_(newest))).all()}
+
+
+def latest_problem_jobs(session: Session) -> dict[str, str]:
+    """Job name -> where to see the failed items ("" when no page lists them), for each job whose most recent run finished with a
+    problem count (the Some failed chip of Scheduled jobs). A later clean run drops the job from this. A run still in flight is
+    skipped, so the chip does not flip to Worked while the next run is going."""
+    newest = select(func.max(ScheduledJobRun.id)).where(ScheduledJobRun.outcome.in_((RUN_DID_WORK, RUN_NOTHING))).group_by(ScheduledJobRun.job_name)
+    return {
+        run.job_name: PROBLEM_LINKS.get(run.job_name, "")
+        for run in session.exec(select(ScheduledJobRun).where(ScheduledJobRun.id.in_(newest))).all()
+        if run.outcome in (RUN_DID_WORK, RUN_NOTHING) and has_problems(run.job_name, run.summary_counts)
+    }

@@ -2203,11 +2203,14 @@
         "close_run",
         "count_sentence",
         "describe",
+        "has_problems",
+        "latest_problem_jobs",
         "latest_run_sentences",
         "open_run",
         "outcome_for",
         "purge_job_runs",
         "requested_label",
+        "run_label_and_tone",
         "run_sentence"
       ],
       "imported_by": [
@@ -7327,7 +7330,8 @@
       "tables": [],
       "tests": [
         "tests/test_attachment_retries.py",
-        "tests/test_job_runs.py"
+        "tests/test_job_runs.py",
+        "tests/test_scheduled_jobs_page.py"
       ]
     },
     {
