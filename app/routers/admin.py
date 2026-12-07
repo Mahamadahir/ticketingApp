@@ -162,7 +162,7 @@ from app.models import (
 )
 from app.pagination import paginate
 from app.reactions import parse_mapping
-from app.job_runs import OUTCOME_LABELS, OUTCOME_TONES, describe, latest_run_sentences, requested_label
+from app.job_runs import OUTCOME_LABELS, describe, latest_problem_jobs, latest_run_sentences, requested_label, run_label_and_tone
 from app.job_errors import outage_refusal_key, outage_sentence, run_now_key, run_now_sentence, summarise_error
 from app.scheduled_jobs import SCHEDULED_JOBS, WARNINGS, job_health, run_now, run_now_refusal, status_line, timing, within_a_tick
 from app.settings_store import (
@@ -2763,6 +2763,7 @@ def view_scheduled_jobs(
             "intervals": {job_def.name: _every_text(job_def.seconds(session)) for job_def in SCHEDULED_JOBS}, "now": now, "user": user,
             "descriptions": {job_def.name: job_def.description for job_def in SCHEDULED_JOBS}, "errors": errors,
             "result": run_now_sentence(done, job, registered), "last_runs": latest_run_sentences(session),
+            "some_failed": latest_problem_jobs(session),
         },
     )
 
@@ -2824,7 +2825,7 @@ def view_job_runs(
             "tickets": [tickets[i] for i in run.ticket_ids if i in tickets],
             "error": summarise_error(run.error),
             "triggered": requested_label(session, run, people),
-            "label": OUTCOME_LABELS.get(run.outcome, run.outcome), "tone": OUTCOME_TONES.get(run.outcome, "t-gray"),
+            "label": run_label_and_tone(run)[0], "tone": run_label_and_tone(run)[1],
         }
         for run in runs_page.items
     ]

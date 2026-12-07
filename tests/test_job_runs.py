@@ -440,3 +440,29 @@ def test_the_new_person_data_columns_are_classified(column):
 
     use = COLUMNS[f"scheduled_job_run.{column}"]
     assert use.role == (STAFF if column == "requested_by" else NOT_PERSON)
+
+
+# ---- Some failed (#461) ---------------------------------------------------------------------------------
+
+
+def test_every_problem_key_is_worded_in_its_jobs_sentences():
+    from app.job_runs import PROBLEM_KEYS, PROBLEM_LINKS
+
+    for name, keys in PROBLEM_KEYS.items():
+        assert keys and keys <= set(SENTENCES.get(name, {})), f"{name} has problem keys with no sentence"
+    assert set(PROBLEM_LINKS) <= set(PROBLEM_KEYS)
+
+
+def test_job_history_shows_some_failed_on_a_run_with_a_problem_count_and_the_normal_outcome_on_a_clean_one(client, db_session):
+    now = datetime.now(timezone.utc)
+    db_session.add_all([
+        ScheduledJobRun(job_name="blob-cleanup", started_at=now - timedelta(hours=2), finished_at=now, outcome=RUN_DID_WORK,
+                        summary_counts={"deleted": 1, "failed": 0}, worker="w1"),
+        ScheduledJobRun(job_name="blob-cleanup", started_at=now - timedelta(hours=1), finished_at=now, outcome=RUN_DID_WORK,
+                        summary_counts={"deleted": 0, "failed": 3}, worker="w1"),
+    ])
+    db_session.commit()
+    login_as(client, "admin@example.com")
+    html = client.get("/admin/job-runs?job=blob-cleanup").text
+    assert html.count('chip t-amber">Some failed<') == 1
+    assert html.count('chip t-green">Did work<') == 1
