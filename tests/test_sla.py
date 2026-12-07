@@ -349,7 +349,8 @@ def test_every_priority_has_both_targets_as_placeholder_settings():
         for which in ("first_response", "resolution"):
             definition = REGISTRY[sla_key(priority, which)]
             assert definition.kind == "minutes" and definition.default.isdigit()
-            assert "Placeholder" in definition.description
+            # the rule every target shares (placeholder values, blank not tracked, the clock) is the group's lede (#466)
+            assert definition.description == f"How long a {priority.upper()} ticket may wait for its {which.replace('_', ' ')}."
 
 
 def test_target_settings_accept_whole_minutes_or_blank_and_nothing_else(client, db_session):

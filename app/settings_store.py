@@ -35,10 +35,17 @@ class SettingDef:
         return {"minutes": "minutes", "off_minutes": "minutes", "off_days": "days", "days": "days", "percent": "%", "vote_percent": "%"}.get(self.kind, "")
 
     @property
+    def is_number(self) -> bool:
+        """A whole number or a time of day: the input is short (about ten characters) with its unit beside it, not the width of the panel."""
+        return self.kind in NUMBER_KINDS
+
+    @property
     def display_label(self) -> str:
         """The label without its trailing unit, which is shown after the input instead."""
         return _TRAILING_UNIT.sub("", self.label)
 
+
+NUMBER_KINDS = frozenset({"minutes", "off_minutes", "off_days", "days", "count", "hour", "percent", "vote_percent", "clock"})
 
 _TRAILING_UNIT = re.compile(r"\s*\((minutes|seconds|hours|days|MB|MB in all|characters|attempts|codes|percent|HH:MM|0 to 23)\)$")
 
@@ -72,6 +79,18 @@ GROUPS: tuple[tuple[str, str, str], ...] = (
     (GROUP_MAILBOX, "Mailbox changes", "Scheduled mail forwarding and mailbox access: how often the worker looks for changes that are due, and how a failed attempt is retried."),
     (GROUP_OTHER, "Other", "Settings that belong with none of the groups above."),
 )
+
+# A rule that every setting of a group shares, said once under the group's title instead of in each setting's help (#466). Declared here with the
+# groups; a group with no entry has none. The setting's own help keeps only what is different about it.
+GROUP_LEDES: dict[str, str] = {
+    GROUP_SERVICE: (
+        "A target is how long a ticket may wait before it breaches. The clock runs 24/7 and stops while the ticket is Awaiting user "
+        "(a Due date never moves because of the wait). The target values are placeholders until the real ones are agreed. "
+        "A blank target is not tracked."
+    ),
+    GROUP_NOTIFICATIONS: "The retention periods are placeholders until confirmed with the data protection lead.",
+    GROUP_MAILBOX: "The poll interval, attempts, lease and retry values are placeholders until proved on staging.",
+}
 GROUP_KEYS = tuple(key for key, _title, _text in GROUPS)
 
 
@@ -208,11 +227,7 @@ def _sla_definitions() -> dict[str, SettingDef]:
                 label=f"{priority.upper()} {label} target (minutes)",
                 kind="minutes",
                 group=GROUP_SERVICE,
-                description=(
-                    f"How long a {priority.upper()} ticket may wait for its {label}. The clock runs "
-                    "24/7 and stops while the ticket is Awaiting user (a Due date never moves because of the wait). Placeholder value until the "
-                    "real target is agreed; blank means not tracked."
-                ),
+                description=f"How long a {priority.upper()} ticket may wait for its {label}.",
                 default=str(default),
             )
     return definitions
@@ -262,7 +277,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "A notification a person dismisses is hidden at once but kept for this long so they can Undo it; a daily job then "
-            "deletes it for good. The retention periods are placeholders until confirmed with the data protection lead."
+            "deletes it for good."
         ),
         default="1",
     ),
@@ -273,8 +288,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "A daily job deletes every notification this long after it was created, read, unread or dismissed. At least 7, and "
-            "never less than the number of days dismissed notifications are kept. The retention periods are placeholders until "
-            "confirmed with the data protection lead."
+            "never less than the number of days dismissed notifications are kept."
         ),
         default="180",
     ),
@@ -564,7 +578,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description=(
             "How often the worker looks for a mailbox change whose start or end time has come (or one waiting to be tried again). "
-            "A change starts or ends within about this long after its time. Placeholder until proved on staging."
+            "A change starts or ends within about this long after its time."
         ),
         default="5",
     ),
@@ -576,7 +590,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "How many times the worker tries a start or a removal that fails with a temporary error before it gives up and hands "
             "the ticket to the team. A permanent error is final at once. Nothing is shown to the requester while retries are "
-            "pending. Placeholder until proved on staging."
+            "pending."
         ),
         default="3",
     ),
@@ -588,7 +602,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "While the worker makes or removes a change (a call to Exchange can take several minutes) the change is held for this "
             "long. If the worker dies mid-call the change is picked up again after this. Set it longer than the slowest call takes "
-            "(the Azure Automation timeout, 10 minutes, plus a margin). Placeholder until proved on staging."
+            "(the Azure Automation timeout, 10 minutes, plus a margin)."
         ),
         default="15",
     ),
@@ -599,7 +613,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description=(
             "After a temporary failure the same attempt waits this long, and a little longer each time (this long times the number "
-            "of attempts made so far). Placeholder until proved on staging."
+            "of attempts made so far)."
         ),
         default="10",
     ),
@@ -1215,8 +1229,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description=(
             "How long a service request may wait for its first response when its kind of request has no target of its own "
-            "(or it has no kind: an Other request). The clock runs 24/7 and stops while the ticket is Awaiting user. "
-            "Placeholder value until the real target is agreed; blank means not tracked."
+            "(or it has no kind: an Other request)."
         ),
         default="480",
     ),
@@ -1227,8 +1240,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="days",
         description=(
             "How many days a service request may take to fulfil when its kind of request has no target of its own (or it has "
-            "no kind: an Other request) and it has no Due date. The clock runs 24/7 and stops while the ticket is Awaiting user. "
-            "Placeholder value until the real target is agreed; blank means not tracked."
+            "no kind: an Other request) and it has no Due date."
         ),
         default="5",
     ),

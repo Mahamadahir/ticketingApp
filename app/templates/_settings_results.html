@@ -35,6 +35,7 @@
     <input type="hidden" name="group" value="{{ group[0] }}" />
     <h2 id="group-title">{{ group[1] }}</h2>
     <p class="note">{{ group[2] }}</p>
+    {% if lede %}<p class="setting-lede">{{ lede }}</p>{% endif %}
     {% if saved is not none %}<p class="settings-saved" role="status">{{ ("Saved " ~ saved ~ (" setting." if saved == 1 else " settings.")) if saved else "Nothing changed." }}</p>{% endif %}
     {% if rows|selectattr("error")|list %}<p class="field-error" role="alert">Nothing was saved. Fix the marked settings and save again.</p>{% endif %}
     {% for row in rows %}{% include "_setting_row.html" %}{% endfor %}
