@@ -2,7 +2,6 @@
 
 A class on an element is a promise of a style or a hook; one with neither is noise. Keep these out."""
 import re
-import re
 from pathlib import Path
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "app" / "templates"

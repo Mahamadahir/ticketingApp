@@ -116,7 +116,7 @@ high (the icon buttons 40px).
 
 ## Components
 
-Every class on an element has a rule in `styles.css` or is a hook for a script or a test (#412 item 17 removed the ones that were neither); do not add a class just to name an element.
+A class on an element should have a rule in `styles.css` or be a hook for a script or a test. #412 item 17 removed the ones that were neither (`tests/test_unused_template_classes.py` lists them); do not add a class just to name an element.
 
 | Class | When to use it |
 | --- | --- |
