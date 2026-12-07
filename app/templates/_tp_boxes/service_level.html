@@ -19,7 +19,7 @@
       <dt>Status</dt>
       {% if editing == "status" %}
       <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/status", "box-sla", "changing the status", save=false) %}
-        <div class="tp-status-buttons">
+        <div>
           {% for s in statuses %}
           {% if s.value == "resolved" %}<button type="button" disabled class="button-active">resolved</button>
           {% elif s.value == "closed" and can_close %}<button type="button" disabled class="button-outline" title="Use Close in the ticket actions: it needs notes and emails the requester">closed</button>{% else %}

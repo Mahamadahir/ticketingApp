@@ -113,7 +113,7 @@
       {% elif d.state == "queued" and d.released_by %}<p class="muted small tp-extra">Released by {{ d.released_by }} with Send anyway; it goes out next.</p>
       {% elif d.state == "queued" and d.reason %}<p class="muted small tp-extra">Waiting: {{ d.reason }}</p>{% endif %}
       {% if not box.message %}
-      <details class="tp-quoted tp-delivery-text">
+      <details class="tp-quoted">
         <summary>Show text</summary>
         {% if d.text %}<div class="message-body tp-msg-body tp-quoted-body">{{ d.text }}</div>
         {% else %}<p class="muted small tp-quoted-body">The text is written when the email is sent.</p>{% endif %}

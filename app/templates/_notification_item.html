@@ -9,7 +9,7 @@
       <span class="bell-when">{{ n.created_at|local_time }}</span>
     </button>
   </form>
-  <form method="post" action="/notifications/{{ n.id }}/dismiss" class="bell-dismiss-form" hx-post="/notifications/{{ n.id }}/dismiss" hx-target="closest li" hx-swap="outerHTML" data-quiet>
+  <form method="post" action="/notifications/{{ n.id }}/dismiss" hx-post="/notifications/{{ n.id }}/dismiss" hx-target="closest li" hx-swap="outerHTML" data-quiet>
     <input type="hidden" name="from" value="bell">
     <button type="submit" class="dismiss-btn" aria-label="Dismiss: {{ text }}" title="Dismiss"><span aria-hidden="true">&times;</span></button>
   </form>
