@@ -2,13 +2,14 @@
 {% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {% block title %}Team activity{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# Team activity (#243): steps folded into cards by app/team_activity.py, newest first under day headings. From the list macros (#431) the
    filters apply as they change and the cards (_activity_results.html) are swapped alone. #}
 <div class="act-page">
-  <div class="admin-head">
-    <h1>Team activity</h1>
-    <p>What is happening on the tickets you can open, newest first. One person's steps on one ticket are one card, a line for each step. It follows the same access as the queue, so a ticket moved to another team leaves your feed.</p>
-  </div>
+  {{ page_head("Team activity", "What is happening on the tickets you can open, newest first.") }}
+  {% call page_help("How team activity works") %}
+    <p>One person's steps on one ticket are one card, a line for each step. It follows the same access as the queue, so a ticket moved to another team leaves your feed.</p>
+  {% endcall %}
 
   {% include "_activity_tabs.html" %}
 

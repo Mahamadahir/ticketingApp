@@ -181,7 +181,7 @@ Built: the `APP_ROLE` split (`web` / `public` / `worker`), the worker and its jo
 the storage interface with local and Blob implementations, Application Insights, rate limiting on
 public routes, and the deploy workflow (all unproved until staging). Still to do: DB-driven
 recurring jobs (the `scheduled_job` table; see `docs/build-plan.md`). The `RUN_MIGRATIONS` switch is
-done; proxy headers need only `FORWARDED_ALLOW_IPS`, set in the Bicep to the Container Apps subnet
+done; proxy headers need only `FORWARDED_ALLOW_IPS`, set in the Bicep to the Container Apps subnet plus the reserved 100.100.x.x ingress ranges
 (never `*`, which lets clients forge their IP).
 
 ## Layout

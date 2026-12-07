@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Admin: Email templates{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L: the templates listed by audience. The wording is edited on its own page, /admin/email-templates/<key>. #}
-<header class="admin-head">
-  <h1>Email templates</h1>
-  <p>The wording of the emails the app sends by itself, by who they go to.</p>
-</header>
-<p class="note">
-  Write <code>{placeholder}</code> where a value belongs; each email lists the ones it can fill in, and anything
-  else is refused when you save. Personal answer links are never written here: <code>{link}</code> is replaced by a link
-  made when the email is sent. A template you have not changed follows the built-in wording.
-</p>
+{{ page_head("Email templates", "The wording of the emails the app sends by itself, by who they go to.") }}
+{% call page_help("How email templates work") %}
+  <p>
+    Write <code>{placeholder}</code> where a value belongs; each email lists the ones it can fill in, and anything
+    else is refused when you save. Personal answer links are never written here: <code>{link}</code> is replaced by a link
+    made when the email is sent. A template you have not changed follows the built-in wording.
+  </p>
+{% endcall %}
 
 {% for group in groups %}
 <section class="mail-section" aria-labelledby="aud-{{ group.key }}">

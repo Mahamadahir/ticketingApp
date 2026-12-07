@@ -1,13 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Admin: Settings{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head %}
 {% from "_list_macros.html" import filter_bar, results, clear_slot %}
 {# The Settings page (9J). Which group a setting is in is declared with it in app/settings_store.py, never here. The search applies as it is typed
    (#431) and swaps the layout below (_settings_results.html) alone. #}
-<header class="admin-head">
-  <h1>Settings</h1>
-  <p>Every change is audited. Values that differ from the default are marked.</p>
-</header>
+{{ page_head("Settings", "Every change is audited. Values that differ from the default are marked.") }}
 
 {% call filter_bar("/admin/settings", results_id, "Find a setting", cls="filter-bar settings-search", id="settings-search", trigger="input changed delay:300ms, search, submit") %}
   <input type="hidden" name="group" value="{{ group[0] }}" />{# the group being looked at: clearing the search comes back to it #}

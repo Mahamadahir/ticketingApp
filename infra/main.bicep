@@ -397,16 +397,30 @@ var publicName = 'ca-${prefix}-${environmentName}-public'
 // build a link without it) instead of going out with a link to a host that does not exist.
 var publicAppUrl = deployPublicApp ? (!empty(publicAppBaseUrl) ? publicAppBaseUrl : 'https://${publicName}.${appEnvironment.outputs.defaultDomain}') : ''
 
+// Addresses a workload profiles environment reserves for its own infrastructure,
+// Envoy ingress included (learn.microsoft.com/azure/container-apps/custom-virtual-networks).
+// No client can connect from them, so trusting them for X-Forwarded-For is safe.
+var containerAppsPlatformRanges = [
+  '100.100.0.0/17'
+  '100.100.128.0/19'
+  '100.100.160.0/19'
+  '100.100.192.0/19'
+]
+
 var commonEnv = [
   { name: 'ENV', value: environmentName }
   // Migrations run in the migrate job, not at container start.
   { name: 'RUN_MIGRATIONS', value: 'false' }
   { name: 'UVICORN_WORKERS', value: string(uvicornWorkers) }
-  // Trust X-Forwarded-* only from the ingress proxies, which run in the
-  // Container Apps subnet. Without it the app sees http and drops the
-  // HTTPS-only session cookie. Not '*': then uvicorn takes the leftmost
-  // X-Forwarded-For entry, which the client controls, as the client address.
-  { name: 'FORWARDED_ALLOW_IPS', value: network.outputs.containerAppsSubnetPrefix }
+  // Trust X-Forwarded-* only from the ingress proxies. In a workload profiles
+  // environment the Envoy ingress reaches the app from the platform's reserved
+  // 100.100.x.x ranges, not from our subnet: trusting only the subnet made every
+  // request look as if it came from 100.100.0.x (activity log, sessions, rate
+  // limits). Without it the app also sees http and drops the HTTPS-only session
+  // cookie. Not '*': then uvicorn takes the leftmost X-Forwarded-For entry, which
+  // the client controls; with a list it takes the rightmost untrusted entry, the
+  // address Envoy appended.
+  { name: 'FORWARDED_ALLOW_IPS', value: join(concat([network.outputs.containerAppsSubnetPrefix], containerAppsPlatformRanges), ',') }
   { name: 'STORAGE_ACCOUNT_NAME', value: storage.outputs.name }
   { name: 'STORAGE_CONTAINER', value: storageContainerName }
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }

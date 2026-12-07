@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Admin: Activity log{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% from "_list_macros.html" import filter_bar, results %}
 {# 9L: the filter bar in the 9G layout, then the table with paging. Filters and their names are unchanged. From the list macros the
    filters apply as they change and the table (_activity_log_results.html) is swapped alone; the When header sorts. #}
-<header class="admin-head">
-  <h1>Activity log</h1>
-  <p>Sign-ins, failed sign-ins, lockouts, refused access and every state-changing request.</p>
-</header>
-<p class="note">
-  With who, from where and what happened. Times are in your time zone. Request bodies, passwords, tokens and query strings are
-  never recorded, and the path shown is the route, not the full address. The named actions on tickets,
-  users and teams are in the Audit log.
-</p>
+{{ page_head("Activity log", "Sign-ins, failed sign-ins, lockouts, refused access and every state-changing request.") }}
+{% call page_help("How the activity log works") %}
+  <p>
+    With who, from where and what happened. Times are in your time zone. Request bodies, passwords, tokens and query strings are
+    never recorded, and the path shown is the route, not the full address. The named actions on tickets,
+    users and teams are in the Audit log.
+  </p>
+{% endcall %}
 
 {% call filter_bar("/admin/activity-log", results_id, "Filter the activity log", id="activity-filters") %}
   <label class="field">Event
