@@ -12,11 +12,17 @@ param containerName string
 param coolAfterDays int = 365
 @description('Principal ids of the identities that read and write attachments. Only apps that handle files belong here.')
 param accessPrincipalIds array
+@description('Principal ids of the identities that may delete old blob versions (deleteBlobVersion). Only the worker: it runs blob-cleanup and the anonymisation purge. Empty creates no custom role.')
+param versionDeleterPrincipalIds array = []
+@description('Display name of the custom role. Unique in the tenant, so it includes the environment, e.g. "Ticketing blob version deleter (staging)".')
+param versionDeleterRoleName string
 @description('False skips the role assignments (the deploy workflow, whose identity cannot write them). True writes them.')
 param assignRoles bool = true
 
 var blobDataContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var blobDelegatorRoleId = 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a'
+
+var versionDeleterEnabled = assignRoles && !empty(versionDeleterPrincipalIds)
 
 resource account 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: name
@@ -137,6 +143,43 @@ resource delegator 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
       principalId: principalId
       principalType: 'ServicePrincipal'
       roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobDelegatorRoleId)
+    }
+  }
+]
+
+// Deleting a previous version of a blob needs this data action, which Storage Blob Data Contributor does not
+// include (only Storage Blob Data Owner does, with far more). AzureBlobStorage.delete in app/storage.py needs it
+// because the account keeps versions. A custom role holding only this one action.
+resource versionDeleterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (versionDeleterEnabled) {
+  name: guid(resourceGroup().id, 'blob-version-deleter', versionDeleterRoleName)
+  properties: {
+    roleName: versionDeleterRoleName
+    description: 'Delete previous versions of a blob. Nothing else.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: []
+        notActions: []
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/deleteBlobVersion/action'
+        ]
+        notDataActions: []
+      }
+    ]
+    assignableScopes: [
+      resourceGroup().id
+    ]
+  }
+}
+
+resource versionDeleter 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for principalId in versionDeleterPrincipalIds: if (versionDeleterEnabled) {
+    scope: account
+    name: guid(account.id, principalId, versionDeleterRole.id)
+    properties: {
+      principalId: principalId
+      principalType: 'ServicePrincipal'
+      roleDefinitionId: versionDeleterRole.id
     }
   }
 ]
