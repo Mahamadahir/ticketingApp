@@ -7,7 +7,7 @@
 <p class="pp-crumb"><a href="/admin/email-templates">&larr; Email templates</a></p>
 {% set head_title %}{{ defn.label }}{% if customised %} <span class="chip t-amber">Changed from the default</span>{% endif %}{% endset %}
 {# A short description is the lede; a long one is the one-line summary with the full text in a page_help. #}
-{% if defn.description|length > 160 %}
+{% if defn.long_description %}
 {{ page_head(head_title, defn.list_summary) }}
 {% call page_help("What this email is for") %}<p>{{ defn.description }}</p>{% endcall %}
 {% else %}

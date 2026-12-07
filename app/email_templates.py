@@ -32,6 +32,7 @@ log = logging.getLogger("app.email_templates")
 
 MAX_SUBJECT_LENGTH = 200
 MAX_BODY_LENGTH = 10000
+LONG_DESCRIPTION = 160  # characters; a longer description sits in a help section on the editor page
 _TOKEN = re.compile(r"\{([^{}]*)\}")
 
 # What stands in for the link in the copy of an approval email kept on the outbox row.
@@ -69,6 +70,11 @@ class TemplateDef:
         if self.summary:
             return self.summary
         return re.split(r"(?<=[.!?])\s", self.description.strip(), maxsplit=1)[0]
+
+    @property
+    def long_description(self) -> bool:
+        """Long enough that the editor page tucks it under a help section, with the summary as the lede."""
+        return len(self.description) > LONG_DESCRIPTION
 
     @property
     def has_more(self) -> bool:
@@ -640,7 +646,6 @@ REGISTRY: dict[str, TemplateDef] = {
             key="msp_sent_notice",
             label="Notice: sent to the MSP",
             description="Told to the requester when their ticket has gone to the support partner.",
-            summary="Told to the requester when their ticket has gone to the support partner.",
             body_default=(
                 "Your ticket {reference} has been passed to our support partner, who will help you directly. "
                 "Please keep {reference} in the subject of any email about it."
@@ -652,7 +657,6 @@ REGISTRY: dict[str, TemplateDef] = {
             key="approval_approved",
             label="Notice: request approved",
             description="Told to the requester when their request has been approved.",
-            summary="Told to the requester when their request has been approved.",
             body_default="Your request has been approved. IT will pick it up.",
             body_placeholders=dict(_COMMON),
             sample=dict(_COMMON_SAMPLE),
@@ -661,7 +665,6 @@ REGISTRY: dict[str, TemplateDef] = {
             key="approval_declined",
             label="Notice: request declined",
             description="Told to the requester when their request was declined and closed.",
-            summary="Told to the requester when their request was declined and closed.",
             body_default="Your request was not approved, so it has been closed.{reason_text}",
             body_placeholders={**_COMMON, "reason_text": "the approvers' reasons, worded as ' Reason: ...' (empty if none)"},
             sample={**_COMMON_SAMPLE, "reason_text": " Reason: Not in this year's budget."},
