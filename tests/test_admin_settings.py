@@ -11,6 +11,7 @@ from app.settings_store import (
     CHASE_AFTER_DAYS,
     DEFAULT_TRIAGE_TEAM,
     GROUP_KEYS,
+    GROUP_LEDES,
     GROUPS,
     MSP_ADDRESS,
     MSP_BUSINESS_END,
@@ -334,3 +335,51 @@ def test_the_form_carries_the_drawn_value_and_a_bad_saved_count_is_ignored(clien
     page = client.get("/admin/settings?group=mail&saved=abc")
     assert page.status_code == 200 and "Saved" not in page.text
     assert client.post("/admin/settings/group", data={"group": "mail", "v_inbound_max_cc": "1" * 2001}).status_code == 400
+
+
+# ---- Group ledes and narrow number inputs (#466) -----------------------------------------------------------------
+
+
+def test_a_lede_belongs_to_a_real_group():
+    assert GROUP_LEDES and set(GROUP_LEDES) <= set(GROUP_KEYS)
+
+
+def test_the_service_levels_rule_is_said_once_and_each_target_keeps_one_line(client, db_session):
+    admin(client, db_session)
+    page = client.get("/admin/settings?group=service-levels").text
+    lede = GROUP_LEDES["service-levels"]
+    assert page.count('class="setting-lede"') == 1 and lede in page
+    assert "stops while the ticket is Awaiting user" in lede and "placeholders" in lede and "blank target is not tracked" in lede
+    assert page.count("The clock runs 24/7") == 1  # only in the lede
+    for priority in ("P1", "P2", "P3", "P4"):
+        assert f"How long a {priority} ticket may wait for its first response.</span>" in page
+        assert f"How long a {priority} ticket may wait for its resolution.</span>" in page
+
+
+def test_a_group_with_no_lede_shows_none(client, db_session):
+    admin(client, db_session)
+    assert "setting-lede" not in client.get("/admin/settings?group=teams").text
+
+
+def test_the_other_ledes_replace_a_repeated_sentence(client, db_session):
+    admin(client, db_session)
+    notifications = client.get("/admin/settings?group=notifications").text
+    assert GROUP_LEDES["notifications"] in notifications and notifications.count("placeholders until confirmed") == 1
+    mailbox = client.get("/admin/settings?group=mailbox-changes").text
+    assert GROUP_LEDES["mailbox-changes"] in mailbox and "Placeholder until proved on staging" not in mailbox
+
+
+def test_number_inputs_are_narrow_and_other_controls_are_not(client, db_session):
+    admin(client, db_session)
+    page = client.get("/admin/settings?group=resolving-and-closing").text
+    assert re.search(r'<div class="setting-control setting-control-number">\s*<input type="text" id="s-auto_close_after_days"', page)
+    assert re.search(r'<div class="setting-control">\s*<select id="s-auto_close_enabled"', page)  # a flag is a select
+    mail = client.get("/admin/settings?group=mail").text
+    assert re.search(r'<div class="setting-control">\s*<input type="text" id="s-accepted_domains"', mail)  # text stays wide
+
+
+def test_a_search_shows_the_short_help_and_no_lede(client, db_session):
+    admin(client, db_session)
+    page = client.get("/admin/settings", params={"q": "first response"}).text
+    assert "How long a P1 ticket may wait for its first response.</span>" in page
+    assert "setting-lede" not in page and "Settings matching" in page

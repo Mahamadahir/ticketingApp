@@ -929,6 +929,9 @@ th { color: var(--muted); font-weight: 600; }
 .setting-control { display: flex; align-items: center; gap: 8px; }
 .setting-control input, .setting-control select { flex: 1 1 auto; min-width: 0; }
 .setting-unit { color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* #412 item 11 */
+.setting-lede { margin: 0 0 12px; padding: 10px 12px; background: var(--raised); border-radius: 6px; color: var(--muted); font-size: 13px; }
+.setting-control-number input { flex: 0 0 auto; width: 12ch; max-width: 100%; }
 .settings-panel .form-actions { padding-top: 16px; border-top: 1px solid var(--border); }
 /* Admin overhaul 9K: Teams, Approval groups, Categories, Category review (they reuse the Users list-and-panel classes above) */
 .table td.cat-sub { padding-left: 32px; }
