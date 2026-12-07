@@ -222,3 +222,54 @@ def test_every_outage_refusal_has_its_own_key():
     assert outage_refusal_key(OutageError("Outage mode is already on.")) == "already-on"
     assert outage_refusal_key(OutageError("Outage mode is already off.")) == "already-off"
     assert outage_refusal_key(OutageError("something else")) == "refused"
+
+
+# ---- Some failed (#461) --------------------------------------------------------------------------------
+
+
+def page_with_run(client, monkeypatch, name, counts, **row_values):
+    from app.run_summary import RunSummary
+
+    job = ScheduledJobDef(name, 3600, lambda session: RunSummary.of(**counts), "A job.")
+    registered(monkeypatch, job)
+    ticked_once(job)
+    if row_values:
+        set_row(name, **row_values)
+    login_as(client, "admin@example.com")
+    return client.get("/admin/scheduled-jobs").text
+
+
+def test_a_run_with_a_problem_count_shows_some_failed_in_amber_not_worked(client, monkeypatch):
+    page = page_with_run(client, monkeypatch, "blob-cleanup", {"deleted": 0, "failed": 2})
+    assert '<a class="chip t-amber" href="/admin/data-protection">Some failed</a>' in page
+    assert 'chip t-green">Worked<' not in page and "Failing" not in page
+
+
+def test_a_clean_run_of_the_same_job_shows_worked(client, monkeypatch):
+    page = page_with_run(client, monkeypatch, "blob-cleanup", {"deleted": 2, "failed": 0})
+    assert "Some failed" not in page and '<span class="chip t-green">Worked</span>' in page
+
+
+def test_a_later_clean_run_turns_some_failed_back_to_worked(client, monkeypatch):
+    from app.models import RUN_DID_WORK, ScheduledJobRun
+
+    page_with_run(client, monkeypatch, "blob-cleanup", {"failed": 1})
+    with Session(engine) as session:
+        session.add(ScheduledJobRun(job_name="blob-cleanup", started_at=real_now() + timedelta(minutes=5), outcome=RUN_DID_WORK, summary_counts={"deleted": 1, "failed": 0}))
+        session.commit()
+    assert "Some failed" not in client.get("/admin/scheduled-jobs").text
+
+
+def test_failing_still_wins_over_some_failed(client, monkeypatch):
+    page = page_with_run(client, monkeypatch, "blob-cleanup", {"failed": 2}, failures_in_a_row=1)
+    assert '<span class="chip t-red">Failing</span>' in page and "Some failed" not in page
+
+
+def test_a_planned_retry_is_not_a_problem(client, monkeypatch):
+    page = page_with_run(client, monkeypatch, "mailbox-changes", {"retried": 1})
+    assert "Some failed" not in page and '<span class="chip t-green">Worked</span>' in page
+
+
+def test_a_problem_count_on_a_job_with_no_failed_items_page_has_a_chip_without_a_link(client, monkeypatch):
+    page = page_with_run(client, monkeypatch, "chase", {"gave_up": 1})
+    assert '<span class="chip t-amber">Some failed</span>' in page
