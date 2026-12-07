@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Admin: Mail intake{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {% from "_status_macros.html" import status_card %}
 {# 9L: status cards (subscription, catch-up, last mail received, waiting) and the table of mail set aside. Read only; the
    settings for both jobs are under Settings. #}
-<header class="admin-head">
-  <h1>Mail intake</h1>
-  <p>Is mail from the shared mailbox reaching the app?</p>
-</header>
-<p class="note">
-  Microsoft tells the public app about new mail
-  (the subscription), and the worker also asks every few minutes for anything that was missed (the catch-up).
-  Times are in your time zone. Settings for both are under Settings.
-</p>
+{{ page_head("Mail intake", "Is mail from the shared mailbox reaching the app?") }}
+{% call page_help("How mail intake works") %}
+  <p>
+    Microsoft tells the public app about new mail
+    (the subscription), and the worker also asks every few minutes for anything that was missed (the catch-up).
+    Times are in your time zone. Settings for both are under Settings.
+  </p>
+{% endcall %}
 
 {% if warnings %}
 <section class="card intake-warnings" aria-label="Problems found">

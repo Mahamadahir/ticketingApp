@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}My notification settings{% endblock %}
 {% block content %}
-<h2>My notification settings</h2>
-<p class="note">
-  Choose how you are told about each event. The bell and email work; Teams works once it is connected (see the note beside it).
-</p>
+{% from "_page_macros.html" import page_head, page_help %}
+{{ page_head("My notification settings", "Choose how you are told about each event.") }}
+{% call page_help("How notifications work") %}
+  <p>The bell and email work; Teams works once it is connected (see the note beside it).</p>
+{% endcall %}
 {% if saved %}<p role="status">Saved.</p>{% endif %}
 <p class="note"><a href="/settings/link-account">Link another account</a> (a second email address or Microsoft account of yours)</p>
 {% if can_have_emergency_password %}<p class="note"><a href="/settings/emergency-password">Emergency password</a> (for signing in if Microsoft sign-in is down)</p>{% endif %}

@@ -219,3 +219,29 @@ def test_a_ticket_that_has_just_moved_swaps_nothing_for_a_fragment_and_says_so_o
     fragment = client.get(f"/tickets/{other.number}", headers=aimed_at("tp-card"))
     assert fragment.status_code == 204 and fragment.text == ""
     assert "has been moved" in client.get(f"/tickets/{other.number}").text
+
+
+def test_triage_box_shows_short_impact_and_urgency_names_with_the_full_wording_under_them(client, db_session, dev_mail):
+    """#442: a short name, the full wording as its title and as a muted line; the editor keeps the full wording."""
+    ticket, _ = triaged_ticket(client, db_session, impact="high", urgency="medium")
+    box = box_of(client.get(f"/tickets/{ticket.number}").text, "box-triage")
+    full_impact, full_urgency = "Many people (a department or more)", "Work is slowed"
+    assert f'<span class="tp-lvl" title="{full_impact}">High</span>' in box
+    assert f'<span class="tp-lvl" title="{full_urgency}">Medium</span>' in box
+    assert "tp-lvl-full" not in box and full_impact in box  # the full wording is only the title
+    assert 'class="tp-prio"' in box and "from impact and urgency" in box
+    editor = box_of(client.get(f"/tickets/{ticket.number}?edit=priority").text, "box-triage")
+    assert f">{full_impact}</option>" in editor and ">Work is slowed</option>" in editor
+    assert "tp-lvl" not in editor
+
+
+def test_every_level_has_a_short_name():
+    from app.sla import IMPACT_LABELS, IMPACT_SHORT, URGENCY_LABELS, URGENCY_SHORT, impact_names, urgency_names
+    assert set(IMPACT_SHORT) == set(IMPACT_LABELS) and set(URGENCY_SHORT) == set(URGENCY_LABELS)
+    assert impact_names()["low"] == ("Low", "One person") and urgency_names()["high"][0] == "High"
+
+
+def test_a_service_request_shows_kind_of_request_and_no_levels(client, db_session, dev_mail):
+    ticket = service_request(client, db_session)
+    box = box_of(client.get(f"/tickets/{ticket.number}").text, "box-triage")
+    assert "Kind of request" in box and "tp-lvl" not in box and "tp-prio" not in box

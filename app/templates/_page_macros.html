@@ -1,0 +1,25 @@
+{# The page header and the help section of the agent console and Admin pages (#430, docs/ui.md "Page header and help").
+
+   page_head(title, lede): the page's one h1 and its one-sentence lede on the left; with {% call page_head(...) %} the body
+   is the page's action buttons, on the right (wrapping under the lede on a narrow screen). The main button is always
+   there. `title` and `lede` may be a {% set %} block when they hold a link or a chip.
+
+   page_help(summary): a collapsed <details> holding the rules text that used to sit under the lede. Call it with
+   {% call page_help("How request types work") %} and put the paragraphs in the body. Warnings and the page's current
+   state stay out of it. #}
+{% macro page_head(title, lede="") %}
+<header class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    {% if lede %}<p class="page-lede">{{ lede }}</p>{% endif %}
+  </div>
+  {% if caller is defined %}<div class="page-actions">{{ caller() }}</div>{% endif %}
+</header>
+{% endmacro %}
+
+{% macro page_help(summary) %}
+<details class="page-help">
+  <summary>{{ summary }}</summary>
+  <div class="page-help-body">{{ caller() }}</div>
+</details>
+{% endmacro %}
