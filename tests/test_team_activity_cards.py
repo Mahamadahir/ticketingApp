@@ -156,7 +156,7 @@ def test_two_people_on_one_ticket_within_the_gap_share_one_card_with_a_line_each
     assert cards_in(page) == 1
     assert "You and Bea Brown" in page  # the viewer is Ann: "You"
     assert page.count("Added an internal note") == 2 and "Ann looked" in page and "Bea fixed" in page
-    assert '<strong class="act-by">You</strong>' in page and '<strong class="act-by">Bea Brown</strong>' in page
+    assert '<strong>You</strong>' in page and '<strong>Bea Brown</strong>' in page
 
 
 def test_the_gap_is_a_setting(client, db_session):

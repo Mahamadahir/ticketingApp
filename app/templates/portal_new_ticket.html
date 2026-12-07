@@ -45,19 +45,19 @@
       </div>
       <input type="hidden" name="request_type_id" value="{{ chosen.id if chosen else '' }}" />
 
-      <label class="nr-field">Subject
+      <label>Subject
         <span class="nr-hint">A few words we will see in the list.</span>
         <input type="text" name="subject" maxlength="{{ max_subject_length }}" required{% if not chosen %} placeholder="e.g. Outlook keeps asking for a password"{% endif %} />
       </label>
 
       {% with div_id = "request-questions", rows = question_rows, oob = false %}{% include "_request_questions.html" %}{% endwith %}
 
-      <label class="nr-field">Describe what you need, or what is wrong
+      <label>Describe what you need, or what is wrong
         <textarea name="description" rows="6" maxlength="{{ max_message_length }}" required></textarea>
       </label>
 
       {% if offers_required_by %}
-      <label class="nr-field">Needed by (optional)
+      <label>Needed by (optional)
         <span class="nr-hint">We will plan around this date (today or later).</span>
         <input type="date" name="required_by" />
       </label>

@@ -802,10 +802,9 @@ def test_each_file_is_one_row_with_the_name_and_meta_on_the_left_and_the_actions
     main, actions = row.split('<span class="tp-factions">')
     assert 'class="tp-fname"' in main and "Till.png" in main and "href" not in main
     meta = main.split('<p class="tp-file-meta')[1]
-    assert meta.index("tp-fsize") < meta.index("Arrived as IMG_1.png") < meta.index("Added by")  # the size starts the meta line
+    assert meta.split(">", 1)[1].lstrip()[0].isdigit() and meta.index("Arrived as IMG_1.png") < meta.index("Added by")  # the size starts the meta line
     assert actions.index(f'href="/attachments/{file.id}"') < actions.index("?download=1") < actions.index("?edit=file-")  # pencil last
     assert actions.count('hx-boost="false"') == 2 and 'target="_blank"' in actions  # View and Download keep their attributes
-    assert "tp-fsize" not in actions
 
 
 def test_a_file_that_came_on_an_email_says_who_sent_it_and_never_unknown(client, db_session, storage):

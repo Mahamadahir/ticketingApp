@@ -135,7 +135,7 @@
         <nav class="admin-nav" aria-label="Admin">
           <a href="{{ shell.admin_home.href }}" class="admin-link admin-home-link"{% if shell.admin_home.active %} aria-current="page"{% endif %}>{{ shell.admin_home.label }}</a>
           {% for group in shell.admin_menu %}
-          <div class="admin-group">
+          <div>
             <p class="admin-group-title" id="admin-group-{{ loop.index }}">{{ group.title }}</p>
             <ul aria-labelledby="admin-group-{{ loop.index }}">
               {% for item in group.items %}<li><a href="{{ item.href }}" class="admin-link"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>{% endfor %}

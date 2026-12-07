@@ -1,7 +1,7 @@
 {# One card of the team activity (the page and the side drawer). It only draws a Card that app/team_activity.py built: the head (avatars, who, the time), the ticket, then one line per step written as a sentence. #}
 {% macro chip(pair) -%}<span class="chip t-{{ pair[1] }}">{{ pair[0] }}</span>{%- endmacro %}
 {% macro step_line(c, s) -%}
-{% if c.lines|length > 1 %}<strong class="act-by">{{ c.name_of(s) }}</strong> {% endif %}
+{% if c.lines|length > 1 %}<strong>{{ c.name_of(s) }}</strong> {% endif %}
 {%- if s.kind == "message" -%}
   {%- if s.what == "visible_note" -%}Added a note the requester can see{%- elif s.group == "notes" -%}Added an internal note{%- elif s.what == "outbound" -%}Emailed the requester{%- elif s.what == "inbound" -%}Replied by email{%- elif s.what == "msp" -%}Message from the MSP{%- else -%}{{ s.phrase }}{%- endif -%}
   {%- if s.group == "notes" and s.excerpt %}<blockquote class="act-quote act-note">{{ s.excerpt }}</blockquote>
