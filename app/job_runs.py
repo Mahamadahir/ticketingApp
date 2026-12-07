@@ -251,8 +251,9 @@ def latest_run_sentences(session: Session) -> dict[str, str]:
 
 def latest_problem_jobs(session: Session) -> dict[str, str]:
     """Job name -> where to see the failed items ("" when no page lists them), for each job whose most recent run finished with a
-    problem count (the Some failed chip of Scheduled jobs). A later clean run drops the job from this."""
-    newest = select(func.max(ScheduledJobRun.id)).group_by(ScheduledJobRun.job_name)
+    problem count (the Some failed chip of Scheduled jobs). A later clean run drops the job from this. A run still in flight is
+    skipped, so the chip does not flip to Worked while the next run is going."""
+    newest = select(func.max(ScheduledJobRun.id)).where(ScheduledJobRun.outcome.in_((RUN_DID_WORK, RUN_NOTHING))).group_by(ScheduledJobRun.job_name)
     return {
         run.job_name: PROBLEM_LINKS.get(run.job_name, "")
         for run in session.exec(select(ScheduledJobRun).where(ScheduledJobRun.id.in_(newest))).all()

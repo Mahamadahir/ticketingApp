@@ -2825,7 +2825,7 @@ def view_job_runs(
             "tickets": [tickets[i] for i in run.ticket_ids if i in tickets],
             "error": summarise_error(run.error),
             "triggered": requested_label(session, run, people),
-            "label": run_label_and_tone(run)[0], "tone": run_label_and_tone(run)[1],
+            "label": (chip := run_label_and_tone(run))[0], "tone": chip[1],
         }
         for run in runs_page.items
     ]

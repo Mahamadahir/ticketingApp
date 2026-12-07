@@ -242,7 +242,7 @@ def page_with_run(client, monkeypatch, name, counts, **row_values):
 def test_a_run_with_a_problem_count_shows_some_failed_in_amber_not_worked(client, monkeypatch):
     page = page_with_run(client, monkeypatch, "blob-cleanup", {"deleted": 0, "failed": 2})
     assert '<a class="chip t-amber" href="/admin/data-protection">Some failed</a>' in page
-    assert "Worked" not in page and "Failing" not in page
+    assert 'chip t-green">Worked<' not in page and "Failing" not in page
 
 
 def test_a_clean_run_of_the_same_job_shows_worked(client, monkeypatch):
@@ -267,7 +267,7 @@ def test_failing_still_wins_over_some_failed(client, monkeypatch):
 
 def test_a_planned_retry_is_not_a_problem(client, monkeypatch):
     page = page_with_run(client, monkeypatch, "mailbox-changes", {"retried": 1})
-    assert "Some failed" not in page and "Worked" in page
+    assert "Some failed" not in page and '<span class="chip t-green">Worked</span>' in page
 
 
 def test_a_problem_count_on_a_job_with_no_failed_items_page_has_a_chip_without_a_link(client, monkeypatch):
