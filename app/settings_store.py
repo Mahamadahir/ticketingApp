@@ -84,11 +84,11 @@ GROUPS: tuple[tuple[str, str, str], ...] = (
 # groups; a group with no entry has none. The setting's own help keeps only what is different about it.
 GROUP_LEDES: dict[str, str] = {
     GROUP_SERVICE: (
-        "A target is how long a ticket may wait before it breaches. The clock runs 24/7 and stops while the ticket is Awaiting user "
+        "For the P1 to P4 and service request targets: a target is how long a ticket may wait before it breaches. The clock runs 24/7 and stops while the ticket is Awaiting user "
         "(a Due date never moves because of the wait). The target values are placeholders until the real ones are agreed. "
         "A blank target is not tracked."
     ),
-    GROUP_NOTIFICATIONS: "The retention periods are placeholders until confirmed with the data protection lead.",
+    GROUP_NOTIFICATIONS: "The two retention periods (keep dismissed, delete after) are placeholders until confirmed with the data protection lead.",
     GROUP_MAILBOX: "The poll interval, attempts, lease and retry values are placeholders until proved on staging.",
 }
 GROUP_KEYS = tuple(key for key, _title, _text in GROUPS)
