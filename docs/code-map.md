@@ -926,7 +926,7 @@ File: `app/job_errors.py`
 
 The history of scheduled job runs (#341): one `scheduled_job_run` row per run, what it did in plain words, kept for a number of days.  
 File: `app/job_runs.py`
-- Functions: `abandon_running`, `close_run`, `count_sentence`, `describe`, `latest_run_sentences`, `open_run`, `outcome_for`, `purge_job_runs`, `requested_label`, `run_sentence`
+- Functions: `abandon_running`, `close_run`, `count_sentence`, `describe`, `has_problems`, `latest_problem_jobs`, `latest_run_sentences`, `open_run`, `outcome_for`, `purge_job_runs`, `requested_label`, `run_label_and_tone`, `run_sentence`
 - Imports: `app.models`, `app.run_summary`, `app.settings_store`
 - Imported by: `app.routers.admin`, `app.scheduled_jobs`
 - Tests: `test_attachment_retries.py`, `test_job_runs.py`
@@ -1676,7 +1676,7 @@ File: `app/run_summary.py`
 - Functions: `adapt`
 - Imports: none
 - Imported by: `app.anonymisation`, `app.approval_reminders`, `app.attachment_retries`, `app.auto_close_chase`, `app.bank_holidays`, `app.due_today`, `app.email_reactions`, `app.entra_check`, `app.job_runs`, `app.mailbox_changes`, `app.msp`, `app.scheduled_jobs`
-- Tests: `test_attachment_retries.py`, `test_job_runs.py`
+- Tests: `test_attachment_retries.py`, `test_job_runs.py`, `test_scheduled_jobs_page.py`
 
 ### `app.scheduled_jobs`
 
