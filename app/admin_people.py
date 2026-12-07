@@ -180,7 +180,8 @@ def _fact_open_tickets(ctx: PersonContext) -> Optional[FactValue]:
             Ticket.assigned_agent_id == ctx.person.id, Ticket.status.not_in(FINISHED_STATUSES)
         )
     ).one()
-    href = "/tickets?" + urlencode({"assignee": ctx.person.id})  # Active is the queue's default side if count else None
+    # No `status`: Active is the queue's default side, and these are unfinished tickets.
+    href = "/tickets?" + urlencode({"assignee": ctx.person.id}) if count else None
     tone = "t-amber" if count and not ctx.person.is_active else None
     return FactValue(_plural(count, "open ticket"), href, tone, "assigned to them" + (" (inactive account)" if tone else ""))
 

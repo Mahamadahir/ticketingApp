@@ -345,8 +345,6 @@ def list_tickets(
     view = (view or "").strip().lower()
     if view not in ("", "active", VIEW_PREVIOUS):
         raise HTTPException(status_code=422, detail="Unknown view")
-    previous = view == VIEW_PREVIOUS
-    view = VIEW_PREVIOUS if previous else ""
     if status == LEGACY_STATUS_ACTIVE:
         status = ""
     try:
@@ -355,6 +353,11 @@ def list_tickets(
         status_choice = None if not status else (status if status == AWAITING_ACKNOWLEDGED else TicketStatus(status))
     except ValueError:
         raise HTTPException(status_code=422, detail="Unknown team, channel or status")
+    # An explicit status belongs to one side and moves the page there, so an old `?status=resolved` link or a stale
+    # `view` never lands on an empty list: Resolved and Closed are Previous, every other status is Active.
+    previous = (status_choice in FINISHED_STATUSES) if status_choice is not None else view == VIEW_PREVIOUS
+    view = VIEW_PREVIOUS if previous else ""
+    untriaged = untriaged and not previous  # untriaged tickets are never finished; the tab is not offered on Previous
     # An unknown sort or dir is a 422 (list_views.checked_sort); a blank dir is the column's default.
     sort, direction = checked_sort(sort, dir, SORTS)
     if sorted_by is not None and sorted_by.strip() != sort:

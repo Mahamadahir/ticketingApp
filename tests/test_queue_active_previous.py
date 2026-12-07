@@ -213,3 +213,21 @@ def test_the_wording_is_defined_once():
 
     assert (VIEW_ACTIVE_LABEL, VIEW_PREVIOUS_LABEL) == ("Active", "Previous")
     assert not any(s in FINISHED_STATUSES for s in (TicketStatus.OPEN, TicketStatus.IN_PROGRESS))
+
+
+def test_an_explicit_status_moves_the_page_to_its_side(client, db_session):
+    desk, category, me = desk_agent(client, db_session)
+    mixed(db_session, desk, category, me)
+
+    # an old `?status=resolved` link (no view) lands on Previous, not on an empty Active list
+    page = client.get("/tickets", params={"status": "resolved"}).text
+    assert set(subjects(page)) == {"P-old", "P-mine"} and re.search(r'<a class="on" aria-current="true" href="[^"]*">Previous', page)
+    # an Active-only status beats a stale view=previous
+    assert subjects(client.get("/tickets", params={"status": "awaiting_user", "view": "previous"}).text) == ["A-waiting"]
+    assert subjects(client.get("/tickets", params={"status": "awaiting_user_acknowledged", "view": "previous"}).text) == []
+
+
+def test_untriaged_is_ignored_on_previous(client, db_session):
+    desk, category, me = desk_agent(client, db_session)
+    mixed(db_session, desk, category, me)
+    assert subjects(client.get("/tickets", params={"untriaged": "true", "view": "previous"}).text) == ["P-closed", "P-mine", "P-old"]

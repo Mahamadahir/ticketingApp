@@ -763,3 +763,10 @@ def test_the_queue_note_names_both_person_filters_and_keeps_both(client, db_sess
     body = client.get(f"/tickets?assignee={ann.id}&requester={bob.id}").text
     assert "assigned to ann and raised by bob" in body
     assert f'name="assignee" value="{ann.id}"' in body and f'name="requester" value="{bob.id}"' in body
+
+
+def test_the_open_tickets_fact_is_not_a_link_when_there_are_none(client, db_session):
+    boss(client, db_session)
+    ann = person(db_session, "ann@example.com")
+    html = page(client, ann.id)
+    assert glance_of(html)["open_tickets"].startswith("0 open tickets") and fact_href(html, "open_tickets") is None
