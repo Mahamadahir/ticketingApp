@@ -17,17 +17,26 @@
     </div>
   </div>
 
-  <nav class="tabs" aria-label="Queue views">
-    <a class="tab{{ ' on' if not mine and not untriaged else '' }}" href="{{ list_link(mine=False, untriaged=False, q='', source='', status='', sort='') }}"{% if not mine and not untriaged %} aria-current="true"{% endif %}>All I can see <span class="chip t-gray">{{ figures.tab_all }}</span></a>
-    <a class="tab{{ ' on' if mine else '' }}" href="{{ list_link(mine=True, team_id=None, q='', source='', status='', sort='') }}"{% if mine %} aria-current="true"{% endif %}>My queue <span class="chip t-gray">{{ figures.tab_mine }}</span></a>
-    <a class="tab{{ ' on' if untriaged else '' }}" href="{{ list_link(untriaged=True, q='', source='', status='', sort='') }}"{% if untriaged %} aria-current="true"{% endif %}>Untriaged <span class="chip t-gray">{{ figures.tab_untriaged }}</span></a>
-  </nav>
+  {# The side (#483) and the tabs: the tabs filter inside the chosen side; Untriaged is for active tickets only. Full-page links. #}
+  {% set active_label, previous_label = view_labels %}
+  <div class="queue-views">
+    <nav class="tabs" aria-label="Queue views">
+      <a class="tab{{ ' on' if not mine and not untriaged else '' }}" href="{{ list_link(mine=False, untriaged=False, q='', source='', status='', sort='') }}"{% if not mine and not untriaged %} aria-current="true"{% endif %}>All I can see <span class="chip t-gray">{{ figures.tab_all }}</span></a>
+      <a class="tab{{ ' on' if mine else '' }}" href="{{ list_link(mine=True, team_id=None, q='', source='', status='', sort='') }}"{% if mine %} aria-current="true"{% endif %}>My queue <span class="chip t-gray">{{ figures.tab_mine }}</span></a>
+      {% if not previous %}<a class="tab{{ ' on' if untriaged else '' }}" href="{{ list_link(untriaged=True, q='', source='', status='', sort='') }}"{% if untriaged %} aria-current="true"{% endif %}>Untriaged <span class="chip t-gray">{{ figures.tab_untriaged }}</span></a>{% endif %}
+    </nav>
+    <nav class="segmented" aria-label="Active or previous tickets">
+      <a{% if not previous %} class="on" aria-current="true"{% endif %} href="{{ list_link(view='', mine=mine, q='', source='', status='', sort='') }}">{{ active_label }} <span class="chip t-gray">{{ figures.active if previous else figures.tab_all }}</span></a>
+      <a{% if previous %} class="on" aria-current="true"{% endif %} href="{{ list_link(view='previous', mine=mine, q='', source='', status='', sort='') }}">{{ previous_label }}</a>
+    </nav>
+  </div>
 
   {% call filter_bar("/tickets", results_id, "Filter the queue", cls="queue-filters", id=filters_id) %}
     {% if q %}<input type="hidden" name="q" value="{{ q }}" />{% endif %}
     {% if mine %}<input type="hidden" name="mine" value="true" />{% endif %}
     {% for label, name, value in person_filters %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
     {% if untriaged %}<input type="hidden" name="untriaged" value="true" />{% endif %}
+    {% if previous %}<input type="hidden" name="view" value="previous" />{% endif %}
     <label class="field">Team
       <select name="team_id">
         <option value="">Any team</option>

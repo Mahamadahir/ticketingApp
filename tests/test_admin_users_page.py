@@ -367,7 +367,7 @@ def test_at_a_glance_facts_are_right_and_each_link_goes_where_it_says(client, db
     html = page(client, agent.id)
     glance = glance_of(html)
     assert glance["open_tickets"].startswith("2 open tickets")
-    assert fact_href(html, "open_tickets") == f"/tickets?assignee={agent.id}&status=active"
+    assert fact_href(html, "open_tickets") == f"/tickets?assignee={agent.id}"  # Active is the queue's default side (#483)
     assert glance["raised"].startswith("2 tickets")
     assert fact_href(html, "raised") == f"/tickets?requester={agent.id}"
     assert "by Microsoft" in glance["last_sign_in"]  # the newest sign-in, not the older password one
@@ -763,3 +763,10 @@ def test_the_queue_note_names_both_person_filters_and_keeps_both(client, db_sess
     body = client.get(f"/tickets?assignee={ann.id}&requester={bob.id}").text
     assert "assigned to ann and raised by bob" in body
     assert f'name="assignee" value="{ann.id}"' in body and f'name="requester" value="{bob.id}"' in body
+
+
+def test_the_open_tickets_fact_is_not_a_link_when_there_are_none(client, db_session):
+    boss(client, db_session)
+    ann = person(db_session, "ann@example.com")
+    html = page(client, ann.id)
+    assert glance_of(html)["open_tickets"].startswith("0 open tickets") and fact_href(html, "open_tickets") is None

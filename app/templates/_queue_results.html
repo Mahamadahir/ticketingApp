@@ -9,7 +9,7 @@
   {{ sort_state(sort, direction, oob=true) }}
   {% if not from_filters %}{{ sort_field(sorts, sort, oob=true) }}{% endif %}
 {% endif %}
-<p class="queue-showing" role="status">Showing {{ page.items|length }} of {{ page.total_items }}{% if q or team_id or source or status or sort %} <a href="{{ list_link(q='', source='', status='', sort='', team_id=None, mine=mine, untriaged=untriaged) }}" class="btn">Clear search and filters</a>{% endif %}</p>
+<p class="queue-showing" role="status">Showing {{ page.items|length }} of {{ page.total_items }}{% if includes_finished %}, including finished tickets{% endif %}{% if q or team_id or source or status or sort %} <a href="{{ list_link(q='', source='', status='', sort='', team_id=None, mine=mine, untriaged=untriaged) }}" class="btn">Clear search and filters</a>{% endif %}</p>
   {% if person_filters %}<p class="note" role="status">Only tickets {{ person_filters|map(attribute=0)|join(" and ") }}. <a href="{{ list_link(mine=mine, untriaged=untriaged) }}">Show all</a></p>{% endif %}
   {% if q %}<p class="note">{{ page.total_items }} ticket{{ "" if page.total_items == 1 else "s" }} you can open match "{{ q }}" (subject, requester, number, and every message including internal notes).</p>{% endif %}
 
@@ -77,6 +77,9 @@
     {% if q or team_id or source or status %}
       <strong>No tickets match.</strong>
       Try fewer words, or clear the filters.
+    {% elif previous %}
+      <strong>{{ "None of your tickets are finished." if mine else "No tickets are finished." }}</strong>
+      Resolved and Closed tickets appear here.
     {% elif mine %}
       <strong>Nothing is assigned to you.</strong>
       Pick up a ticket from All I can see or Untriaged.

@@ -254,13 +254,13 @@ def test_a_note_or_a_portal_comment_is_not_a_first_response(client, db_session):
 # ---- The queue ------------------------------------------------------------------------------
 
 
-def references_in_list(client):
-    page = client.get("/tickets").text
-    found = [(page.index(t), t) for t in ("A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline", "F-done")]
+def references_in_list(client, **params):
+    page = client.get("/tickets", params=params).text
+    found = [(page.index(t), t) for t in ("A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline", "F-done") if t in page]
     return [name for _, name in sorted(found)]
 
 
-def test_the_queue_pins_untriaged_then_sorts_by_time_to_breach_with_finished_last(client, db_session):
+def test_the_queue_pins_untriaged_then_sorts_by_time_to_breach_with_finished_on_previous(client, db_session):
     desk = create_team(db_session, "Service Desk")
     category = create_category(db_session, desk, "Hardware")
     agent(client, db_session, member_of=[desk])
@@ -283,7 +283,9 @@ def test_the_queue_pins_untriaged_then_sorts_by_time_to_breach_with_finished_las
     make("B-soon", **base, priority="p3", first_responded_at=NOW, resolution_due_at=NOW + timedelta(hours=1))
     make("A-untriaged")
 
-    assert references_in_list(client) == ["A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline", "F-done"]
+    # Finished tickets are on the Previous side (#483), so the default queue ends on the ticket with no deadline.
+    assert references_in_list(client) == ["A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline"]
+    assert references_in_list(client, view="previous") == ["F-done"]
 
 
 def test_priority_breaks_a_tie_on_the_deadline(client, db_session):

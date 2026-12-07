@@ -291,6 +291,10 @@ label { cursor: pointer; }
 .queue-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .queue-head h1 { margin: 0 0 4px; }
 .queue-head p { margin: 0; }
+/* The Active / Previous switch beside the tabs (#483): the tabs take the room, the switch sits on their baseline. */
+.queue-views { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.queue-views .tabs { flex: 1; }
+.queue-views .segmented { margin-bottom: 6px; }
 .queue-figures { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .queue-figure { padding: 6px 10px; }
 .queue-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
