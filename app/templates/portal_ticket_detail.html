@@ -198,7 +198,7 @@
       <li>No one else.</li>
       {% endfor %}
     </ul>
-    <form hx-post="/portal/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML" class="rq-form">
+    <form hx-post="/portal/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML" class="rq-form rq-copy">
       <label class="field">Copy someone on updates
         <input type="email" name="email" placeholder="colleague@example.org" required />
       </label>
