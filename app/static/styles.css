@@ -230,7 +230,7 @@ label { cursor: pointer; }
 .ns-row-control { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .ns-row-control .field { flex-direction: row; align-items: center; gap: 8px; }
 .ns-row-control .form-actions { margin: 0; }
-.ns-table { min-width: 0; }
+.table-box .ns-table { min-width: 0; }
 .ns-table th.ns-event { padding: 12px 16px; text-align: left; font-size: 14px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; border-bottom: 1px solid var(--border); }
 .ns-table tbody tr:last-child th.ns-event { border-bottom: 0; }
 .ns-table td.ns-channel { padding: 12px 16px; vertical-align: middle; }

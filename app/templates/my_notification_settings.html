@@ -48,6 +48,7 @@
 </section>
 
 <form method="post" action="/settings/notifications">
+  {% if choices %}
   <h2>Notifications</h2>
   <div class="table-box ns-table-box">
     <table class="table ns-table">
@@ -69,7 +70,7 @@
           <td class="ns-channel">
             {% if channel in enabled_by %}
             <label class="ns-check"><input type="checkbox" name="on" value="{{ event.kind }}:{{ channel }}" {{ "checked" if enabled_by[channel] else "" }} /><span class="sr-only">{{ event.label }}: {{ channels[channel][0] }}</span></label>
-            {% else %}<span class="ns-none" aria-label="Not offered">&ndash;</span>{% endif %}
+            {% else %}<span class="ns-none" aria-hidden="true">&ndash;</span><span class="sr-only">Not offered</span>{% endif %}
           </td>
           {% endfor %}
         </tr>
@@ -77,6 +78,7 @@
       </tbody>
     </table>
   </div>
+  {% endif %}
   {% if is_agent %}
   <fieldset>
     <legend>Unread notifications and Teams</legend>
