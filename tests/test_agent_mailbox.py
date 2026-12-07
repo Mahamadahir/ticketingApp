@@ -6,6 +6,7 @@ the other person and the requester are told as on every other path. Exchange is 
 import html
 import io
 import json
+import re
 import zipfile
 from datetime import timedelta
 from types import SimpleNamespace
@@ -130,14 +131,14 @@ def test_the_card_has_a_one_line_intro_the_rest_in_a_details_and_one_label_style
     # #412 item 10: one line of intro, the rules in a collapsed details; every label is a .field, the fields sit in .form-grid.
     for kind in ("forwarding", "access"):
         card = client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind={kind}").text
-        assert card.count('<details class="page-help">') == 1 and "How this card works" in card
+        assert len(re.findall(r'<details class="page-help"', card)) == 1 and "How this card works" in card
         intro, _, rest = card.partition("How this card works")
         assert "Set up for the requester without an approval: say below how you confirmed it." in intro
         assert "Add a change for each person or time" in rest and "Add a change for each person or time" not in intro
         assert "class=\"mb-label\"" not in card and "mb-field" not in card and "mb-agent" not in card
         assert '<div class="form-grid mb-grid">' in card and 'class="field field-wide mb-picker"' in card
         assert '<label class="field field-wide"><span>How you confirmed this request' in card
-    assert 'class="field field-wide">\n      <input type="hidden" name="kind" value="forwarding"' in client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=forwarding").text
+    assert re.search(r'class="field field-wide">\s*<input type="hidden" name="kind" value="forwarding"', client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=forwarding").text)
     assert 'class="field field-narrow"' in client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind=access").text
 
 

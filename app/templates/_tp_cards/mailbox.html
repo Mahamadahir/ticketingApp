@@ -26,7 +26,7 @@
   <form class="tp-form mb-form" id="mb-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/set-up" hx-post="/tickets/{{ ticket.number }}/mailbox/set-up" hx-target="main" hx-swap="innerHTML" data-zone="{{ mailbox_zone }}">
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Check</button>
     <p class="mb-mailbox"><strong>Mailbox:</strong> {{ mailbox_card.requester.name }} ({{ mailbox_card.requester.mail }})</p>
-    <p class="note">Set up for the requester without an approval: say below how you confirmed it.</p>
+    <p class="note">Set up for the requester without an approval: say below how you confirmed it. More than one request splits this ticket into a part for each.</p>
     {% call page_help("How this card works") %}
     <p>For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same From and To are one request, and more than one request splits this ticket into a part for each.</p>
     {% endcall %}
