@@ -2203,11 +2203,14 @@
         "close_run",
         "count_sentence",
         "describe",
+        "has_problems",
+        "latest_problem_jobs",
         "latest_run_sentences",
         "open_run",
         "outcome_for",
         "purge_job_runs",
         "requested_label",
+        "run_label_and_tone",
         "run_sentence"
       ],
       "imported_by": [
@@ -7327,7 +7330,8 @@
       "tables": [],
       "tests": [
         "tests/test_attachment_retries.py",
-        "tests/test_job_runs.py"
+        "tests/test_job_runs.py",
+        "tests/test_scheduled_jobs_page.py"
       ]
     },
     {
@@ -8606,7 +8610,8 @@
         "tests/test_list_pages.py",
         "tests/test_queue_urgency_colour.py",
         "tests/test_reply_files.py",
-        "tests/test_ticket_page.py"
+        "tests/test_ticket_page.py",
+        "tests/test_ticket_redesign.py"
       ]
     },
     {
@@ -10072,6 +10077,7 @@
     "tests/test_tp_cards.py",
     "tests/test_treat_as_empty.py",
     "tests/test_triage.py",
+    "tests/test_unused_template_classes.py",
     "tests/test_visibility.py",
     "tests/test_wiring_3f.py",
     "tests/test_with_supplier.py",

@@ -926,7 +926,7 @@ File: `app/job_errors.py`
 
 The history of scheduled job runs (#341): one `scheduled_job_run` row per run, what it did in plain words, kept for a number of days.  
 File: `app/job_runs.py`
-- Functions: `abandon_running`, `close_run`, `count_sentence`, `describe`, `latest_run_sentences`, `open_run`, `outcome_for`, `purge_job_runs`, `requested_label`, `run_sentence`
+- Functions: `abandon_running`, `close_run`, `count_sentence`, `describe`, `has_problems`, `latest_problem_jobs`, `latest_run_sentences`, `open_run`, `outcome_for`, `purge_job_runs`, `requested_label`, `run_label_and_tone`, `run_sentence`
 - Imports: `app.models`, `app.run_summary`, `app.settings_store`
 - Imported by: `app.routers.admin`, `app.scheduled_jobs`
 - Tests: `test_attachment_retries.py`, `test_job_runs.py`
@@ -1676,7 +1676,7 @@ File: `app/run_summary.py`
 - Functions: `adapt`
 - Imports: none
 - Imported by: `app.anonymisation`, `app.approval_reminders`, `app.attachment_retries`, `app.auto_close_chase`, `app.bank_holidays`, `app.due_today`, `app.email_reactions`, `app.entra_check`, `app.job_runs`, `app.mailbox_changes`, `app.msp`, `app.scheduled_jobs`
-- Tests: `test_attachment_retries.py`, `test_job_runs.py`
+- Tests: `test_attachment_retries.py`, `test_job_runs.py`, `test_scheduled_jobs_page.py`
 
 ### `app.scheduled_jobs`
 
@@ -1920,7 +1920,7 @@ File: `app/templating.py`
 - Functions: `is_boosted`, `is_htmx`, `wants_full_page`
 - Imports: `app.backdating`, `app.database`, `app.forms`, `app.icon_upload`, `app.mail_display`, `app.models`, `app.navigation`, `app.outage`, `app.permissions`, `app.presence`, `app.request_icons`, `app.static_url`, `app.status_display`, `app.theme`, `app.time_zones`, `app.visibility`
 - Imported by: `app.admin_people`, `app.list_views`, `app.main`, `app.routers.action_links`, `app.routers.admin`, `app.routers.approvals`, `app.routers.auth`, `app.routers.bulk_resolve`, `app.routers.data_protection`, `app.routers.feedback`, `app.routers.legal`, `app.routers.link_account`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.my_settings`, `app.routers.notifications`, `app.routers.portal`, `app.routers.reports`, `app.routers.ticket_deletion`, `app.routers.tickets`, `app.subject_access`
-- Tests: `test_admin_mail_pages.py`, `test_filter_bar_pages.py`, `test_htmx_partials.py`, `test_list_pages.py`, `test_queue_urgency_colour.py`, `test_reply_files.py`, `test_ticket_page.py`
+- Tests: `test_admin_mail_pages.py`, `test_filter_bar_pages.py`, `test_htmx_partials.py`, `test_list_pages.py`, `test_queue_urgency_colour.py`, `test_reply_files.py`, `test_ticket_page.py`, `test_ticket_redesign.py`
 
 ### `app.thanks_rules`
 

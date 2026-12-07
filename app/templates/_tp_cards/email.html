@@ -1,4 +1,4 @@
-  <div class="tp-compose tp-compose-email">
+  <div class="tp-compose">
     {% if can_email %}
     <form class="tp-form" hx-post="/tickets/{{ ticket.number }}/email/preview" hx-target="#email-preview" hx-swap="innerHTML"
           hx-encoding="multipart/form-data" hx-on:input="document.getElementById('email-preview').innerHTML = ''">

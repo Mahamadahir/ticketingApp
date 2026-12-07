@@ -125,7 +125,7 @@
         <h2>{{ c.name }}</h2>
         <span class="person-email">{% if parent %}Sub-category of {{ parent.name }}{% elif c.is_other %}For tickets nothing fits{% else %}Main category{% endif %}</span>
       </div>
-      <a class="icon-btn up-close" href="/admin/categories" aria-label="Close the panel">&times;</a>
+      <a class="icon-btn" href="/admin/categories" aria-label="Close the panel">&times;</a>
     </div>
     <form method="post" action="/admin/categories/{{ c.id }}">
       {% if not parent %}

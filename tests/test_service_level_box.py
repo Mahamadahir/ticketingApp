@@ -101,7 +101,7 @@ def test_the_status_editor_and_the_hold_form_are_unchanged(client, db_session, d
     ticket, _ = triaged_ticket(client, db_session)
 
     html = box(client, ticket, "?edit=status")
-    assert 'class="tp-status-buttons"' in html and "Resolve is an action above" in html and labels(html)[0] == "First response"
+    assert "Resolve is an action above" in html and labels(html)[0] == "First response"
 
     client.post(f"/tickets/{ticket.number}/assign")  # only the assigned agent may hold
     assert "Hold (keep out of the MSP handoff)" in box(client, ticket)

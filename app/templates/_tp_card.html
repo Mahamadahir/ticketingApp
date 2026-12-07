@@ -15,7 +15,7 @@
   </header>
 
   {# A refused action (card_errors in app/routers/tickets.py): the message sits here, in the card, and the form keeps what was typed. #}
-  {% if card_error and not card_confirm %}<p class="error tp-card-error" role="alert" id="tp-card-error">{{ card_error }}</p>{% endif %}
+  {% if card_error and not card_confirm %}<p class="error" role="alert" id="tp-card-error">{{ card_error }}</p>{% endif %}
 
   {% if compose and composer %}
   {# A send was held back: another agent posted after this page loaded (#246). Nothing was sent; the text is kept below. #}
