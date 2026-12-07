@@ -20,7 +20,7 @@ from app.backdating import BackdateError, backdate_ticket
 from app.followers import InvalidEmail, normalise_email
 from app.attachments import NewFile
 from app.messages import attach_files, record_inbound
-from app.reply_channel import AGENT, PORTAL
+from app.reply_channel import AGENT, PORTAL, TEAMS_CHANNEL
 from app.outbox import queue_raised_for
 from app.identity import person_for_address
 from app.models import (
@@ -101,8 +101,10 @@ def raise_ticket(
     files: Optional[list[NewFile]] = None,
     storage: Optional[Storage] = None,
     after_create: Optional[Callable[[Ticket], None]] = None,
+    channel: str = PORTAL,
 ) -> Ticket:
-    """Raises a ticket. With for_email an agent raises it on that person's behalf; without,
+    """Raises a ticket. `channel` is where a person raising it for themselves is (portal, or Teams for a mailbox change set up in
+    the bot, #454): it is the ticket's source and the channel of its first message. With for_email an agent raises it on that person's behalf; without,
     the creator raises it for themselves. Only the agent mode can classify, assign or
     backdate. A request whose type offers it can carry a Required by date, from either mode; a past
     date is refused unless the agent is backdating (giving reported or resolved times). `files` (already checked by
@@ -138,7 +140,9 @@ def raise_ticket(
     else:
         if any(extra is not None for extra in extras):
             raise RaiseError("Classifying, assigning or backdating is only for a ticket raised for someone else")
-        requester, source = creator.email.lower(), TicketSource.PORTAL
+        if channel not in (PORTAL, TEAMS_CHANNEL):
+            raise ValueError(f"Unknown channel {channel}")
+        requester, source = creator.email.lower(), TicketSource.TEAMS if channel == TEAMS_CHANNEL else TicketSource.PORTAL
 
     # A major incident is always P1 and a service request has no priority (#423): neither needs them.
     if category is not None and (impact is None or urgency is None) and takes_priority(ticket_type) and ticket_type != TicketType.MAJOR_INCIDENT:
@@ -195,7 +199,7 @@ def raise_ticket(
         )
     else:
         first = record_inbound(
-            session, ticket, sender=creator.display_name, body=description, author_user_id=creator.id, channel=PORTAL,
+            session, ticket, sender=creator.display_name, body=description, author_user_id=creator.id, channel=channel,
         )
     attach_files(session, ticket, first, creator, files, storage)
     if after_create is not None:

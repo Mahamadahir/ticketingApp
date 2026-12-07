@@ -602,7 +602,10 @@ def _on_applied(session: Session, change: MailboxChange, ticket: Ticket, now: da
             "target": values["target"], "until": values["until_requester"], "copy_text": values["copy_text"], "link": values["link"],
         },
     ).body
-    record_notice(session, ticket, body)
+    notice = record_notice(session, ticket, body)
+    session.flush()
+    change.started_message_id = notice.id  # the Teams copy of this notice offers Stop now (#454)
+    session.add(change)
     _tell_target(session, change, ticket, STARTED_TARGET_KEY.get(change.kind, "mailbox_started_target"), STARTED_TARGET, values)
 
 

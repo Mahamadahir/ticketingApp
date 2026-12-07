@@ -16,7 +16,8 @@ from app.mail_display import body_html, mail_html
 from app.status_display import status_label, status_tone
 from fastapi.templating import Jinja2Templates
 
-from app.request_icons import icon_path
+from app.icon_upload import custom_markups
+from app.request_icons import custom_icon_id, icon_markup
 from app.static_url import static_url
 
 from app.backdating import FORMAT as MOMENT_FORMAT
@@ -61,7 +62,6 @@ def _htmx_partial(request: Request) -> dict:
 
 templates = Jinja2Templates(directory="app/templates", context_processors=[_htmx_partial])
 templates.env.globals["max_message_length"] = MAX_MESSAGE_LENGTH
-templates.env.globals["icon_path"] = icon_path  # the SVG path of a request type icon (_icons.html)
 templates.env.globals["static_url"] = static_url  # the versioned address of our own stylesheet (base.html)
 templates.env.globals["agent_label"] = agent_label  # a name, plus "(out of office)" when they are
 templates.env.globals["may_delete_tickets"] = may_delete_tickets  # the queue shows Delete permanently only to super admins (#395)
@@ -104,6 +104,31 @@ def _outage(context):
 
 
 templates.env.globals["outage_status"] = _outage
+
+
+@pass_context
+def _icon_markup(context, name):
+    """{{ icon_markup(name) }}: the SVG elements of a request type icon, built-in or uploaded (#436), for _icons.html (imported
+    `with context`). The uploaded icons are read once per request (cached on it); a built-in icon needs no query."""
+    if custom_icon_id(name) is None:
+        return Markup(icon_markup(name))
+    request = context.get("request")
+    state = getattr(request, "state", None)
+    found = getattr(state, "custom_icon_markups", None) if state is not None else None
+    if found is None:
+        user = context.get("user") or getattr(state, "user", None)
+        session = object_session(user) if user is not None else None
+        if session is not None:
+            found = custom_markups(session)
+        else:
+            with Session(engine) as own:
+                found = custom_markups(own)
+        if state is not None:
+            state.custom_icon_markups = found
+    return Markup(icon_markup(name, found))  # trusted: built-in markup, or cleaned by app/icon_upload.py before it was stored
+
+
+templates.env.globals["icon_markup"] = _icon_markup
 
 
 @pass_context

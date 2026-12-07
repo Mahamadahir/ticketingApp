@@ -2,6 +2,7 @@
 {% block title %}Admin{% endblock %}
 {% block content %}
 {% from "_page_macros.html" import page_head %}
+{% from "_status_macros.html" import status_card %}
 {# The admin home (9H): built by app/admin_home.py, limited to the admin pages this person may open. #}
 {{ page_head("Admin", "What needs a look first, then everything you can set up.") }}
 
@@ -22,10 +23,9 @@
   {% endif %}
 </section>
 
-<div class="admin-areas">
+<div class="status-grid">
   {% for card in cards %}
-  <section class="card admin-area" aria-labelledby="area-{{ loop.index }}">
-    <h2 id="area-{{ loop.index }}">{{ card.title }}</h2>
+  {% call status_card(card.title, none, "gray", "area-" ~ loop.index) %}
     {% if card.stats %}
     <dl class="admin-stats">
       {% for stat in card.stats %}<div><dt>{{ stat.label }}</dt><dd>{{ stat.value }}</dd></div>{% endfor %}
@@ -34,7 +34,7 @@
     <ul class="admin-quick">
       {% for link in card.links %}<li><a href="{{ link.href }}">{{ link.label }} <span aria-hidden="true">&rsaquo;</span></a></li>{% endfor %}
     </ul>
-  </section>
+  {% endcall %}
   {% endfor %}
 </div>
 {% endblock %}

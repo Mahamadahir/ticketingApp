@@ -2,17 +2,60 @@
 {% block title %}Admin: Request types{% endblock %}
 {% block content %}
 {% from "_page_macros.html" import page_head, page_help %}
+{% from "_icons.html" import kind_icon, bin_icon with context %}
 {# Admin > Request types (9K): the list, and a full-page editor for the type chosen (?type=<id>) or a new one (?new=1) with
    sections Basics, Defaults, Service level, Approval, Form questions and Sub-request templates. Every form posts to its existing route
    with its existing field names. #}
+{% macro icon_tile(value, label) %}
+  <label class="icon-tile" title="{{ label }}" data-icon-name="{{ label|lower }}">
+    <input type="radio" name="icon" value="{{ value }}" {{ "checked" if (icon_choice == value or (value == "" and icon_choice == "chat")) else "" }} />
+    <span class="icon-tile-face">{{ kind_icon(value or "chat", 26) }}</span>
+    <span class="sr-only">{{ label }}</span>
+  </label>
+{% endmacro %}
+{# The icon picker (#436): a grid of the icons themselves as radio tiles (the name is the accessible label and the tooltip), the
+   uploaded ones first under "Your icons". The search box is rendered hidden and shown by app/static/icon-picker.js, so without
+   scripts every icon is listed and nothing is filtered. The upload and delete buttons belong to the form `icon-upload` that
+   follows the editor (a form cannot sit inside another), through their `form` attribute. #}
+{% macro icon_picker() %}
+  <fieldset class="field-wide icon-picker">
+    <legend>Icon (on the card and the tile)</legend>
+    <input type="search" class="icon-search" data-icon-search hidden placeholder="Search icons" aria-label="Search icons" autocomplete="off" />
+    {% if icon_error %}<p class="error" role="alert">{{ icon_error }}</p>{% endif %}
+    {% if custom_icons %}
+    <h4 class="icon-group">Your icons</h4>
+    <div class="icon-grid">
+      {% for i in custom_icons %}
+      <span class="icon-cell">
+        {{ icon_tile("custom:%d" % i.id, i.name) }}
+        <button type="submit" class="icon-btn icon-delete" form="icon-upload" formaction="/admin/request-icons/{{ i.id }}/delete" formnovalidate
+                aria-label="Delete the icon {{ i.name }}" title="Delete (refused while a request type uses it; {{ icon_use.get('custom:%d' % i.id, 0) }} do now)">{{ bin_icon(14) }}</button>
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <h4 class="icon-group">Built-in icons</h4>
+    <div class="icon-grid">
+      {% for key, (label, _markup) in icons.items() %}{{ icon_tile("" if key == "chat" else key, label) }}{% endfor %}
+    </div>
+    <p class="icon-none" data-icon-none hidden>No icon matches.</p>
+    <div class="icon-upload">
+      <label class="field">Upload an SVG icon <input type="file" name="file" accept=".svg,image/svg+xml" form="icon-upload" required /></label>
+      <label class="field">Name <input type="text" name="name" maxlength="{{ max_icon_name_length }}" form="icon-upload" placeholder="Defaults to the file's name" /></label>
+      <button type="submit" class="btn" form="icon-upload">Upload</button>
+    </div>
+    <p class="field-hint">SVG only, up to {{ max_icon_kb }} KB. Line icons work best; colours and fills are removed. An uploaded icon can be used by any request type. Uploading reloads the page, so save other changes first.</p>
+  </fieldset>
+{% endmacro %}
+{% macro icon_upload_form(t) %}
+<form id="icon-upload" method="post" action="/admin/request-icons" enctype="multipart/form-data" hidden>
+  <input type="hidden" name="back_type" value="{{ t.id if t else '' }}" />
+</form>
+<script src="{{ static_url('icon-picker.js') }}"></script>
+{% endmacro %}
 {% macro basics_fields(t) %}
   <label class="field">Name <input type="text" name="name" value="{{ t.name if t else '' }}" maxlength="{{ max_name_length }}" required /></label>
-  <label class="field">Icon (on the card and the tile)
-    <select name="icon">
-      <option value="">General</option>
-      {% for key, (label, _path) in icons.items() if key != "chat" %}<option value="{{ key }}" {{ "selected" if t and key == t.icon else "" }}>{{ label }}</option>{% endfor %}
-    </select>
-  </label>
+  {{ icon_picker() }}
   <label class="field field-wide">Description (one short line, shown on the kind's card on New request and on the home page tiles)
     <textarea name="description" rows="2" maxlength="{{ max_description_length }}">{{ t.description if t else "" }}</textarea>
   </label>
@@ -113,6 +156,7 @@
     <a class="btn" href="/admin/request-types">Cancel</a>
   </div>
 </form>
+{{ icon_upload_form(none) }}
 
 {% elif selected %}
 {% set t = selected %}
@@ -134,6 +178,7 @@
     <a class="btn" href="/admin/request-types">Back to the list</a>
   </div>
 </form>
+{{ icon_upload_form(t) }}
 
 <section class="card rt-editor" aria-labelledby="rt-questions">
   <h3 id="rt-questions" class="rt-title">Form questions for {{ t.name }}</h3>
@@ -251,7 +296,7 @@
       {% for t in types %}
       <tr>
         <td><a class="person-cell" href="/admin/request-types?type={{ t.id }}"><span class="person-name">{{ t.name }}</span>{% if t.description %}<span class="person-email">{{ t.description }}</span>{% endif %}</a></td>
-        <td class="users-teams">{{ icons[t.icon][0] if t.icon in icons else "General" }}</td>
+        <td>{{ kind_icon(t.icon, 22) }}<span class="sr-only">{{ icon_labels.get(t.icon or "", "General") }}</span></td>
         <td>{% for g in groups if g.id == t.approval_group_id %}{{ g.name }}{% else %}<span class="users-teams">None</span>{% endfor %}</td>
         <td>{{ t.pass_percent }}</td>
         <td>

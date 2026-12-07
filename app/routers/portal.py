@@ -490,17 +490,11 @@ def request_mailbox_change(
         raise HTTPException(status_code=400, detail="Choose a kind of request from the list")
     people = [(oid.strip()[:100], (target_name[i] if i < len(target_name) else "").strip()[:200]) for i, oid in enumerate(target_object_id)]
     people = [p for p in people if p[0]][: portal_mailbox.MAX_PEOPLE + 1]  # one over, so the form says it is too many
-    common = dict(
-        whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
-        owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(),
-        start_mode=portal_mailbox.LATER if start_mode == portal_mailbox.LATER else portal_mailbox.NOW,
+    rows = portal_mailbox.rows_for(
+        chosen, people, whose=whose, owner_object_id=owner_object_id, owner_name=owner_name, start_mode=start_mode,
         start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time,
+        full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1",
     )
-    rows = [
-        (AccessForm(**common, target_object_id=oid, target_name=name, full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1")
-         if access else ForwardingForm(**common, target_object_id=oid, target_name=name))
-        for oid, name in (people or [("", "")])
-    ]
     try:
         tickets = portal_mailbox.submit_rows(session, user, chosen, rows)
         for ticket in tickets:
