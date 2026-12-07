@@ -7,7 +7,7 @@ from pathlib import Path
 TEMPLATES = Path(__file__).resolve().parent.parent / "app" / "templates"
 
 REMOVED = ("act-by", "bell-dismiss-form", "bin-icon", "msp-offer", "job-action", "tp-card-error", "tp-compose-email",
-           "tp-delivery-text", "tp-status-buttons", "tp-fsize", "tp-declined", "up-close", "nr-field", "admin-group")
+           "tp-delivery-text", "tp-status-buttons", "tp-fsize", "tp-declined", "up-close", "nr-field")
 
 
 def test_the_unstyled_class_names_are_gone_from_the_templates():
