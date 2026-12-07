@@ -46,11 +46,13 @@ def test_the_mapping_covers_every_status_with_the_agreed_tones():
     assert status_tone("something_else") == "gray"  # an unknown stored value never breaks a page
 
 
-def test_the_filter_options_are_any_not_finished_then_each_status():
+def test_the_filter_options_are_the_statuses_of_the_chosen_side():
+    # #483: Active lists every unfinished status, Previous only Resolved and Closed; "Not finished" went with the switch.
     assert [label for _value, label in status_options()] == [
-        "Not finished", "New", "Open", "In progress", "Awaiting user", "Awaiting user · acknowledged", "Awaiting approval", "With supplier",
-        "With MSP", "Scheduled", "Resolved", "Closed",
+        "New", "Open", "In progress", "Awaiting user", "Awaiting user · acknowledged", "Awaiting approval", "With supplier",
+        "With MSP", "Scheduled",
     ]
+    assert [label for _value, label in status_options(previous=True)] == ["Resolved", "Closed"]
 
 
 # ---- Status filter ------------------------------------------------------------------------------------------
@@ -60,20 +62,20 @@ def test_each_status_option_returns_only_that_status(client, db_session):
     desk, category, _ = desk_agent(client, db_session)
     one_per_status(db_session, desk, category)
 
-    for status in TicketStatus:
-        page = client.get("/tickets", params={"status": status.value}).text
+    for status in TicketStatus:  # finished statuses live on the Previous side (#483)
+        page = client.get("/tickets", params={"status": status.value, "view": "previous" if status in FINISHED_STATUSES else ""}).text
         assert subjects(page) == [f"T-{status.value}"]
         assert "Showing 1 of 1" in page
 
 
-def test_not_finished_excludes_resolved_and_closed_and_any_returns_everything(client, db_session):
+def test_any_status_means_any_status_of_the_side_and_the_old_not_finished_link_is_active(client, db_session):
     desk, category, _ = desk_agent(client, db_session)
     one_per_status(db_session, desk, category)
 
-    active = set(subjects(client.get("/tickets", params={"status": "active"}).text))
-    assert active == {f"T-{s.value}" for s in TicketStatus if s not in FINISHED_STATUSES}
-    for blank in ({}, {"status": ""}):
-        assert len(subjects(client.get("/tickets", params=blank).text)) == len(TicketStatus)
+    unfinished = {f"T-{s.value}" for s in TicketStatus if s not in FINISHED_STATUSES}
+    for blank in ({}, {"status": ""}, {"status": "active"}, {"view": "active"}):  # `status=active` is the old "Not finished" link
+        assert set(subjects(client.get("/tickets", params=blank).text)) == unfinished
+    assert set(subjects(client.get("/tickets", params={"view": "previous", "status": ""}).text)) == {"T-resolved", "T-closed"}
 
 
 def test_the_status_filter_combines_with_team_search_and_mine(client, db_session):
@@ -124,7 +126,7 @@ def test_the_form_has_the_status_and_sort_controls(client, db_session):
     desk_agent(client, db_session)
     page = client.get("/tickets", params={"status": "with_msp", "sort": "breach"}).text
     assert '<option value="">Any status</option>' in page
-    assert '<option value="active">Not finished</option>' in page
+    assert "Not finished" not in page
     assert '<option value="with_msp" selected>With MSP</option>' in page
     assert '<option value="breach" selected>Time to breach</option>' in page
     assert '<option value="">Queue order</option>' in page
@@ -157,7 +159,7 @@ def test_sorted_by_breach_the_most_overdue_comes_first_then_soonest_then_no_cloc
 
     order = subjects(client.get("/tickets", params={"sort": "breach"}).text)
     assert order[:5] == ["B-overdue-most", "C-overdue-less", "D-soon", "U-untriaged", "E-later"]  # untriaged is not pinned
-    assert set(order[5:]) == {"F-paused", "G-no-target", "H-resolved"}  # no running clock: after every running one
+    assert set(order[5:]) == {"F-paused", "G-no-target"}  # no running clock: after every running one; finished ones are on Previous
 
 
 def test_the_default_order_is_unchanged_and_still_pins_untriaged(client, db_session):
@@ -211,7 +213,7 @@ def test_each_status_renders_its_label_and_tone_on_the_queue_and_the_ticket_head
     desk, category, _ = desk_agent(client, db_session)
     tickets = one_per_status(db_session, desk, category)
 
-    queue = client.get("/tickets").text
+    queue = client.get("/tickets").text + client.get("/tickets", params={"view": "previous"}).text  # both sides (#483)
     for status, ticket in tickets.items():
         chip = f'<span class="chip t-{STATUS_TONES[status]}">{STATUS_LABELS[status]}</span>'
         assert chip in queue

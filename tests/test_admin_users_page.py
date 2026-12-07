@@ -367,7 +367,7 @@ def test_at_a_glance_facts_are_right_and_each_link_goes_where_it_says(client, db
     html = page(client, agent.id)
     glance = glance_of(html)
     assert glance["open_tickets"].startswith("2 open tickets")
-    assert fact_href(html, "open_tickets") == f"/tickets?assignee={agent.id}&status=active"
+    assert fact_href(html, "open_tickets") == f"/tickets?assignee={agent.id}"  # Active is the queue's default side (#483)
     assert glance["raised"].startswith("2 tickets")
     assert fact_href(html, "raised") == f"/tickets?requester={agent.id}"
     assert "by Microsoft" in glance["last_sign_in"]  # the newest sign-in, not the older password one

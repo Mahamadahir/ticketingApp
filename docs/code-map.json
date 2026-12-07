@@ -238,7 +238,6 @@
         "app.models",
         "app.permissions",
         "app.sessions",
-        "app.status_display",
         "app.templating"
       ],
       "module": "app.admin_people",
@@ -3616,6 +3615,7 @@
         "tests/test_presence.py",
         "tests/test_problem_reviews.py",
         "tests/test_public_surface.py",
+        "tests/test_queue_active_previous.py",
         "tests/test_queue_page.py",
         "tests/test_queue_requester_assignee_sort.py",
         "tests/test_queue_status_sort.py",
@@ -4291,6 +4291,7 @@
       "tests": [
         "tests/test_hardening.py",
         "tests/test_pagination_and_limits.py",
+        "tests/test_queue_active_previous.py",
         "tests/test_queue_live_filters.py",
         "tests/test_queue_requester_assignee_sort.py",
         "tests/test_queue_status_sort.py",
@@ -7268,6 +7269,7 @@
       "summary": "",
       "tables": [],
       "tests": [
+        "tests/test_queue_active_previous.py",
         "tests/test_queue_live_filters.py",
         "tests/test_queue_requester_assignee_sort.py",
         "tests/test_queue_status_sort.py",
@@ -7675,6 +7677,7 @@
         "default_review_date",
         "describe_priority",
         "due_date_is_target",
+        "finished_order",
         "follow_type_change",
         "has_sla",
         "header_sla",
@@ -7854,7 +7857,6 @@
         "status_tone"
       ],
       "imported_by": [
-        "app.admin_people",
         "app.merging",
         "app.routers.tickets",
         "app.team_activity",
@@ -7869,6 +7871,7 @@
       "tables": [],
       "tests": [
         "tests/test_acknowledged_backstop.py",
+        "tests/test_queue_active_previous.py",
         "tests/test_queue_status_sort.py"
       ]
     },
@@ -9997,6 +10000,7 @@
     "tests/test_problem_review_migration.py",
     "tests/test_problem_reviews.py",
     "tests/test_public_surface.py",
+    "tests/test_queue_active_previous.py",
     "tests/test_queue_live_filters.py",
     "tests/test_queue_page.py",
     "tests/test_queue_requester_assignee_sort.py",
