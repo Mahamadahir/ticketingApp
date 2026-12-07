@@ -2,7 +2,8 @@
 {% block title %}Admin: Email templates{% endblock %}
 {% block content %}
 {% from "_page_macros.html" import page_head, page_help %}
-{# 9L: the templates listed by audience. The wording is edited on its own page, /admin/email-templates/<key>. #}
+{# 9L: the templates listed by audience. The wording is edited on its own page, /admin/email-templates/<key>, which also has the template's full description;
+   the list shows one line each. #}
 {{ page_head("Email templates", "The wording of the emails the app sends by itself, by who they go to.") }}
 {% call page_help("How email templates work") %}
   <p>
@@ -23,7 +24,7 @@
         {% for r in group.rows %}
         <tr>
           <td><a href="/admin/email-templates/{{ r.defn.key }}"><strong>{{ r.defn.label }}</strong></a></td>
-          <td class="muted">{{ r.defn.description }}</td>
+          <td class="muted tpl-summary">{{ r.defn.list_summary }}</td>
           <td>{% if r.customised %}<span class="chip t-amber">Changed</span>{% else %}<span class="chip t-gray">Default</span>{% endif %}</td>
           <td><a class="btn" href="/admin/email-templates/{{ r.defn.key }}">Edit<span class="sr-only"> {{ r.defn.label }}</span></a></td>
         </tr>

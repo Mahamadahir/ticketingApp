@@ -6,7 +6,13 @@
    reset route, and the preview (htmx, as before) sits beside the editor on a wide screen and below it on a narrow one. #}
 <p class="pp-crumb"><a href="/admin/email-templates">&larr; Email templates</a></p>
 {% set head_title %}{{ defn.label }}{% if customised %} <span class="chip t-amber">Changed from the default</span>{% endif %}{% endset %}
+{# A short description is the lede; a long one is the one-line summary with the full text in a page_help. #}
+{% if defn.long_description %}
+{{ page_head(head_title, defn.list_summary) }}
+{% call page_help("What this email is for") %}<p>{{ defn.description }}</p>{% endcall %}
+{% else %}
 {{ page_head(head_title, defn.description) }}
+{% endif %}
 
 <div class="tpl-editor">
   <form method="post" action="/admin/email-templates/{{ defn.key }}" id="tpl-{{ defn.key }}" class="card tpl-form"
