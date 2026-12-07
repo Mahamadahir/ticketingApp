@@ -13,7 +13,7 @@
         {% else %}
         <div class="tp-file-main">
           <span class="tp-fname">{{ f.name }}</span>
-          <p class="tp-file-meta muted small"><span class="tp-fsize">{{ f.attachment.size|file_size }}</span> &middot; {% if f.attachment.display_name %}Arrived as {{ f.attachment.filename }} &middot; {% endif %}{{ f.who }} &middot; {{ f.attachment.created_at|local_time }}{% if f.copies > 1 %} &middot; sent {{ f.copies }} times{% endif %}</p>
+          <p class="tp-file-meta muted small">{{ f.attachment.size|file_size }} &middot; {% if f.attachment.display_name %}Arrived as {{ f.attachment.filename }} &middot; {% endif %}{{ f.who }} &middot; {{ f.attachment.created_at|local_time }}{% if f.copies > 1 %} &middot; sent {{ f.copies }} times{% endif %}</p>
         </div>
         <span class="tp-factions">
             <a class="icon-btn tp-pencil" href="/attachments/{{ f.attachment.id }}" hx-boost="false" target="_blank" rel="noopener" aria-label="View {{ f.name }}" title="View">

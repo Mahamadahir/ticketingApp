@@ -38,8 +38,12 @@
 {% else %}
 <p class="note">None set. They cannot sign in during an outage until one is.</p>
 {% endif %}
-<form method="post" action="/admin/users/{{ person.id }}/emergency-password" onsubmit="return confirm('{{ 'Reset the emergency password? The old one stops working at once.' if v.emergency_has else 'Set an emergency password? Reloading this page afterwards makes a new one.' }}')">
+{% set ep_title = "Reset the emergency password?" if v.emergency_has else "Set an emergency password?" %}
+{% set ep_text = "The old one stops working at once." if v.emergency_has else "Reloading this page afterwards makes a new one." %}
+<form method="post" action="/admin/users/{{ person.id }}/emergency-password" data-confirm-title="{{ ep_title }}" data-confirm-text="{{ ep_text }}" data-confirm-button="{{ 'Reset' if v.emergency_has else 'Set' }}">
   <button type="submit" class="btn">{{ "Reset" if v.emergency_has else "Set" }} emergency password</button>
+  <noscript><p class="note">{{ ep_title }} {{ ep_text }}</p></noscript>
 </form>
+{% include "_confirm_dialog.html" %}
 </div>
 {% endif %}

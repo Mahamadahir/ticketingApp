@@ -212,3 +212,31 @@ def test_break_points_escapes_the_value_before_adding_break_opportunities():
     from app.templating import _break_points
 
     assert str(_break_points("<b>a/b</b>")) == "&lt;b&gt;a/<wbr>b&lt;/<wbr>b&gt;"
+
+
+def test_email_templates_list_shows_one_short_line_each_and_the_editor_the_full_text(client, db_session):
+    """#468: the list holds a one-line summary per template; the editor page holds the full description."""
+    from html import escape as html_escape
+
+    from app.email_templates import REGISTRY
+
+    def escape(s):  # Jinja writes an apostrophe as &#39;
+        return html_escape(s).replace("&#x27;", "&#39;")
+
+    admin(client, db_session)
+    page = client.get("/admin/email-templates").text
+    assert page.count('class="muted tpl-summary"') == len(REGISTRY)
+    for defn in REGISTRY.values():
+        assert 0 < len(defn.list_summary) <= 100, defn.key
+        assert defn.summary or not defn.has_more, defn.key  # a long description always has its own summary
+        assert escape(defn.list_summary) in page and (not defn.has_more or escape(defn.description) not in page), defn.key
+    assert "table-box" in page and "<th>What it is for</th>" in page and "/admin/email-templates/resolution" in page
+    long_key = "mailbox_started_requester"
+    long_defn = REGISTRY[long_key]
+    assert long_defn.has_more and long_defn.long_description
+    editor = client.get(f"/admin/email-templates/{long_key}").text
+    assert "page-help" in editor and "What this email is for" in editor
+    assert escape(long_defn.description) in editor and escape(long_defn.list_summary) in editor
+    short = REGISTRY["approval_approved"]
+    editor = client.get("/admin/email-templates/approval_approved").text
+    assert escape(short.description) in editor and "What this email is for" not in editor
