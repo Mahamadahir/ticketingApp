@@ -513,12 +513,12 @@ def test_a_negative_reaction_shows_the_chip_on_the_ticket_and_in_the_queue_until
     agent_page(client, db_session)
 
     assert "Negative reaction" in client.get(f"/tickets/{resolved.number}").text
-    assert "Negative reaction" in client.get("/tickets").text
+    assert "Negative reaction" in client.get("/tickets", params={"view": "previous"}).text  # the ticket is Resolved (#483)
 
     dismissed = client.post(f"/tickets/{resolved.number}/reactions/dismiss")
 
     assert dismissed.status_code == 200 and "Negative reaction" not in dismissed.text.split('id="thread"')[0]
-    assert "Negative reaction" not in client.get("/tickets").text
+    assert "Negative reaction" not in client.get("/tickets", params={"view": "previous"}).text
     [row] = rows(db_session)
     assert row.dismissed_at is not None and row.dismissed_by_id is not None and row.removed_at is None
 
