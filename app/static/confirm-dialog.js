@@ -1,7 +1,7 @@
 /* The confirmation dialog for choices that cannot be undone (#471, docs/ui.md "Modal").
    A form carries data-confirm-title, data-confirm-text and data-confirm-button; this opens
    the page's dialog.mb-dialog#cd-dialog (_confirm_dialog.html) instead of the browser's
-   confirm(). Without scripts the form posts as it always did and the same warning shows
+   pop-up. Without scripts the form posts as it always did and the same warning shows
    beside the button (a noscript note). One listener on the document, so a form swapped in
    by htmx works too. */
 (function () {

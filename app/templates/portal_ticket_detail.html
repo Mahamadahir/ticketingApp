@@ -219,9 +219,11 @@
   {% if can_withdraw %}
   <div class="card rq-card">
     <h2>Changed your mind?</h2>
-    <form method="post" action="/portal/{{ ticket.number }}/withdraw" onsubmit="return confirm('Withdraw this request? It will be closed and cannot be reopened.')">
+    <form method="post" action="/portal/{{ ticket.number }}/withdraw" class="rq-withdraw" data-confirm-title="Withdraw this request?" data-confirm-text="It will be closed and cannot be reopened." data-confirm-button="Withdraw">
       <button type="submit" class="btn btn-danger">Withdraw this request</button>
+      <noscript><p class="note">Withdraw this request? It will be closed and cannot be reopened.</p></noscript>
     </form>
+    {% include "_confirm_dialog.html" %}
   </div>
   {% endif %}
 
