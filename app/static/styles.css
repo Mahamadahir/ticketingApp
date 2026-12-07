@@ -674,6 +674,13 @@ th { color: var(--muted); font-weight: 600; }
 }
 .admin-quick a:hover { color: var(--accent); }
 
+/* #412 item 14 */
+.report-index { max-width: 760px; }
+.report-list a { gap: 16px; }
+.report-link-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.report-name { font-weight: 600; }
+.report-summary { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+
 /* Where the sidebar wraps above the page (it needs 220px beside 560px), it stacks: no fixed height, and the menu opens downward. */
 @media (max-width: 800px) {
   .sidebar { position: static; height: auto; max-width: none; flex-basis: 100%; }

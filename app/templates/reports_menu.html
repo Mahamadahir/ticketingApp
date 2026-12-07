@@ -2,10 +2,15 @@
 {% block title %}Reports{% endblock %}
 {% block content %}
 {% from "_page_macros.html" import page_head %}
+{% from "_status_macros.html" import status_card %}
 {{ page_head("Reports", "Figures cover the tickets in the teams you can see. Each report has a date range, filters and a CSV download.") }}
-<ul>
-  {% for r in reports %}
-  <li><a href="/reports/{{ r.key }}">{{ r.title }}</a>: {{ r.summary }}</li>
-  {% endfor %}
-</ul>
+<div class="report-index">
+  {% call status_card("Available reports", none, "gray", "reports-title") %}
+  <ul class="admin-quick report-list">
+    {% for r in reports %}
+    <li><a href="/reports/{{ r.key }}"><span class="report-link-text"><span class="report-name">{{ r.title }}</span><span class="report-summary">{{ r.summary }}</span></span> <span aria-hidden="true">&rsaquo;</span></a></li>
+    {% endfor %}
+  </ul>
+  {% endcall %}
+</div>
 {% endblock %}
