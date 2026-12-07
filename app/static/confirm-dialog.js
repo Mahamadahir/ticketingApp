@@ -13,7 +13,6 @@
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (!form || !form.hasAttribute || !form.hasAttribute("data-confirm-text")) { return; }
-    if (form.getAttribute("data-confirmed") === "1") { return; }
     var dialog = document.getElementById("cd-dialog");
     if (!dialog || typeof dialog.showModal !== "function") { return; }
     event.preventDefault();
@@ -33,7 +32,6 @@
     if (button.id === "cd-dialog-confirm" && dialog._form) {
       var form = dialog._form;
       dialog._form = null;
-      form.setAttribute("data-confirmed", "1");
       dialog.close();
       form.submit();
     } else if (button.id === "cd-dialog-cancel") {
