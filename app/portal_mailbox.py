@@ -37,6 +37,7 @@ from app.models import (
 )
 from app.people_directory import DirectoryError, Person, resolve
 from app.raising import MAX_SUBJECT_LENGTH, RaiseError, raise_ticket
+from app.reply_channel import PORTAL
 from app.request_types import offers_someone_elses
 from app.settings_store import MAILBOX_CHANGE_MAX_DAYS, count_setting
 from app.time_zones import MomentError, format_moment, parse_local_moment, zone_for_user
@@ -476,15 +477,17 @@ def prepare(
 
 def submit_rows(
     session: Session, user: User, request_type: RequestType, rows: list[ForwardingForm], now: Optional[datetime] = None,
+    channel: str = PORTAL,
 ) -> list[Ticket]:
     """Checks every row (`prepare`), insists on the confirmations (ConfirmAccess, with every row's warning), and raises
     one request for each group of rows (self-triaged; someone else's mailbox goes through approval, once for each request; the portal's
-    rows all share one window, so it is one group). Raises MailboxFormError with nothing written. Does not commit; on any refusal the caller rolls back."""
+    rows all share one window, so it is one group). `channel` is where the person is: the portal, or Teams (#454: the same checks and the same
+    request, raised as a Teams one). Raises MailboxFormError with nothing written. Does not commit; on any refusal the caller rolls back."""
     prepared = prepare(session, user, request_type, rows, now)
     if prepared.warnings:
         raise warning_error(prepared.warnings, len(rows), "Person")
     try:
-        tickets = [_write_group(session, user, request_type, group, prepared.zone) for group in prepared.groups]
+        tickets = [_write_group(session, user, request_type, group, prepared.zone, channel) for group in prepared.groups]
     except RaiseError as error:
         raise MailboxFormError(str(error))
     except MailboxChangeError as error:
@@ -498,7 +501,9 @@ def _names(people: list[str]) -> str:
     return unique[0] if len(unique) == 1 else ", ".join(unique[:-1]) + " and " + unique[-1]
 
 
-def _write_group(session: Session, user: User, request_type: RequestType, group: RequestGroup, zone: str) -> Ticket:
+def _write_group(
+    session: Session, user: User, request_type: RequestType, group: RequestGroup, zone: str, channel: str = PORTAL,
+) -> Ticket:
     """One request for one group of rows: the ticket (raised like any portal request) and a change for each person and kind."""
     forwarding = request_type.mailbox_action == "forwarding"
     owner = None if group.own else group.owner
@@ -533,7 +538,7 @@ def _write_group(session: Session, user: User, request_type: RequestType, group:
 
     ticket = raise_ticket(
         session, user, subject=subject, description=description, request_type=request_type,
-        after_create=write_changes if owner is not None else None,
+        after_create=write_changes if owner is not None else None, channel=channel,
     )
     session.flush()
     if owner is not None:
@@ -541,6 +546,26 @@ def _write_group(session: Session, user: User, request_type: RequestType, group:
     else:
         write_changes(ticket)
     return ticket
+
+
+def rows_for(
+    request_type: RequestType, people: list[tuple[str, str]], *, whose: str = MINE, owner_object_id: str = "", owner_name: str = "",
+    start_mode: str = NOW, start_date: str = "", start_time: str = "", end_date: str = "", end_time: str = "",
+    full_access: bool = False, send_as: bool = False, confirm_access: bool = False,
+) -> list[ForwardingForm]:
+    """The rows of a form as the portal and the Teams bot both read it: one row for each person, (object id, name) as typed, every row
+    with the one window and the one mailbox. No person at all is one empty row (the person is then the requester, for someone else's
+    mailbox). Strings are used as given: `prepare` checks them."""
+    access = request_type.mailbox_action in ACCESS_ACTIONS
+    common = dict(
+        whose=OTHER if whose == OTHER else MINE, owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(),
+        start_mode=LATER if start_mode == LATER else NOW, start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time,
+    )
+    return [
+        (AccessForm(**common, target_object_id=oid, target_name=name, full_access=full_access, send_as=send_as, confirm_access=confirm_access)
+         if access else ForwardingForm(**common, target_object_id=oid, target_name=name))
+        for oid, name in (people or [("", "")])
+    ]
 
 
 def submit_forwarding(
