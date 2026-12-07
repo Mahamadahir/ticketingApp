@@ -1361,23 +1361,18 @@ html.act-open { overflow: hidden; }
 .mb-blocks { display: flex; flex-direction: column; gap: 12px; }
 .mb-block { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .mb-block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px 14px; min-width: 0; }
-.mb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.mb-label { font-size: 13px; font-weight: 600; color: var(--muted); }
-.mb-hint { font-size: 13px; color: var(--muted); }
 .mb-inline { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; }
 .mb-inline > * { min-width: 0; }
 .mb-inline input[type="date"] { flex: 1 1 110px; }
 .mb-block .mb-chosen { gap: 4px 10px; }
 .mb-block .mb-chosen .btn { padding: 2px 10px; min-height: 0; font-size: 13px; }
-.mb-field select, .mb-field input[type="date"], .mb-field input[type="search"] { max-width: 100%; }
 .mb-search { display: flex; flex-direction: column; gap: 4px; }
 .mb-search[hidden], .mb-remove[hidden] { display: none; }
 .mb-search .mb-q { width: 100%; }
 /* "Now" needs no start date or time; they stay in the form (posted by position) but are not shown. */
 .mb-inline:has(.mb-start-mode option[value="now"]:checked) .mb-start-at { display: none; }
 .mb-add { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0; }
-.mb-add .mb-hint { margin: 0; }
+.mb-add .field-hint { margin: 0; font-size: 13px; }
 .mb-check { border: 1px solid var(--accent); border-radius: var(--radius); overflow: hidden; }
 .mb-check-head { margin: 0; padding: 10px 16px; background: var(--accent-soft); font-size: 16px; font-weight: 700; }
 .mb-check-body { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -1387,6 +1382,14 @@ html.act-open { overflow: hidden; }
 .mb-warnings { border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-bg); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
 .mb-warnings p { margin: 0; }
 .mb-check[hidden] { display: none; }
+/* #412 item 10: the card's fields are .form-grid / .field (docs/ui.md): the long ones (the person picker, the copy note, the
+   How you confirmed note) span the row, the dates, times and the choice sit side by side. */
+.mb-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px 14px; margin: 0; }
+.mb-grid .field-narrow { max-width: 260px; }
+.mb-inline select, .mb-inline input { font-size: 14px; font-weight: 500; color: var(--text); }
+.mb-form .page-help { margin: 0; }
+.mb-note-grid { margin: 0; }
+.mb-picker .mb-chosen, .mb-picker .mb-q { font-size: 14px; font-weight: 500; color: var(--text); }
 
 /* The people chips on the portal's mailbox forms (#397). */
 .mb-fieldset .mb-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
