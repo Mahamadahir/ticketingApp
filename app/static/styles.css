@@ -239,6 +239,7 @@ label { cursor: pointer; }
 .ns-channel-note { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; }
 .ns-check { display: inline-flex; padding: 6px; }
 .ns-none { color: var(--muted); }
+.ns-table-box { margin: 0 0 16px; }
 
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 2px; gap: 2px; }
 .segmented > a, .segmented > button {

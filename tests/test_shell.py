@@ -456,9 +456,9 @@ def test_sign_out_from_the_menu_ends_the_session(client, db_session):
     assert client.get("/tickets", follow_redirects=False).status_code in (302, 303, 307, 401)
 
 
-def test_the_appearance_link_lands_on_the_appearance_fieldset(client, db_session):
+def test_the_appearance_link_lands_on_the_appearance_section(client, db_session):
     agent(client, db_session)
-    assert '<fieldset id="appearance">' in client.get("/settings/notifications").text
+    assert 'id="appearance"' in client.get("/settings/notifications").text
 
 
 def test_the_sidebar_is_fixed_to_the_viewport_and_only_its_navigation_scrolls():
