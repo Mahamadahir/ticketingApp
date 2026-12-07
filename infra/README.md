@@ -244,7 +244,7 @@ executions.
 ### Role assignments
 
 The templates give each app identity AcrPull on the registry, Key Vault Secrets
-User on each of its own secrets, and the two Storage Blob roles. The worker alone also gets a custom role,
+User on each of its own secrets, and the two Storage Blob roles. The web app and the worker also get a custom role,
 **Ticketing blob version deleter (`<environment>`)**, holding the single data action
 `Microsoft.Storage/storageAccounts/blobServices/containers/blobs/deleteBlobVersion/action` (`modules/storage.bicep`):
 `AzureBlobStorage.delete` removes a file's old versions, which Storage Blob Data Contributor does not allow. Both the
@@ -266,21 +266,23 @@ Automation account, and one that is not Azure RBAC (the Automation identity's Ex
 Privileged Role Administrator). Both are described under "Mailbox changes: the Automation account", below.
 
 **The hand-made staging role (7 Dec 2026, issue #462).** Staging already has a role by this name, and an assignment of it
-to the worker, made by hand. The template uses exactly the same name with a different definition id, so deploying over
-the hand-made role fails with a role name conflict, and its assignment would fail as already existing. Before the first
-`ASSIGN_ROLES=true` deploy that includes this change, delete the assignment and then the role (a role in use cannot be
-deleted). Staging only; production never had one.
+to the web app and the worker, made by hand. The template uses exactly the same name with a different definition id, so
+deploying over the hand-made role fails with a role name conflict, and its assignments would fail as already existing.
+Before the first `ASSIGN_ROLES=true` deploy that includes this change, delete both assignments (web and worker) and
+then the role (a role in use cannot be deleted). Staging only; production never had one.
 
 ```powershell
 $sub = az account show --query id -o tsv
 $sa = az storage account list -g rg-ticketing-staging --query "[0].id" -o tsv
 $worker = az identity list -g rg-ticketing-staging --query "[?ends_with(name,'-worker')].principalId | [0]" -o tsv
+$web = az identity list -g rg-ticketing-staging --query "[?ends_with(name,'-web')].principalId | [0]" -o tsv
 az role assignment delete --assignee $worker --role "Ticketing blob version deleter (staging)" --scope $sa
+az role assignment delete --assignee $web --role "Ticketing blob version deleter (staging)" --scope $sa
 az role definition delete --name "Ticketing blob version deleter (staging)" --scope /subscriptions/$sub/resourceGroups/rg-ticketing-staging
 ```
 
 (The hand-made role's id is `c5eed4fb-004c-49bf-b149-7fce298cc15c`; `--name` accepts it too.) Until the deploy runs, the
-worker cannot delete old versions and `blob-cleanup` fails and retries hourly, so deploy straight after. A deterministic
+web app and the worker cannot delete old versions and `blob-cleanup` fails and retries hourly, so deploy straight after. A deterministic
 id that imports the hand-made definition was rejected: the hand-made assignment has a random id and would still
 conflict, the staging id cannot be written into a template production shares, and an import cannot be shown to work
 without deploying.
@@ -290,7 +292,8 @@ Control Administrator** on the group, restricted with the condition "Allow user
 to only assign selected roles to selected principals" to AcrPull, AcrPush, Key
 Vault Secrets User, Storage Blob Data Contributor, Storage Blob Delegator and the custom Ticketing blob version
 deleter role (the condition can only name a role that exists, so the first deploy that creates the definition is the
-Owner's, and its id is added to the condition afterwards). **The pipeline route does not cover the role definition itself:** every `ASSIGN_ROLES=true` deploy writes `Microsoft.Authorization/roleDefinitions`, which Role Based Access Control Administrator cannot do (no `roleDefinitions/write`; verify against Microsoft's role reference). So either keep `ASSIGN_ROLES=true` deploys with Owner, or give the pipeline a second grant that can write role definitions on the group (plus Automation Job Operator once the mailbox
+Owner's, and its id is added to the condition afterwards). **The pipeline route does not cover the role definition itself:** every `ASSIGN_ROLES=true` deploy writes `Microsoft.Authorization/roleDefinitions`, which Role Based Access Control Administrator cannot do (its actions are `roleAssignments/write` and `delete`, `*/read` and `Microsoft.Support/*`, with no
+`roleDefinitions/write`; see [Microsoft's built-in roles](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#role-based-access-control-administrator)). So either keep `ASSIGN_ROLES=true` deploys with Owner, or give the pipeline a second grant that can write role definitions on the group (plus Automation Job Operator once the mailbox
 switch is on; so it cannot grant itself Owner), then set the `ASSIGN_ROLES` variable to `true`
 in the GitHub Environment. An Owner grant made with the portal's default
 condition cannot give out that role; the subscription's Owner has to.

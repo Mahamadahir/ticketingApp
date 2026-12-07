@@ -161,7 +161,7 @@ class BlobStorage:
         so deleting only the current blob would leave the file readable as a previous version; each one is deleted by
         its version id. Deleting a previous version needs the data action
         Microsoft.Storage/storageAccounts/blobServices/containers/blobs/deleteBlobVersion/action, which Storage Blob Data
-        Contributor lacks; the worker's identity gets it from a custom role (infra/modules/storage.bicep, the version
+        Contributor lacks; the web and worker identities get it from a custom role (infra/modules/storage.bicep, the version
         deleter role; infra/README.md, "Role assignments"). Without it the version delete fails and blob-cleanup retries.
         What Azure's soft delete then keeps for its retention days is outside the app's reach."""
         from azure.core.exceptions import ResourceNotFoundError

@@ -12,7 +12,7 @@ param containerName string
 param coolAfterDays int = 365
 @description('Principal ids of the identities that read and write attachments. Only apps that handle files belong here.')
 param accessPrincipalIds array
-@description('Principal ids of the identities that may delete old blob versions (deleteBlobVersion). Only the worker: it runs blob-cleanup and the anonymisation purge. Empty creates no custom role.')
+@description('Principal ids of the identities that may delete old blob versions (deleteBlobVersion). The web app (deletes during a request) and the worker (blob-cleanup, the anonymisation purge). Empty creates no custom role.')
 param versionDeleterPrincipalIds array = []
 @description('Display name of the custom role. Unique in the tenant, so it includes the environment, e.g. "Ticketing blob version deleter (staging)".')
 param versionDeleterRoleName string
