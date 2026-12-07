@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Reports{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head %}
-{% from "_status_macros.html" import status_card %}
+{% from "_page_macros.html" import page_head, status_card %}
 {{ page_head("Reports", "Figures cover the tickets in the teams you can see. Each report has a date range, filters and a CSV download.") }}
 <div class="report-index">
   {% call status_card("Available reports", none, "gray", "reports-title") %}

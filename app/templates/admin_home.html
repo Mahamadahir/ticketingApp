@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head %}
-{% from "_status_macros.html" import status_card %}
+{% from "_page_macros.html" import page_head, status_card %}
 {# The admin home (9H): built by app/admin_home.py, limited to the admin pages this person may open. #}
 {{ page_head("Admin", "What needs a look first, then everything you can set up.") }}
 

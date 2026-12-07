@@ -102,3 +102,14 @@ def test_the_request_type_editor_and_the_msp_title(client, super_admin, db_sessi
     head = page_head_of(html)
     assert head is not None and "<h1>New starter</h1>" in head and 'class="page-actions"' in head
     assert "<h1>MSP mail</h1>" in client.get("/msp-mail").text
+
+
+def test_status_card_lives_in_page_macros_and_the_old_file_is_gone():
+    """#485: status_card is one more page macro in _page_macros.html; no template imports _status_macros.html."""
+    from pathlib import Path
+
+    templates = Path(__file__).resolve().parent.parent / "app" / "templates"
+    assert not (templates / "_status_macros.html").exists()
+    assert "{% macro status_card(" in (templates / "_page_macros.html").read_text(encoding="utf-8")
+    for path in templates.rglob("*.html"):
+        assert "_status_macros" not in path.read_text(encoding="utf-8"), f"{path.name} still names _status_macros.html"

@@ -23,3 +23,19 @@
   <div class="page-help-body">{{ caller() }}</div>
 </details>
 {% endmacro %}
+
+{# The status card (#440): one frame for a page that reports the state of something (Mail intake, Outage mode, the Admin
+   home). The title sits on the left, the chip (when there is one) on the right, then the body, which is the call body:
+   {% call status_card("Subscription", "Healthy", "green", "in-sub") %} ...body... {% endcall %}
+   `tone` is a chip tone (green, amber, red, gray, blue). `card_id` is the id of the heading, which names the section.
+   Put the cards in `<div class="status-grid">`. See "Status card" in docs/ui.md. Import with:
+   {% from "_page_macros.html" import status_card %} #}
+{% macro status_card(title, chip_text=none, tone="gray", card_id=none) %}
+<section class="card status-card"{% if card_id %} aria-labelledby="{{ card_id }}"{% endif %}>
+  <div class="card-header">
+    <h2{% if card_id %} id="{{ card_id }}"{% endif %}>{{ title }}</h2>
+    {% if chip_text %}<span class="chip t-{{ tone }}">{{ chip_text }}</span>{% endif %}
+  </div>
+  <div class="status-body">{{ caller() }}</div>
+</section>
+{% endmacro %}
