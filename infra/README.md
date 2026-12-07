@@ -290,7 +290,7 @@ Control Administrator** on the group, restricted with the condition "Allow user
 to only assign selected roles to selected principals" to AcrPull, AcrPush, Key
 Vault Secrets User, Storage Blob Data Contributor, Storage Blob Delegator and the custom Ticketing blob version
 deleter role (the condition can only name a role that exists, so the first deploy that creates the definition is the
-Owner's, and its id is added to the condition afterwards) (plus Automation Job Operator once the mailbox
+Owner's, and its id is added to the condition afterwards). **The pipeline route does not cover the role definition itself:** every `ASSIGN_ROLES=true` deploy writes `Microsoft.Authorization/roleDefinitions`, which Role Based Access Control Administrator cannot do (no `roleDefinitions/write`; verify against Microsoft's role reference). So either keep `ASSIGN_ROLES=true` deploys with Owner, or give the pipeline a second grant that can write role definitions on the group (plus Automation Job Operator once the mailbox
 switch is on; so it cannot grant itself Owner), then set the `ASSIGN_ROLES` variable to `true`
 in the GitHub Environment. An Owner grant made with the portal's default
 condition cannot give out that role; the subscription's Owner has to.

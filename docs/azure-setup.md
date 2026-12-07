@@ -419,7 +419,7 @@ Everything below can only be proved here. Tick each, note the date, and say what
       with `ASSIGN_ROLES=true`; the role "Ticketing blob version deleter (staging)" must then exist once, assigned to the
       worker only. Anonymise a test requester whose file has an older version (upload, then overwrite) and check
       `blob-cleanup` succeeds with no `OperationNotAllowedOnAutomaticSnapshot` and no version of the blob is left. The link
-      between that error and the missing permission was an inference: record whether the role alone cured it:
+      between that error and the missing permission was an inference: record whether the role alone cured it here. Date and what you saw:
 - [ ] Forwarded headers: the HTTPS-only cookie works, and a forged `X-Forwarded-For` is
       recorded with the real address.
 - [ ] A failed rollout leaves the old revision serving; rollback by re-running on the earlier commit.
