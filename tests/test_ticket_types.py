@@ -150,9 +150,9 @@ def test_the_ticket_page_shows_due_and_required_by_only_on_a_service_request(cli
     request = worked(db_session, team, SR, due_on=datetime.now(timezone.utc).date() + timedelta(days=5))
     incident = worked(db_session, team, INC)
 
-    assert "<dt>Due</dt>" in client.get(f"/tickets/{request.number}").text
+    assert "<dt>Due<small" in client.get(f"/tickets/{request.number}").text  # a set Due date has its rule under the label (#441)
     page = client.get(f"/tickets/{incident.number}").text
-    assert "<dt>Due</dt>" not in page and "<dt>Required by</dt>" not in page
+    assert "<dt>Due" not in page and "<dt>Due</dt>" not in page and "<dt>Required by</dt>" not in page
     assert "Scheduled needs a date: Due" not in client.get(f"/tickets/{incident.number}?edit=status").text
     assert "Scheduled for" in client.get(f"/tickets/{incident.number}?edit=status").text
 
@@ -326,8 +326,8 @@ def test_the_clock_pauses_while_scheduled_and_the_deadline_moves_by_the_paused_t
     db_session.refresh(ticket)
     assert sla.sla_view(ticket, datetime.now(timezone.utc), 25).state == "paused"
     row = {r.label: r for r in sla.sla_rows(ticket, datetime.now(timezone.utc), 25)}["Resolution"]
-    assert row.text == f"Paused · scheduled for {datetime.fromisoformat(day(3)):%d %b %Y}"
-    assert sla.queue_sla(ticket, sla.sla_view(ticket, datetime.now(timezone.utc), 25), datetime.now(timezone.utc)).text == row.text
+    assert row.text == "Paused" and row.title == f"Paused · scheduled for {datetime.fromisoformat(day(3)):%d %b %Y}"
+    assert sla.queue_sla(ticket, sla.sla_view(ticket, datetime.now(timezone.utc), 25), datetime.now(timezone.utc)).text == row.title
 
     ticket.sla_paused_at -= timedelta(days=3)  # as if it had been Scheduled for three days
     db_session.add(ticket)
