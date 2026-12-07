@@ -10072,6 +10072,7 @@
     "tests/test_tp_cards.py",
     "tests/test_treat_as_empty.py",
     "tests/test_triage.py",
+    "tests/test_unused_template_classes.py",
     "tests/test_visibility.py",
     "tests/test_wiring_3f.py",
     "tests/test_with_supplier.py",
