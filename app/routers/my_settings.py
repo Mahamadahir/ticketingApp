@@ -56,11 +56,14 @@ def notification_settings(
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
+    choices = choices_for(session, user)
+    used = {channel for _event, options in choices for channel, _on in options}
     return templates.TemplateResponse(
         request,
         "my_notification_settings.html",
         {
-            "user": user, "choices": choices_for(session, user), "channels": _channels(session, user), "saved": saved,
+            "user": user, "choices": choices, "channels": _channels(session, user), "saved": saved,
+            "channel_order": [channel for channel in CHANNELS if channel in used],
             "is_agent": user.role in AGENT_ROLES, "can_have_emergency_password": emergency.may_hold_one(user), "default_delay": default_teams_delay(session),
             "max_delay": MAX_TEAMS_DELAY_MINUTES, "show_teams_replies": settings.teams_bot_configured,
             "zone": zone_for_user(session, user), "zone_choices": zone_choices(),
