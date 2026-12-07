@@ -11,7 +11,7 @@ from app.approval_groups import set_notice
 from app.config import settings
 from app.main import app
 from app.models import ApprovalGroup, Attachment, AuditLog, Message, RequestType, Ticket, TicketStatus, User
-from app.request_icons import ICONS, icon_path
+from app.request_icons import ICONS, icon_markup
 from app.request_questions import add_question
 from app.request_types import (
     DEFAULT_APPROVAL_NOTICE,
@@ -74,7 +74,7 @@ def test_the_problem_card_is_first_and_every_active_kind_follows_with_its_icon_a
     assert titles == ["Something is not working", "Mailbox access", "Plain thing"]
     assert page.index("Something is not working") < page.index('<span class="kind-title">Mailbox access</span>') < page.index('<span class="kind-title">Plain thing</span>')
     assert '<span class="kind-text">Read or send from a team mailbox</span>' in page and "Gone" not in page
-    assert f'<path d="{ICONS["mail"][1]}">' in page and f'<path d="{ICONS["alert"][1]}">' in page and f'<path d="{ICONS["chat"][1]}">' in page
+    assert ICONS["mail"][1] in page and ICONS["alert"][1] in page and ICONS["chat"][1] in page
     # the cards are plain links (a GET), the current one is marked, and the problem report is chosen by default
     assert f'href="/portal/new?request_type_id={first.id}"' in page and 'href="/portal/new"' in page
     assert page.count('aria-current="true"') == 1 and "2. Something is not working" in page
@@ -103,7 +103,7 @@ def test_an_icon_is_one_of_the_fixed_set(db_session):
     update_request_type(db_session, request_type, "New starter", "", request_type.approval_group_id, 51, True)  # not told about icons: kept
     assert request_type.icon == "key"
     update_request_type(db_session, request_type, "New starter", "", request_type.approval_group_id, 51, True, icon="", set_icon=True)
-    assert request_type.icon is None and icon_path(None) == icon_path("nonsense") == ICONS["chat"][1]
+    assert request_type.icon is None and icon_markup(None) == icon_markup("nonsense") == ICONS["chat"][1]
 
 
 def test_an_admin_chooses_the_icon_in_the_request_type_form(client, db_session):
@@ -136,12 +136,12 @@ def test_the_home_tiles_are_the_problem_report_then_three_kinds_with_their_icons
     page = client.get("/portal").text
     assert [t.title for t in portal_tiles(db_session)] == ["Something is not working", "Alpha", "Bravo", "Charlie"]
     assert page.count('class="tile"') == 4 and '<span class="tile-title">Delta</span>' not in page
-    assert f'<path d="{ICONS["alert"][1]}">' in page and 'href="/portal/new"' in page
+    assert ICONS["alert"][1] in page and 'href="/portal/new"' in page
     make_featured = db_session.exec(select(RequestType).where(RequestType.name == "Delta")).one()
     make_featured.is_featured = True
     db_session.add(make_featured)
     db_session.commit()
-    assert f'<path d="{ICONS["printer"][1]}">' in client.get("/portal").text  # the featured kind's own icon, not the shared one
+    assert ICONS["printer"][1] in client.get("/portal").text  # the featured kind's own icon, not the shared one
 
 
 # ---- step 2: the form --------------------------------------------------------------------------------------------

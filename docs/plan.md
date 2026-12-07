@@ -211,8 +211,8 @@ keep them current (details: `docs/build-plan.md`, "Dependency lock").
 - `RUN_MIGRATIONS=false` makes the entrypoint skip `alembic upgrade head`, so
   replicas do not race; the migrate job runs it instead. Done.
 - uvicorn proxy headers: uvicorn trusts `X-Forwarded-*` from the addresses in
-  `FORWARDED_ALLOW_IPS`, which the Bicep sets to the Container Apps subnet (where
-  the ingress proxies run), not `*`. With `*` uvicorn takes the leftmost
+  `FORWARDED_ALLOW_IPS`, which the Bicep sets to the Container Apps subnet plus the
+  platform's reserved 100.100.x.x ranges (where the Envoy ingress connects from), not `*`. With `*` uvicorn takes the leftmost
   `X-Forwarded-For` entry as the client address, and a client can forge that.
   No code change needed. Verify on staging: the HTTPS-only cookie works, and a
   request with a forged `X-Forwarded-For` is recorded with the real address.
@@ -302,7 +302,7 @@ under Admin > Audit log with the existing filters plus date range and result:
   reporting in phase 7. Still to add: outage-mode changes and unlock events (when
   those exist), and a retention decision. It lives on a separate page from the audit log, with filters for
   event type, person, date range and problems only. Staging check: the IP is only
-  trustworthy once `FORWARDED_ALLOW_IPS` is the ingress subnet.
+  trustworthy once `FORWARDED_ALLOW_IPS` covers the ingress addresses.
 
 Fixes, first:
 
@@ -1105,7 +1105,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   automatically; an agent can still send them by hand.
 - At 18:00 daily, every ticket due to breach before the next business
   morning (08:00, Monday to Friday, UK bank holidays excluded) goes to the
-  MSP, unless the assigned agent has put it on hold. A hold lasts until the
+  MSP (a problem's Next review date is IT's own check and never counts, only its first response; the email says "next review <day>"), unless the assigned agent has put it on hold. A hold lasts until the
   agent releases it. *Built (5E, #151):* UK bank holidays come from gov.uk (job `bank-holidays`, every six hours, cached in the database, region an admin setting; the typed list stays for extra closure days), and the assignee gets a bell entry (in app and Teams) `msp_handoff_warn_minutes` before the handoff for each ticket that would go (Hold cancels) and another when the job sends it. *Built (5A):* the hour (18), the business morning (8) and the bank holidays are admin settings and
   the time is in the organisation time zone. The job (`msp-handoff` in the recurring jobs table, every 5 minutes) works
   from the tickets: open (Open or In progress, triaged), in an included team, not held, not a split

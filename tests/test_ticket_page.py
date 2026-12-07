@@ -89,8 +89,28 @@ def test_a_ticket_with_the_msp_offers_take_back_and_shows_the_msp_card(client, d
     html = page(client, ticket)
 
     assert "Take back" in bar_buttons(html) and "Send to MSP" not in bar_buttons(html)
-    assert 'id="msp-heading"' in html and "MSP ticket #MSP-4821" in html
+    assert 'id="msp-heading"' in html and "With the MSP as ticket <strong>MSP-4821</strong>" in html
     assert "With MSP" in html.split('class="tp-meta"')[1].split("</div>")[0]
+
+
+def msp_status_line(html):
+    return re.search(r'<p class="msp-status">(.*?)</p>', html, re.S).group(1)
+
+
+def test_the_msp_card_has_one_status_line_with_or_without_the_msp_number_and_after_take_back(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)
+    save(db_session, ticket, status=TicketStatus.WITH_MSP)
+    html = page(client, ticket)
+    assert msp_status_line(html) == "With the MSP" and html.count('class="msp-status"') == 1
+
+    save(db_session, ticket, msp_ticket_number="MSP-4821")
+    html = page(client, ticket)
+    assert msp_status_line(html) == "With the MSP as ticket <strong>MSP-4821</strong>" and html.count('class="msp-status"') == 1
+
+    save(db_session, ticket, status=TicketStatus.IN_PROGRESS)  # taken back: the number stays
+    html = page(client, ticket)
+    assert msp_status_line(html) == "MSP ticket <strong>MSP-4821</strong>" and html.count('class="msp-status"') == 1
+    assert 'style="' not in html.split('id="msp-heading"')[1].split("</section>")[0]
 
 
 def test_a_linked_ticket_offers_unlink_in_the_linked_card_and_no_link_chip(client, db_session):

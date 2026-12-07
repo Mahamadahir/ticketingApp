@@ -857,7 +857,8 @@ class RequestType(SQLModel, table=True):
     any_one_approver: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     # Shown first among the quick-start tiles on the portal's My requests page (#204, app/request_types.py `portal_tiles`).
     is_featured: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
-    # The icon on the kind's card and tile (#206): a name from app/request_types.py `ICONS`; blank shows the generic one.
+    # The icon on the kind's card and tile (#206): a key of app/request_icons.py `ICONS`, or `custom:<id>` for an uploaded RequestIcon
+    # (#436); blank shows the generic one.
     icon: Optional[str] = Field(default=None)
     # Blank for an ordinary request; else one of MAILBOX_KINDS (#309): the portal shows that kind's own form instead of form
     # questions and the request makes a scheduled mailbox change (app/mailbox_changes.py). Such a type may have an approval group (#311), which then only applies to requests about SOMEONE ELSE'S mailbox, and
@@ -889,6 +890,18 @@ class RequestSubTemplate(SQLModel, table=True):
     assign_to_parent_assignee: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     due_days_before: Optional[int] = Field(default=None)
     condition_groups: list = Field(default_factory=list, sa_column=Column(JSONB, nullable=False, server_default="[]"))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class RequestIcon(SQLModel, table=True):
+    """An icon an admin uploaded for request types (#436, app/icon_upload.py). `elements` is the CLEANED markup (shapes and groups
+    with geometry attributes only), never the upload; _icons.html draws it inside its own <svg>. A request type uses it by
+    `RequestType.icon == "custom:<id>"`; deleting one is refused while a type does."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    elements: str
+    uploaded_by_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -1709,6 +1722,9 @@ class MailboxChange(SQLModel, table=True):
     last_job_id: Optional[str] = Field(default=None)
     applied_at: Optional[datetime] = Field(default=None)
     removed_at: Optional[datetime] = Field(default=None)
+    # The "it has started" notice sent to the requester (a Message id, no foreign key: only a pointer). The Teams copy of that one
+    # notice carries a Stop now button (app/teams.py requester_message_post, #454).
+    started_message_id: Optional[int] = Field(default=None)
     created_by: str  # the email of the person (or "system") who asked for it
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

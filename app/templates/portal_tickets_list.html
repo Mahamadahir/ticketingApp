@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import kind_icon %}
+{% from "_icons.html" import kind_icon with context %}
 {% block title %}My requests{% endblock %}
 {% block content %}
 {# 9D: the portal home. Statuses and the last-update line come from app/messages.py (requester_status, requester_last_update). #}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import kind_icon %}
+{% from "_icons.html" import kind_icon with context %}
 {% block title %}New request{% endblock %}
 {% block content %}
 {# 9F: step 1 is a list of links (a plain GET, so it works without JavaScript); step 2 is the form for the chosen kind. Every

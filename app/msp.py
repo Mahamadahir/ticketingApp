@@ -62,6 +62,7 @@ from app.models import (
     TicketEscalator,
     TicketEvent,
     TicketStatus,
+    TicketType,
     User,
 )
 from app.bank_holidays import cached_holidays
@@ -87,7 +88,7 @@ from app.settings_store import (
 )
 from app.splitting import has_sub_tickets
 from app.ticket_service import record_event, set_status
-from app.time_zones import default_zone, format_moment, in_business_hours, morning_of, next_business_morning, parse_clock, parse_dates
+from app.time_zones import default_zone, format_long_date, format_moment, in_business_hours, morning_of, next_business_morning, parse_clock, parse_dates
 
 log = logging.getLogger("app.worker")
 
@@ -203,7 +204,11 @@ def _sla_text(ticket: Ticket, zone: str) -> str:
     parts = []
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None:
         parts.append(f"first response by {format_moment(ticket.first_response_due_at, zone)}")
-    if ticket.resolution_due_at is not None:
+    if ticket.type == TicketType.PROBLEM:
+        # A problem's stored deadline is the end of its Next review day: IT's own check, not a resolution target.
+        if ticket.next_review_on is not None:
+            parts.append(f"next review {format_long_date(ticket.next_review_on, zone)}")
+    elif ticket.resolution_due_at is not None:
         parts.append(f"resolution by {format_moment(ticket.resolution_due_at, zone)}")
     return "; ".join(parts) or "none set"
 
@@ -488,10 +493,12 @@ def handoff_window(session: Session, now: datetime) -> Optional[tuple[datetime, 
 
 
 def _due_before(ticket: Ticket, end: datetime) -> bool:
-    """Whether a target still to be met falls due before `end` (already late counts)."""
+    """Whether a target still to be met falls due before `end` (already late counts). A problem's review date is
+    IT's own check, never a reason to hand it over: only its first response counts (keep in step with
+    `_handoff_candidates`)."""
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None and ticket.first_response_due_at < end:
         return True
-    return ticket.resolution_due_at is not None and ticket.resolution_due_at < end
+    return ticket.type != TicketType.PROBLEM and ticket.resolution_due_at is not None and ticket.resolution_due_at < end
 
 
 def _eligible(session: Session, ticket: Ticket, start: datetime, end: datetime) -> bool:
@@ -515,7 +522,7 @@ def _handoff_candidates(session: Session, start: datetime, end: datetime) -> lis
                 Ticket.msp_hold.is_(False),
                 or_(
                     and_(Ticket.first_responded_at.is_(None), Ticket.first_response_due_at < end),
-                    Ticket.resolution_due_at < end,
+                    and_(Ticket.type != TicketType.PROBLEM, Ticket.resolution_due_at < end),
                 ),
             )
             .order_by(Ticket.id)
