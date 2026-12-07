@@ -6,8 +6,8 @@
    (the access choices), `quarter_times`, `mailbox_zone`, `mailbox_max_days`, `mailbox_max_rows`. static/mailbox-rows.js adds and removes
    rows (the prototype is the <template>) and runs the pickers. #}
 {% macro picker(pp, field, oid, name, label, hint) %}
-<div class="mb-field mb-picker" id="{{ pp }}-picker" data-picker>
-  <span class="mb-label" id="{{ pp }}-label">{{ label }}</span>
+<div class="field field-wide mb-picker" id="{{ pp }}-picker" data-picker>
+  <span id="{{ pp }}-label">{{ label }}</span>
   <input type="hidden" name="{{ field }}_object_id" class="mb-oid" value="{{ oid }}" />
   <input type="hidden" name="{{ field }}_name" class="mb-name" value="{{ name }}" />
   <p class="mb-chosen"{% if not oid %} hidden{% endif %}>
@@ -18,7 +18,7 @@
     <input type="search" class="mb-q" name="q" autocomplete="off" maxlength="100" aria-labelledby="{{ pp }}-label" aria-describedby="{{ pp }}-hint"
            placeholder="Name or email address"
            hx-get="/portal/people" hx-trigger="input changed delay:300ms, search" hx-target="#{{ pp }}-results" hx-swap="innerHTML" hx-sync="this:replace" />
-    <span class="mb-hint" id="{{ pp }}-hint">{{ hint }}</span>
+    <span class="field-hint" id="{{ pp }}-hint">{{ hint }}</span>
     <div class="mb-results-box" id="{{ pp }}-results" aria-live="polite"></div>
   </div>
 </div>
@@ -36,10 +36,10 @@
     <strong>Change <span class="mb-number">{{ number }}</span></strong>
     <button type="button" class="btn mb-remove" aria-label="Remove change {{ number }}">Remove</button>
   </div>
-  <div class="mb-grid">
+  <div class="form-grid mb-grid">
     {{ picker("r" ~ i ~ "-mb", "target", f.target_object_id, f.target_name, "Forward to" if mb_family == "forwarding" else "Give access to", "Type at least 2 letters of their name or email address.") }}
-    <div class="mb-field">
-      <span class="mb-label">From</span>
+    <div class="field">
+      <span>From</span>
       <span class="mb-inline">
         <select name="start_mode" class="mb-start-mode" aria-label="Start">
           <option value="now" {{ "selected" if f.start_mode != "later" else "" }}>Now</option>
@@ -49,22 +49,22 @@
         {{ time_select("start_time", f.start_time, "Start time", "mb-start-at") }}
       </span>
     </div>
-    <div class="mb-field">
-      <span class="mb-label">To</span>
+    <div class="field">
+      <span>To</span>
       <span class="mb-inline">
         <input type="date" name="end_date" value="{{ f.end_date }}" aria-label="End date" required />
         {{ time_select("end_time", f.end_time, "End time") }}
       </span>
     </div>
     {% if mb_family == "forwarding" %}
-    <div class="mb-field">
+    <div class="field field-wide">
       <input type="hidden" name="kind" value="forwarding" />
-      <span class="mb-label">Copy</span>
-      <span class="mb-hint">A copy stays in the owner's mailbox. The owner will see a rule whose name starts with "IT Support forwarding" in their Outlook rules; if they delete or turn off this rule, the forwarding stops.</span>
+      <span>Copy</span>
+      <span class="field-hint">A copy stays in the owner's mailbox. The owner will see a rule whose name starts with "IT Support forwarding" in their Outlook rules; if they delete or turn off this rule, the forwarding stops.</span>
     </div>
     {% else %}
-    <div class="mb-field">
-      <label class="mb-label" for="r{{ i }}-kind">What they can do</label>
+    <div class="field field-narrow">
+      <label for="r{{ i }}-kind">What they can do</label>
       <select name="kind" id="r{{ i }}-kind">
         {% for value, label in mb_kinds %}<option value="{{ value }}" {{ "selected" if f.kind == value else "" }}>{{ label }}</option>{% endfor %}
       </select>
@@ -78,4 +78,4 @@
   {% for f in mb_rows %}{{ mb_row(loop.index0, f, loop.index) }}{% endfor %}
 </div>
 <template id="mb-row-template">{{ mb_row("__I__", mb_blank, "") }}</template>
-<p class="mb-add"><button type="button" class="btn" id="mb-add">Add another</button> <span class="mb-hint">Up to {{ mailbox_max_rows }}. Your time zone is {{ mailbox_zone }}, in 15-minute steps; at most {{ mailbox_max_days }} days.</span></p>
+<p class="mb-add"><button type="button" class="btn" id="mb-add">Add another</button> <span class="field-hint">Up to {{ mailbox_max_rows }}. Your time zone is {{ mailbox_zone }}, in 15-minute steps; at most {{ mailbox_max_days }} days.</span></p>
