@@ -1920,7 +1920,7 @@ File: `app/templating.py`
 - Functions: `is_boosted`, `is_htmx`, `wants_full_page`
 - Imports: `app.backdating`, `app.database`, `app.forms`, `app.icon_upload`, `app.mail_display`, `app.models`, `app.navigation`, `app.outage`, `app.permissions`, `app.presence`, `app.request_icons`, `app.static_url`, `app.status_display`, `app.theme`, `app.time_zones`, `app.visibility`
 - Imported by: `app.admin_people`, `app.list_views`, `app.main`, `app.routers.action_links`, `app.routers.admin`, `app.routers.approvals`, `app.routers.auth`, `app.routers.bulk_resolve`, `app.routers.data_protection`, `app.routers.feedback`, `app.routers.legal`, `app.routers.link_account`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.my_settings`, `app.routers.notifications`, `app.routers.portal`, `app.routers.reports`, `app.routers.ticket_deletion`, `app.routers.tickets`, `app.subject_access`
-- Tests: `test_admin_mail_pages.py`, `test_filter_bar_pages.py`, `test_htmx_partials.py`, `test_list_pages.py`, `test_queue_urgency_colour.py`, `test_reply_files.py`, `test_ticket_page.py`
+- Tests: `test_admin_mail_pages.py`, `test_filter_bar_pages.py`, `test_htmx_partials.py`, `test_list_pages.py`, `test_queue_urgency_colour.py`, `test_reply_files.py`, `test_ticket_page.py`, `test_ticket_redesign.py`
 
 ### `app.thanks_rules`
 

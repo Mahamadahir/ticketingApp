@@ -8606,7 +8606,8 @@
         "tests/test_list_pages.py",
         "tests/test_queue_urgency_colour.py",
         "tests/test_reply_files.py",
-        "tests/test_ticket_page.py"
+        "tests/test_ticket_page.py",
+        "tests/test_ticket_redesign.py"
       ]
     },
     {
