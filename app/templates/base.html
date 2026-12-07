@@ -135,12 +135,13 @@
         <nav class="admin-nav" aria-label="Admin">
           <a href="{{ shell.admin_home.href }}" class="admin-link admin-home-link"{% if shell.admin_home.active %} aria-current="page"{% endif %}>{{ shell.admin_home.label }}</a>
           {% for group in shell.admin_menu %}
-          <div class="admin-group">
-            <p class="admin-group-title" id="admin-group-{{ loop.index }}">{{ group.title }}</p>
-            <ul aria-labelledby="admin-group-{{ loop.index }}">
+          {# #412 item 18: a group is a details, open when the current page is in it, so the menu fits a laptop screen and every link still works without script. #}
+          <details class="admin-group"{% if group.items|selectattr('active')|list %} open{% endif %}>
+            <summary class="admin-group-title">{{ group.title }}</summary>
+            <ul>
               {% for item in group.items %}<li><a href="{{ item.href }}" class="admin-link"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a></li>{% endfor %}
             </ul>
-          </div>
+          </details>
           {% endfor %}
         </nav>
       {% endif %}

@@ -626,6 +626,20 @@ th { color: var(--muted); font-weight: 600; }
 .admin-link:hover { background: var(--surface); color: var(--text); }
 .admin-link[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .admin-home-link { font-weight: 700; font-size: 15px; }
+/* #412 item 18: groups are details (open for the current page's group), so the whole menu fits a 1440 x 800 window. */
+.admin-group-title {
+  display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none;
+  border-radius: 6px; padding: 8px 10px;
+}
+.admin-group-title::-webkit-details-marker { display: none; }
+.admin-group-title::after {
+  content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform 0.12s;
+}
+.admin-group[open] > .admin-group-title::after { transform: rotate(45deg); }
+.admin-group-title:hover { background: var(--surface); }
+.admin-group-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.admin-group[open] { padding-bottom: 4px; }
 /* Too narrow for two columns beside the sidebar: the admin menu sits above the page, its groups side by side. */
 @media (max-width: 1000px) {
   .admin-frame { flex-direction: column; background: none; }

@@ -51,12 +51,17 @@ def admin_menu(page) -> dict[str, list[str]]:
     """Group title -> the labels under it, from the admin menu as drawn."""
     nav = re.search(r'<nav class="admin-nav" aria-label="Admin">(.*?)</nav>', page.text, re.S)
     assert nav, "no admin menu on the page"
-    groups = re.findall(r'<p class="admin-group-title"[^>]*>([^<]+)</p>\s*<ul[^>]*>(.*?)</ul>', nav.group(1), re.S)
+    groups = re.findall(r'<summary class="admin-group-title"[^>]*>([^<]+)</summary>\s*<ul[^>]*>(.*?)</ul>', nav.group(1), re.S)
     return {title: re.findall(r'class="admin-link"[^>]*>([^<]+)</a>', items) for title, items in groups}
 
 
 def current_admin_links(page) -> list[str]:
     return re.findall(r'class="admin-link[^"]*" aria-current="page">([^<]+)</a>', page.text)
+
+
+def open_groups(page) -> list[str]:
+    """The titles of the groups drawn open."""
+    return re.findall(r'<details class="admin-group" open>\s*<summary[^>]*>([^<]+)</summary>', page.text)
 
 
 # ---- The menu --------------------------------------------------------------------------------------------------
@@ -117,6 +122,17 @@ def test_every_admin_page_renders_in_the_frame_with_its_item_current(client, db_
     assert admin_menu(page) == {title: [p.label for p in pages] for title, pages in ADMIN_GROUPS}
     assert current_admin_links(page) == [ADMIN_PAGES[key].label]
     assert page.text.count('id="main-content"') == 1
+
+
+def test_only_the_current_pages_group_is_open_and_every_link_stays_in_the_page(client, db_session):
+    """#412 item 18: groups are details so the menu fits a laptop window; no script is needed to reach a link."""
+    super_admin(client, db_session)
+    assert open_groups(client.get("/admin")) == []
+    for href, group in (("/admin/users", "People"), ("/admin/outage", "System"), ("/admin/feedback", "Logs")):
+        page = client.get(href)
+        assert open_groups(page) == [group]
+        assert admin_menu(page) == {title: [p.label for p in pages] for title, pages in ADMIN_GROUPS}
+        assert page.text.count('<details class="admin-group"') == len(ADMIN_GROUPS)
 
 
 def test_the_current_page_follows_the_address():
