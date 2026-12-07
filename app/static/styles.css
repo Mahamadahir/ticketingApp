@@ -794,7 +794,7 @@ th { color: var(--muted); font-weight: 600; }
 .nr-agent[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 .nr-agent fieldset { border: 0; padding: 0; }
 .nr-agent label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-weight: 600; }
-.ap { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
+.ap { display: flex; flex-direction: column; gap: 18px; }
 .ap-card { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .ap-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
 .ap-head h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 700; }
@@ -807,6 +807,10 @@ th { color: var(--muted); font-weight: 600; }
 .ap-open { margin-left: auto; font-size: 14px; }
 .ap-head h2 a { text-decoration: none; color: var(--text); }
 .ap-head h2 a:hover { color: var(--accent); }
+/* #412 item 15: the approvals page fills the portal content width like the other portal pages (no max-width of its own); the answers keep a
+   readable label column and the note and comment box run the card's full width. */
+.ap-answers { grid-template-columns: minmax(110px, 220px) minmax(0, 1fr); }
+@media (max-width: 600px) { .ap-answers { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .ap-answers dd { margin-bottom: 8px; } }
 
 /* Admin > Users (9I): the list beside the panel of the chosen person; the panel goes below the list on a narrow screen. */
 .users-filters { margin-bottom: 8px; }
