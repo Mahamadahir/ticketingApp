@@ -195,14 +195,14 @@ def test_resolving_a_ticket_with_the_msp_offers_and_sends_the_email(client, db_s
 
     preview = client.post(f"/tickets/{ticket.number}/resolve/preview", data={"resolution_notes": "Fixed it"}).text
     assert 'name="tell_msp"' in preview and "checked" in preview and MSP in preview
-    assert "MSP ticket #7000237" in preview and "resolved by IT, no action needed" in preview
+    assert "MSP ticket 7000237" in preview and "resolved by IT, no action needed" in preview
 
     assert resolve(client, ticket, tell_msp="1").status_code == 200
     (release,) = mail_of(db_session, "msp_release")
     assert release.to_address == MSP
     assert release.subject == handoff.subject  # the same thread and subject form, so their system files it
     assert ticket.reference in release.subject
-    assert release.body.startswith(f"{ticket.reference} (MSP ticket #7000237): resolved by IT, no action needed")
+    assert release.body.startswith(f"{ticket.reference} (MSP ticket 7000237): resolved by IT, no action needed")
     assert "agent@example.com" in (release.cc or "")
     (told,) = events(db_session, ticket, "msp_told_no_longer_needed")
     assert told.to_value == "resolved"

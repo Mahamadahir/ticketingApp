@@ -14,7 +14,7 @@
 {% for item in items %}
 <div class="review-item">
   <p><b>{{ item.subject }}</b>
-    {% if item.msp_number %}&middot; MSP ticket #{{ item.msp_number }}{% endif %}
+    {% if item.msp_number %}&middot; MSP ticket {{ item.msp_number }}{% endif %}
     {% if item.is_acknowledgement %}&middot; acknowledgement{% endif %}
     {% if not item.verified %}<span class="badge">sender not verified</span>{% endif %}
     &middot; {{ item.created_at|local_time }}</p>
