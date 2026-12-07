@@ -1571,6 +1571,7 @@
       "tests": [
         "tests/test_acknowledgement.py",
         "tests/test_action_links.py",
+        "tests/test_admin_mail_pages.py",
         "tests/test_agent_signature.py",
         "tests/test_auto_close_chase.py",
         "tests/test_closing_email.py",

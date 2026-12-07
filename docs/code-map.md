@@ -774,7 +774,7 @@ File: `app/email_templates.py`
 - Functions: `current_text`, `customised_keys`, `definition`, `is_customised`, `render_preview`, `render_template`, `render_text`, `reset_template`, `save_template`, `ticket_values`, `validate`
 - Imports: `app.models`
 - Imported by: `app.approvals`, `app.closing`, `app.mail`, `app.mailbox_changes`, `app.messages`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.resolution`, `app.routers.admin`, `app.routers.legal`, `app.teams_intake`
-- Tests: `test_acknowledgement.py`, `test_action_links.py`, `test_agent_signature.py`, `test_auto_close_chase.py`, `test_closing_email.py`, `test_email_header.py`, `test_email_templates.py`, `test_follower_updates.py`, `test_forward_join.py`, `test_mailbox_access.py`, `test_merging.py`, `test_msp_actions.py`, `test_requester_change.py`, `test_resolution.py`, `test_teams_hold.py`, `test_teams_intake.py`
+- Tests: `test_acknowledgement.py`, `test_action_links.py`, `test_admin_mail_pages.py`, `test_agent_signature.py`, `test_auto_close_chase.py`, `test_closing_email.py`, `test_email_header.py`, `test_email_templates.py`, `test_follower_updates.py`, `test_forward_join.py`, `test_mailbox_access.py`, `test_merging.py`, `test_msp_actions.py`, `test_requester_change.py`, `test_resolution.py`, `test_teams_hold.py`, `test_teams_intake.py`
 
 ### `app.emergency`
 
