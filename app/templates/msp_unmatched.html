@@ -1,13 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Mail from the MSP that matched no ticket{% endblock %}
+{% block title %}MSP mail{% endblock %}
 {% block content %}
-<h2>Mail from the MSP that matched no ticket</h2>
-<p class="note">
-  These came from the MSP's address and could not be matched to a ticket sent to it: no known MSP ticket number, no
-  [INC-n] reference, no thread. Link each to a ticket (type its number), which records it there as if it had matched and,
-  when the subject carries the MSP's ticket number, remembers it for that ticket. Or dismiss it.
-  Mail that is not verified (Microsoft's check did not say pass) is marked and is never forwarded to the user automatically. Only the text is kept here, not any files.
-</p>
+{% from "_page_macros.html" import page_head, page_help %}
+{{ page_head("MSP mail", "Mail from the MSP that matched no ticket.") }}
+{% call page_help("How MSP mail is matched") %}
+  <p>
+    These came from the MSP's address and could not be matched to a ticket sent to it: no known MSP ticket number, no
+    [INC-n] reference, no thread. Link each to a ticket (type its number), which records it there as if it had matched and,
+    when the subject carries the MSP's ticket number, remembers it for that ticket. Or dismiss it.
+    Mail that is not verified (Microsoft's check did not say pass) is marked and is never forwarded to the user automatically. Only the text is kept here, not any files.
+  </p>
+{% endcall %}
 {% for item in items %}
 <div class="review-item">
   <p><b>{{ item.subject }}</b>
