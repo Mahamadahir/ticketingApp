@@ -803,7 +803,7 @@ def test_each_file_is_one_row_with_the_name_and_meta_on_the_left_and_the_actions
     main, actions = row.split('<span class="tp-factions">')
     assert 'class="tp-fname"' in main and "Till.png" in main and "href" not in main
     meta = main.split('<p class="tp-file-meta')[1]
-    size_text = file_size(len(PNG))
+    size_text = _file_size(len(PNG))
     assert meta.split(">", 1)[1].lstrip().startswith(size_text) and size_text not in actions and meta.index("Arrived as IMG_1.png") < meta.index("Added by")  # the size starts the meta line
     assert actions.index(f'href="/attachments/{file.id}"') < actions.index("?download=1") < actions.index("?edit=file-")  # pencil last
     assert actions.count('hx-boost="false"') == 2 and 'target="_blank"' in actions  # View and Download keep their attributes
