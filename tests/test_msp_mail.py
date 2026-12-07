@@ -299,6 +299,22 @@ def test_in_business_hours_it_waits_for_an_agent_and_the_user_cannot_see_it(db_s
     assert event.to_value == FORWARD_PENDING
 
 
+def test_each_pending_message_is_one_item_with_its_two_buttons_and_the_preview_under_it_and_no_inline_style(client, db_session):
+    team = create_team(db_session, "Support")
+    agent_in(client, db_session, member_of=[team])
+    ticket, first = left_off(db_session, team=team)
+    take(db_session, from_msp(ticket, to=("someone.else@msp.example",), body="Second reply."), IN_HOURS)
+    second = messages_of(db_session, ticket)[-1]
+    card = client.get(f"/tickets/{ticket.number}").text.split('id="msp-heading"')[1].split("</section>")[0]
+
+    assert 'style="' not in card and 'class="msp-pending"' in card
+    items = card.split('class="msp-pending-item"')[1:]
+    assert len(items) == 2
+    for item, message in zip(items, (first, second)):
+        assert item.index("message-body") < item.index('class="msp-pending-actions"') < item.index(f'id="msp-forward-preview-{message.id}"')
+        assert item.count("inline-form") == 2 and "Preview the forward" in item and "Do not forward" in item
+
+
 def test_the_agent_previews_then_forwards_and_it_becomes_visible(client, db_session):
     team = create_team(db_session, "Support")
     agent_in(client, db_session, member_of=[team])
