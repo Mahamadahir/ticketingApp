@@ -529,7 +529,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "end_user": "the requester's name and email address",
                 "requested_by": "the agent who sent it, or the automatic handoff",
                 "priority": "the ticket's priority (P1 to P4, or not set)",
-                "sla_due": "when the first response and the resolution are due",
+                "sla_due": "when the first response and the resolution are due (a problem says its next review day instead of a resolution)",
                 "category": "the ticket's category",
                 "reason": "why it is being sent",
                 "conversation": "the thread, or only the original request, as the agent chose (the automatic handoff sends the thread)",

@@ -67,7 +67,7 @@ def test_mail_intake_shows_status_cards_and_the_last_mail_received(client, db_se
     db_session.add(InboundMail(graph_message_id="m1", sender="a@example.com", outcome="ticket_created", created_at=now))
     db_session.commit()
     page = client.get("/admin/mail-intake").text
-    assert "Nothing yet" not in page and "intake-card" in page and "a@example.com" not in page
+    assert "Nothing yet" not in page and "status-card" in page and "a@example.com" not in page
 
 
 def test_outbound_mail_shows_a_state_chip_per_email_and_no_invented_actions(client, db_session):
@@ -82,7 +82,7 @@ def test_outbound_mail_shows_a_state_chip_per_email_and_no_invented_actions(clie
         assert chip in page
     assert "table-box" in page and "Retry" not in page.replace("Retrying", "") and "Cancel" not in page
     waiting = client.get("/admin/outbound-mail", params={"waiting": "true"}).text
-    assert "s@example.com" not in waiting and "w@example.com" in waiting and "Clear filters" in waiting
+    assert "s@example.com" not in waiting and "w@example.com" in waiting and ">Clear<" in waiting and ">Clear<" not in client.get("/admin/outbound-mail").text
 
 
 def test_outbound_mail_waiting_filter_with_nothing_waiting_says_so(client, db_session):
@@ -162,8 +162,8 @@ def test_last_mail_arrived_says_not_recorded_for_mail_from_before_the_time_was_k
 
 
 def test_mail_intake_long_values_get_the_fit_classes_and_wrap_points(client, db_session):
-    """#294: the Subscription card's resource and id are `mono-wrap` with break points after / - . @ _, and the two detail cards
-    sit in their own wider grid, apart from the two number cards. Structure only; the CSS is checked in the browser."""
+    """#294: the Subscription card's resource and id are `mono-wrap` with break points after / - . @ _. #440: all five cards sit
+    in the one status grid. Structure only; the CSS is checked in the browser."""
     from app.templating import _break_points
 
     admin(client, db_session)
@@ -179,10 +179,33 @@ def test_mail_intake_long_values_get_the_fit_classes_and_wrap_points(client, db_
     assert f'<dd class="mono-wrap">{_break_points(resource)}</dd>' in card and "<wbr>" in str(_break_points(resource))
     assert '<dd class="mono-wrap">3f2a1c9e-<wbr>7b44-<wbr>' in card
     assert 'class="dl"' in card
-    assert len(re.findall(r'<div class="intake-cards">', page)) == 1 and 'class="intake-cards intake-numbers"' in page
-    detail, numbers = page.split('class="intake-cards intake-numbers"')
-    assert "in-sub" in detail and "in-sync" in detail and "in-last" not in detail
-    assert "in-last" in numbers and "in-wait" in numbers
+    assert len(re.findall(r'<div class="status-grid status-grid-wide">', page)) == 1 and "intake-cards" not in page
+    grid = page.split('<div class="status-grid status-grid-wide">')[1].split('<section class="mail-section"')[0]
+    assert re.findall(r'<h2 id="(in-[a-z]+)">', grid) == ["in-sub", "in-sync", "in-react", "in-last", "in-wait"]
+    assert grid.count('class="card status-card"') == 5
+
+
+def test_the_status_card_puts_the_title_then_the_chip_then_the_body(client, db_session):
+    admin(client, db_session)
+    page = client.get("/admin/mail-intake").text
+    assert re.search(
+        r'<section class="card status-card" aria-labelledby="in-sub">\s*<div class="card-header">\s*<h2 id="in-sub">Subscription</h2>'
+        r'\s*<span class="chip t-gray">Not set up</span>\s*</div>\s*<div class="status-body">', page)
+    # The number cards have no chip: just the title, then the body.
+    assert re.search(r'<h2 id="in-last">Last mail arrived</h2>\s*</div>\s*<div class="status-body">', page)
+    assert "No problems found" in page
+
+
+def test_outage_mode_and_the_admin_home_use_the_status_card(client, db_session):
+    admin(client, db_session)
+    outage_page = client.get("/admin/outage").text
+    assert outage_page.count('class="card status-card"') == 2 and 'class="status-grid status-grid-wide"' in outage_page
+    assert re.search(r'<h2 id="out-status">Status</h2>\s*<span class="chip t-green">Off</span>', outage_page)
+    assert 'id="out-ready"' in outage_page and "outage-cards" not in outage_page
+    home = client.get("/admin").text
+    assert 'class="status-grid"' in home and home.count('class="card status-card"') >= 3
+    assert re.search(r'<h2 id="area-1">[^<]+</h2>\s*</div>\s*<div class="status-body">', home)
+    assert 'class="admin-quick"' in home and "admin-area" not in home.replace("admin-attention", "")
 
 
 def test_break_points_escapes_the_value_before_adding_break_opportunities():

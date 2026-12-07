@@ -1,9 +1,10 @@
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from collections import Counter
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.list_views import checked_sort, list_context, wants_results_only
 from app.templating import templates
@@ -73,6 +74,9 @@ from app.subrequests import (
     move_template,
     save_template as save_sub_template,
 )
+from app.icon_upload import MAX_BYTES as MAX_ICON_BYTES, MAX_NAME_LENGTH as MAX_ICON_NAME_LENGTH, ERRORS as ICON_ERRORS, IconError, add_icon, all_icons, delete_icon
+from app.models import RequestIcon
+from app.request_icons import custom_icon_id, custom_icon_name
 from app.request_types import (
     ICONS,
     MAILBOX_ACTION_LABELS,
@@ -1667,10 +1671,13 @@ def list_request_types(
     request: Request,
     chosen: Optional[str] = Query(None, alias="type"),
     new: Optional[str] = None,
+    icon: Optional[str] = None,
+    icon_error: Optional[str] = None,
     user: User = Depends(require_request_templates),
     session: Session = Depends(get_session),
 ):
     types = all_request_types(session)
+    custom_icons = all_icons(session)
     type_id = _query_id(chosen)
     selected = next((t for t in types if t.id == type_id), None)  # a value that means nothing shows the list
     sub_templates = all_templates_by_type(session)
@@ -1692,6 +1699,13 @@ def list_request_types(
             "max_name_length": MAX_REQUEST_NAME_LENGTH,
             "max_description_length": MAX_REQUEST_DESCRIPTION_LENGTH,
             "icons": ICONS,
+            "custom_icons": custom_icons,
+            "icon_choice": _icon_choice(icon, selected, custom_icons),
+            "max_icon_kb": MAX_ICON_BYTES // 1024,
+            "max_icon_name_length": MAX_ICON_NAME_LENGTH,
+            "icon_error": ICON_ERRORS.get(icon_error or ""),
+            "icon_use": Counter(t.icon for t in types),
+            "icon_labels": {**{k: label for k, (label, _m) in ICONS.items()}, **{custom_icon_name(i.id): i.name for i in custom_icons}},
             "mailbox_action_labels": MAILBOX_ACTION_LABELS,
             "teams": session.exec(select(Team).order_by(Team.name)).all(),
             "category_options": selectable(session),
@@ -1706,6 +1720,57 @@ def list_request_types(
             "user": user,
         },
     )
+
+
+def _icon_choice(posted: Optional[str], selected: Optional[RequestType], custom_icons: list[RequestIcon]) -> str:
+    """The icon the picker marks: the one just uploaded (?icon=custom:<id>, not saved until the type is), else the type's own."""
+    wanted = (posted or "").strip()
+    if wanted in ICONS or custom_icon_id(wanted) in {i.id for i in custom_icons}:
+        return wanted
+    return (selected.icon or "") if selected is not None else ""
+
+
+def _back_to_editor(type_id: Optional[str], extra: str = "") -> RedirectResponse:
+    where = f"type={_query_id(type_id)}" if _query_id(type_id) else "new=1"
+    return RedirectResponse(f"/admin/request-types?{where}{extra}", status_code=303)
+
+
+@router.post("/request-icons")
+def upload_request_icon(
+    file: UploadFile = File(...),
+    name: str = Form("", max_length=200),
+    back_type: Optional[str] = Form(None, max_length=20),
+    admin: User = Depends(require_request_templates),
+    session: Session = Depends(get_session),
+):
+    """Upload an SVG icon (#436). Cleaned by app/icon_upload.py; the editor is shown again with the new icon marked."""
+    data = file.file.read(MAX_ICON_BYTES + 1)  # never reads more than the limit plus one byte
+    try:
+        icon = add_icon(session, admin, name, file.filename, data)
+    except IconError as error:
+        session.rollback()
+        return _back_to_editor(back_type, "&icon_error=" + error.code)
+    session.commit()
+    return _back_to_editor(back_type, "&icon=" + custom_icon_name(icon.id))
+
+
+@router.post("/request-icons/{icon_id}/delete")
+def delete_request_icon(
+    icon_id: int,
+    back_type: Optional[str] = Form(None, max_length=20),
+    admin: User = Depends(require_request_templates),
+    session: Session = Depends(get_session),
+):
+    icon = session.get(RequestIcon, icon_id)
+    if icon is None:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    try:
+        delete_icon(session, admin, icon)
+    except IconError as error:
+        session.rollback()
+        return _back_to_editor(back_type, "&icon_error=" + error.code)
+    session.commit()
+    return _back_to_editor(back_type)
 
 
 def _posted_pass_percent(raw: Optional[str], approval_group_id: Optional[str], any_one_approver: Optional[str], kept: int) -> int:
@@ -2328,6 +2393,9 @@ def _settings_rows(session: Session, definitions, values=None, errors=None) -> l
     return rows
 
 
+SETTINGS_RESULTS = "settings-results"  # the wrapper the Settings search swaps (_settings_results.html)
+
+
 def _settings_page(request, session, user, group_key, q="", values=None, errors=None, saved=None, status_code=200):
     group = _group_of(group_key)
     query = q.strip()[:100]
@@ -2341,8 +2409,9 @@ def _settings_page(request, session, user, group_key, q="", values=None, errors=
         rows = _settings_rows(session, group_definitions(group[0]), values, errors)
     return templates.TemplateResponse(
         request,
-        "admin_settings.html",
+        "_settings_results.html" if wants_results_only(request, SETTINGS_RESULTS) else "admin_settings.html",
         {
+            "results_id": SETTINGS_RESULTS, "oob": wants_results_only(request, SETTINGS_RESULTS),
             "groups": GROUPS,
             "group": group,
             "rows": rows,
@@ -2560,6 +2629,9 @@ def view_activity_log(
 
 # ---- Outbound mail --------------------------------------------------------------
 
+OUTBOUND_RESULTS = "outbound-results"  # the wrapper the Outbound mail filter and paging swap (_outbound_mail_results.html)
+
+
 @router.get("/outbound-mail", response_class=HTMLResponse)
 def view_outbound_mail(
     request: Request,
@@ -2581,8 +2653,9 @@ def view_outbound_mail(
     } if rows_page.items else {}
     return templates.TemplateResponse(
         request,
-        "admin_outbound_mail.html",
+        "_outbound_mail_results.html" if wants_results_only(request, OUTBOUND_RESULTS) else "admin_outbound_mail.html",
         {
+            "results_id": OUTBOUND_RESULTS, "oob": wants_results_only(request, OUTBOUND_RESULTS), "list_path": "/admin/outbound-mail",
             "page": rows_page, "tickets": tickets, "waiting": waiting, "mode": settings.mail_sending,
             "max_attempts": MAX_ATTEMPTS, "user": user,
         },
@@ -2694,6 +2767,9 @@ def view_scheduled_jobs(
     )
 
 
+JOB_RUNS_RESULTS = "job-runs-results"  # the wrapper the Job runs filters and paging swap (_job_runs_results.html)
+
+
 @router.get("/job-runs", response_class=HTMLResponse)
 def view_job_runs(
     request: Request,
@@ -2717,7 +2793,15 @@ def view_job_runs(
         query = query.where(ScheduledJobRun.requested_by.is_not(None))
     start, end = _parse_day(date_from), _parse_day(date_to)
     if start is not None and end is not None and end < start:
-        raise HTTPException(status_code=400, detail="'To' date is before the 'From' date")
+        message = "'To' date is before the 'From' date"
+        if not wants_results_only(request, JOB_RUNS_RESULTS):
+            raise HTTPException(status_code=400, detail=message)
+        # A live filter: htmx does not swap a 4xx on its own; base.html's htmx:beforeSwap handler does when the answer carries HX-Retarget,
+        # so the message goes into the results that way (a test pins it).
+        return templates.TemplateResponse(
+            request, "_job_runs_results.html", {"date_error": message, "filtered": True, "oob": True, "list_path": "/admin/job-runs"},
+            status_code=400, headers={"HX-Retarget": "#" + JOB_RUNS_RESULTS, "HX-Reswap": "innerHTML"},
+        )
     if start is not None:
         query = query.where(ScheduledJobRun.started_at >= start)
     if end is not None:
@@ -2746,10 +2830,12 @@ def view_job_runs(
     ]
     return templates.TemplateResponse(
         request,
-        "admin_job_runs.html",
+        "_job_runs_results.html" if wants_results_only(request, JOB_RUNS_RESULTS) else "admin_job_runs.html",
         {
+            "results_id": JOB_RUNS_RESULTS, "oob": wants_results_only(request, JOB_RUNS_RESULTS), "list_path": "/admin/job-runs",
             "page": runs_page, "rows": rows, "jobs": jobs, "outcomes": OUTCOME_LABELS, "job": job or "", "outcome": outcome or "",
             "run_now_only": run_now_only, "date_from": date_from or "", "date_to": date_to or "", "user": user,
+            "filtered": bool(job or outcome in OUTCOME_LABELS or run_now_only or date_from or date_to),
         },
     )
 

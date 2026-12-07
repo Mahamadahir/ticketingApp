@@ -365,8 +365,32 @@ label { cursor: pointer; }
 .tp-list { margin: 8px 0; padding-left: 18px; }
 .tp-inline-add { flex-direction: row; flex-wrap: wrap; align-items: stretch; }
 .tp-inline-add > input { flex: 1 1 160px; width: auto; }
+/* #412 item 7: the Followers box and the portal's Also kept up to date card */
+.tp-follower-help { margin: 0 0 12px; font-size: 13px; }
+.tp-follower-help summary { cursor: pointer; color: var(--accent); }
+.tp-follower-help .note { margin: 8px 0 0; }
+.tp-box .tp-followers li:has(.tp-follower-note) { align-items: flex-start; }
+.tp-follower { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tp-follower-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.tp-follower-addr { min-width: 0; overflow-wrap: anywhere; }
+.tp-follower-tag { padding: 1px 8px; font-weight: 500; }
+.tp-box .tp-inline-add { flex-wrap: nowrap; align-items: center; gap: 8px; }
+.tp-box .tp-inline-add > input { flex: 1 1 0; min-width: 8rem; }
+.tp-box .tp-inline-add > .btn { flex: none; white-space: nowrap; }
+.rq-card .rq-copy { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.rq-card .rq-copy .field { flex: 1 1 220px; min-width: 0; }
+.rq-card .rq-copy .rq-actions { flex: none; }
+.rq-card .rq-copy .btn { white-space: nowrap; }
 .tp-approvals { min-width: 0; font-size: 13px; }
 .tp-card .sla { margin: 10px 0 0; font-size: 13px; }
+/* #412 item 8: the MSP card */
+.msp-status { margin: 0 0 12px; font-size: 13px; }
+.msp-pending h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
+.msp-pending > .note { font-size: 13px; }
+.msp-pending-item { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 10px; font-size: 13px; }
+.msp-pending-item .message-body { margin: 0 0 10px; }
+.msp-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.msp-pending-actions .btn { min-height: 28px; padding: 0 10px; }
 .tp-box .tp-dl { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
 .tp-val { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .tp-val > span { min-width: 0; overflow-wrap: anywhere; }
@@ -609,7 +633,7 @@ th { color: var(--muted); font-weight: 600; }
 .admin-head h1 { margin: 0 0 4px; }
 .admin-head p { margin: 0; color: var(--muted); }
 .admin-attention { margin-bottom: 18px; }
-.admin-attention h2, .admin-area h2 { margin: 0 0 10px; font-size: 16px; }
+.admin-attention h2 { margin: 0 0 10px; font-size: 16px; }
 .attention-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .attention {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 14px;
@@ -619,9 +643,6 @@ th { color: var(--muted); font-weight: 600; }
 .attention a { font-weight: 600; }
 .attention-clear { margin: 0; color: var(--muted); }
 .attention-clear strong { color: var(--text); }
-.admin-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-.admin-area { display: flex; flex-direction: column; gap: 12px; }
-.admin-area h2 { margin: 0; }
 .admin-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
 .admin-stats > div { display: flex; flex-direction: column-reverse; }
 .admin-stats dd { margin: 0; font-size: 22px; font-weight: 700; }
@@ -901,14 +922,19 @@ th { color: var(--muted); font-weight: 600; }
 .tpl-placeholders { padding-top: 12px; border-top: 1px solid var(--border); }
 .tpl-placeholders ul { margin: 0 0 8px; padding-left: 20px; }
 @media (min-width: 1100px) { .tpl-preview { position: sticky; top: 16px; } }
-.intake-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; margin: 0 0 16px; align-items: start; }
-.intake-numbers { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); margin-bottom: 24px; }
-.intake-card { min-width: 0; }
-.intake-card .card-header { margin-bottom: 10px; }
-.intake-card .card-header h2 { font-size: 16px; }
-.intake-card p { margin: 0 0 4px; }
-.intake-big { font-size: 20px; font-weight: 700; }
 .intake-warnings { margin: 0 0 16px; }
+/* #412 item 4: the status card (_status_macros.html), used by Mail intake, Outage mode and the Admin home. One even grid:
+   as many columns as fit, none left empty beside a wide card. */
+.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; align-items: stretch; }
+.status-grid-wide { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); }
+.status-grid > * { min-width: 0; }
+.status-card { display: flex; flex-direction: column; }
+.status-card .dl { grid-template-columns: minmax(110px, 45%) minmax(0, 1fr); }
+.status-card .card-header { margin-bottom: 10px; }
+.status-card .card-header h2 { font-size: 16px; }
+.status-body { display: flex; flex-direction: column; gap: 8px; }
+.status-body > * { margin: 0; }
+.status-big { font-size: 20px; font-weight: 700; }
 
 /* Admin > System and Logs pages (9L part 2): Scheduled jobs, Outage mode, Data protection, the logs and Feedback. Tokens only. */
 .job-status { margin: 0 0 16px; }
@@ -918,9 +944,9 @@ th { color: var(--muted); font-weight: 600; }
 .job-warning { margin: 0 0 12px; }
 .log-table td { vertical-align: top; overflow-wrap: anywhere; }
 .log-table { min-width: 720px; }
-.outage-cards > *, .dp-cards > *, .admin-areas > * { min-width: 0; }
-.outage-cards, .dp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; align-items: start; }
-.outage-card .card-header h2, .dp-card > h2 { margin: 0 0 8px; font-size: 16px; }
+.dp-cards > * { min-width: 0; }
+.dp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; align-items: start; }
+.dp-card > h2 { margin: 0 0 8px; font-size: 16px; }
 .dp-card .card-header { margin-bottom: 8px; }
 .dp-card h3 { margin: 16px 0 6px; font-size: 14px; }
 .dp-card .form-actions { margin-bottom: 0; }
@@ -1327,3 +1353,25 @@ html.act-open { overflow: hidden; }
 .mb-dialog-body p { margin: 0; }
 .mb-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
 .mb-countdown { color: var(--muted); font-size: 14px; }
+
+/* The icon picker on Admin > Request types (#436): the icons themselves as radio tiles. The radio is visually hidden but
+   focusable; the chosen tile has the accent border and soft fill. The search box is shown by icon-picker.js (hidden without it). */
+.icon-picker { min-width: 0; }
+.icon-picker .icon-search { max-width: 320px; margin-bottom: 8px; }
+.icon-group { margin: 12px 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
+.icon-cell { position: relative; display: block; }
+.icon-tile { display: block; position: relative; cursor: pointer; }
+.icon-tile input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.icon-tile-face {
+  display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface);
+}
+.icon-tile:hover .icon-tile-face { border-color: var(--accent); background: var(--raised); }
+.icon-tile input:checked + .icon-tile-face { border: 2px solid var(--accent); background: var(--accent-soft); }
+.icon-tile input:focus-visible + .icon-tile-face { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon-tile[hidden], .icon-cell[hidden] { display: none; }
+.icon-delete { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; min-height: 0; padding: 0; background: var(--surface); }
+.icon-upload { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 14px; }
+.icon-upload .field { flex: 1 1 200px; }
+.icon-none { margin: 8px 0 0; color: var(--muted); }
