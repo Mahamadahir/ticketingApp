@@ -423,6 +423,15 @@ label { cursor: pointer; }
 .tp-pictures { margin-top: 12px; }
 .tp-pictures summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .tp-factions { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; }
+/* #412 item 9: one row per file in the Attachments box, always the same shape: the name and, under it, one muted line (size, who, when)
+   on the left; View, Download and the rename pencil together on the right, top-aligned with the name. An open rename form spans both. */
+.tp-filelist li.tp-frow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
+.tp-frow > form { grid-column: 1 / -1; }
+.tp-file-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tp-file-main .tp-fname { overflow-wrap: anywhere; }
+.tp-frow > .tp-factions { align-self: start; flex-wrap: nowrap; gap: 4px; }
+.tp-file-meta { margin: 0; overflow-wrap: anywhere; }
+/* The View and Download buttons in the file row share the size of .tp-pencil on purpose. */
 
 /* The composers (Email user and Add note) are cards of the action card; the note's own look is the tint of its box. */
 .tp-composer { position: relative; }
