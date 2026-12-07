@@ -128,7 +128,9 @@ from app.messages import (
 from app.models import FINISHED_STATUSES, Attachment, CannedResponse, Category, Message, MessageDirection, RequestType, Team, Ticket, TicketSource, TicketStatus, TicketType, User, UserRole
 from app.attachments import RenameRefused, files_by_message, picture_copies, rename_attachment, shown_name, ticket_files
 from app.pagination import paginate
-from app.status_display import AWAITING_ACKNOWLEDGED, NOT_FINISHED, status_options
+from app.status_display import (
+    AWAITING_ACKNOWLEDGED, LEGACY_STATUS_ACTIVE, VIEW_ACTIVE_LABEL, VIEW_PARAM, VIEW_PREVIOUS, VIEW_PREVIOUS_LABEL, status_options,
+)
 from app.team_activity import (
     DRAWER_CARDS,
     KIND_LABELS,
@@ -149,6 +151,7 @@ from app.sla import (
     default_review_date,
     describe_priority,
     breach_order,
+    finished_order,
     queue_order,
     header_sla,
     queue_sla,
@@ -266,12 +269,12 @@ def _sort_intro(sort: str, direction: str) -> str:
     return f"Sorted by {SORT_WORDS[(sort, direction)]}."
 
 
-def _list_link(q: str, source: str = "", status: str = "", sort: str = "", direction: str = ""):
-    """Builds a link to the ticket list that keeps the current search, status filter and sort; a filter passed in
-    replaces the same filter (false, empty and None leave it out)."""
+def _list_link(q: str, source: str = "", status: str = "", sort: str = "", direction: str = "", view: str = ""):
+    """Builds a link to the ticket list that keeps the current search, status filter, sort and side (`view`, blank for
+    Active); a filter passed in replaces the same filter (false, empty and None leave it out)."""
 
     def link(**params) -> str:
-        wanted = {"q": q, "source": source, "status": status, "sort": sort, "dir": direction, **params}
+        wanted = {"q": q, "source": source, "status": status, "sort": sort, "dir": direction, VIEW_PARAM: view, **params}
         if not wanted["sort"]:
             wanted["dir"] = ""  # a direction belongs to a column
         return "/tickets" + ("?" + urlencode({k: ("true" if v is True else v) for k, v in wanted.items() if v}) if any(wanted.values()) else "")
@@ -288,13 +291,15 @@ def _count(session: Session, query) -> int:
     return session.exec(select(func.count()).select_from(query.subquery())).one()
 
 
-def _queue_figures(session: Session, user: User, visible, now: datetime, threshold: int, dated=None) -> dict:
+def _queue_figures(session: Session, user: User, visible, now: datetime, threshold: int, dated=None, previous: bool = False) -> dict:
     """The queue's header and tab counts. Every figure counts only tickets this person can see, with no search or
-    filter applied, and each tab's count is the size of the list its link opens."""
-    everything = select(Ticket.id)
+    filter applied. The header figures always count unfinished tickets; each tab's count is the size of the list its
+    link opens on the chosen side, and `active` is the Active side's size, for the switch."""
+    visible_tickets = select(Ticket.id)
     if visible is not None:
-        everything = everything.where(visible)
-    open_tickets = everything.where(Ticket.status.notin_(FINISHED_STATUSES))
+        visible_tickets = visible_tickets.where(visible)
+    open_tickets = visible_tickets.where(Ticket.status.notin_(FINISHED_STATUSES))
+    everything = visible_tickets.where(Ticket.status.in_(FINISHED_STATUSES)) if previous else open_tickets
     # Breached and at risk are the SLA view's own words for a ticket (app/sla.py), counted over open tickets that have a clock.
     clocked = select(Ticket).where(
         Ticket.status.notin_(FINISHED_STATUSES), Ticket.sla_paused_at.is_(None), Ticket.is_backdated.is_(False),
@@ -311,6 +316,7 @@ def _queue_figures(session: Session, user: User, visible, now: datetime, thresho
         "tab_mine": _count(session, everything.where(Ticket.assigned_agent_id == user.id)),
         "tab_untriaged": untriaged,
         "tab_all": _count(session, everything),
+        "active": _count(session, open_tickets) if previous else None,  # on Active the All tab is this number
     }
 
 
@@ -328,16 +334,25 @@ def list_tickets(
     sorted_by: Optional[str] = None,
     assignee: Optional[str] = None,
     requester: Optional[str] = None,
+    view: Optional[str] = None,
     page: int = 1,
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
     # The filter form sends a blank value for "any", which is no filter, not an error.
     status = (status or "").strip()
+    # The side (#483): Active is the absence of `view`; the old `?status=active` ("Not finished") also means Active.
+    view = (view or "").strip().lower()
+    if view not in ("", "active", VIEW_PREVIOUS):
+        raise HTTPException(status_code=422, detail="Unknown view")
+    previous = view == VIEW_PREVIOUS
+    view = VIEW_PREVIOUS if previous else ""
+    if status == LEGACY_STATUS_ACTIVE:
+        status = ""
     try:
         team_id = optional_int(team_id)
         source = TicketSource(source) if source and source.strip() else None
-        status_choice = None if not status else (status if status in (NOT_FINISHED, AWAITING_ACKNOWLEDGED) else TicketStatus(status))
+        status_choice = None if not status else (status if status == AWAITING_ACKNOWLEDGED else TicketStatus(status))
     except ValueError:
         raise HTTPException(status_code=422, detail="Unknown team, channel or status")
     # An unknown sort or dir is a 422 (list_views.checked_sort); a blank dir is the column's default.
@@ -347,14 +362,17 @@ def list_tickets(
     lead_days = count_setting(session, REQUIRED_BY_LEAD_DAYS)
     # Default: untriaged first, then by time to breach, then priority (see sla.queue_order); a header sort (SORTS) puts
     # one column first with no pinning ("breach" is sla.breach_order).
-    query = select(Ticket).order_by(*(_sort_order(sort, direction, lead_days) if sort else queue_order(lead_days)))
+    # Previous, and a search (which covers both sides), list finished tickets last, most recently finished first.
+    q = normalise(q)
+    searching = bool(q)
+    default_order = (finished_order() if previous or searching else []) + queue_order(lead_days)
+    query = select(Ticket).order_by(*(_sort_order(sort, direction, lead_days) if sort else default_order))
 
     # Search only narrows what the agent can already see, so visibility is applied first.
     levels = access_context(session, user)
     visible = visible_ticket_condition(user, levels)
     if visible is not None:
         query = query.where(visible)
-    q = normalise(q)
     matching = search_condition(session, q)
     if matching is not None:
         query = query.where(matching)
@@ -362,9 +380,9 @@ def list_tickets(
         query = query.where(Ticket.team_id == team_id)
     if source is not None:
         query = query.where(Ticket.source == source)
-    if status_choice == NOT_FINISHED:
-        query = query.where(Ticket.status.notin_(FINISHED_STATUSES))
-    elif status_choice == AWAITING_ACKNOWLEDGED:
+    if not searching:  # a search finds tickets of every status, whichever side is chosen; an explicit Status still applies
+        query = query.where(Ticket.status.in_(FINISHED_STATUSES) if previous else Ticket.status.notin_(FINISHED_STATUSES))
+    if status_choice == AWAITING_ACKNOWLEDGED:
         query = query.where(*acknowledged_condition())  # after visibility, like every other filter
     elif status_choice is not None:
         query = query.where(Ticket.status == status_choice)
@@ -381,7 +399,7 @@ def list_tickets(
     if requester_id is not None and (requester_user := session.get(User, requester_id)) is not None:
         query = query.where(func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(requester_user, session)))
         person_filters.append((f"raised by {requester_user.display_name}", "requester", requester_id))
-    if untriaged:  # the sidebar's Untriaged item (app/navigation.py counts the same set)
+    if untriaged:  # the sidebar's Untriaged item (app/navigation.py counts the same set); the tab is not offered on Previous
         query = query.where(Ticket.triaged_at.is_(None), Ticket.status.notin_(FINISHED_STATUSES))
 
     tickets_page = paginate(session, query, page, request.query_params)
@@ -396,7 +414,7 @@ def list_tickets(
     views = {t.id: sla_view(t, now, threshold, dated) for t in tickets_page.items}
     results_only = wants_results_only(request, RESULTS_TARGET)
     # The header figures and tab counts ignore the filters, so a results-only swap leaves them alone (and skips the queries).
-    figures = None if results_only else _queue_figures(session, user, visible, now, threshold, dated)
+    figures = None if results_only else _queue_figures(session, user, visible, now, threshold, dated, previous)
     category_ids = {t.category_id for t in tickets_page.items if t.category_id}
     categories_by_id = (
         {c.id: path_of(session, c) for c in session.exec(select(Category).where(Category.id.in_(category_ids))).all()}
@@ -437,10 +455,14 @@ def list_tickets(
             "source": source.value if source else "",
             "sources": [s.value for s in TicketSource],
             "status": status,
-            "status_options": status_options(),
+            "status_options": status_options(previous),
+            "view": view,
+            "previous": previous,
+            "view_labels": (VIEW_ACTIVE_LABEL, VIEW_PREVIOUS_LABEL),
+            "includes_finished": searching and (status_choice is None or status_choice in FINISHED_STATUSES),
             "sort": sort,
             "person_filters": person_filters,
-            "list_link": _list_link(q, source.value if source else "", status, sort, direction),
+            "list_link": _list_link(q, source.value if source else "", status, sort, direction, view),
         },
     )
 

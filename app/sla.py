@@ -768,6 +768,18 @@ def queue_order(default_lead_days: int):
     ]
 
 
+def finished_order():
+    """ORDER BY terms that put finished tickets after the rest, the most recently finished first (the later of
+    `closed_at` and `resolved_at`; GREATEST ignores a NULL). Put them before `queue_order` on the queue's Previous side
+    and in a search, which lists active matches first. Active tickets tie on the second term, so the terms after these
+    keep their order; `queue_order` ends on `Ticket.id`, which makes the whole order total."""
+    finished = Ticket.status.in_(FINISHED_STATUSES)
+    return [
+        case((finished, 1), else_=0),
+        case((finished, func.greatest(Ticket.closed_at, Ticket.resolved_at))).desc().nulls_last(),
+    ]
+
+
 def _clock_terms(default_lead_days: int):
     """(paused, next_due, finished): the SQL terms for a ticket's running clock, shared by both queue sorts so they
     agree with each other and with the SLA chip (`sla_view`). `next_due` is the first response until an agent has

@@ -41,7 +41,6 @@ from app.models import (
 )
 from app.permissions import ASSIGNABLE_ROLES, PERMISSIONS
 from app.sessions import live_session_counts
-from app.status_display import NOT_FINISHED
 
 ROLE_TONE = {"super_admin": "t-blue", "agent": "t-green", "end_user": "t-gray"}
 SIGN_IN_METHODS = {
@@ -181,7 +180,7 @@ def _fact_open_tickets(ctx: PersonContext) -> Optional[FactValue]:
             Ticket.assigned_agent_id == ctx.person.id, Ticket.status.not_in(FINISHED_STATUSES)
         )
     ).one()
-    href = "/tickets?" + urlencode({"assignee": ctx.person.id, "status": NOT_FINISHED}) if count else None
+    href = "/tickets?" + urlencode({"assignee": ctx.person.id})  # Active is the queue's default side if count else None
     tone = "t-amber" if count and not ctx.person.is_active else None
     return FactValue(_plural(count, "open ticket"), href, tone, "assigned to them" + (" (inactive account)" if tone else ""))
 
