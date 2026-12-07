@@ -1371,6 +1371,8 @@ html.act-open { overflow: hidden; }
 .mb-dialog-body p { margin: 0; }
 .mb-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
 .mb-countdown { color: var(--muted); font-size: 14px; }
+/* #412 item 16 */
+.rq-withdraw .note { margin: 10px 0 0; }
 
 /* Page header and help (#430): the title, lede and actions of the console and Admin pages, and the collapsed rules text. Tokens only. */
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
