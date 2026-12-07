@@ -585,3 +585,16 @@ def test_times_are_measured_from_the_sla_start_when_one_is_set(db_session, world
                 first_responded_at=at("2026-10-06", 11), resolved_at=at("2026-10-06", 11, 30))
 
     assert table(run(db_session, admin, "times"))[("Desk", "P1")] == [2, 5.0, 5.0, 2, 90.0, 90.0]
+
+
+def test_the_index_is_one_status_card_with_a_row_per_report(client, db_session):
+    admin_user(client, db_session)
+    page = client.get("/reports").text
+    assert page.count('class="card status-card"') == 1
+    assert '<ul class="admin-quick report-list">' in page
+    assert page.count('class="report-name"') == len(REPORTS)
+    for definition in REPORTS.values():
+        row = re.search(rf'<a href="/reports/{definition.key}">(.*?)</a>', page, re.S).group(1)
+        assert f'<span class="report-name">{definition.title}</span>' in row
+        assert f'<span class="report-summary">{definition.summary}</span>' in row
+        assert "&rsaquo;" in row
