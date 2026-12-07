@@ -272,6 +272,14 @@ module storage 'modules/storage.bicep' = {
       identityWeb.properties.principalId
       identityWorker.properties.principalId
     ]
+    // Stored files are deleted by the web app during a request (data protection, ticket deletion) and by the worker
+    // (blob-cleanup, the anonymisation purge), so both get the version-deleter role. Not the public app or the
+    // migrate job.
+    versionDeleterPrincipalIds: [
+      identityWeb.properties.principalId
+      identityWorker.properties.principalId
+    ]
+    versionDeleterRoleName: 'Ticketing blob version deleter (${environmentName})'
   }
 }
 

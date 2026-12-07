@@ -414,6 +414,15 @@ Everything below can only be proved here. Tick each, note the date, and say what
 - [ ] The app reaches Postgres over the private network with SSL.
 - [ ] Managed identities read Key Vault secrets and reach Blob Storage; a user-delegation SAS
       link downloads a file (Azurite may not support these).
+- [ ] Stored-file deletes remove old versions (issue #462). Azure-only: Azurite does not enforce RBAC and the unit tests use a
+      fake client. First delete the hand-made role and its assignment (`infra/README.md`, "Role assignments"), then deploy
+      with `ASSIGN_ROLES=true`; the role "Ticketing blob version deleter (staging)" must then exist once, assigned to the
+      web and worker only (the owner adds the web assignment by hand on staging first, so delete both hand-made assignments
+      before the role). Confirmed on staging on 7 Dec 2026: after the hand-made role was assigned to the worker, `blob-cleanup`
+      deleted the stuck files, so the role cures `OperationNotAllowedOnAutomaticSnapshot`. Still to prove, after the template
+      has written the role: anonymise a test requester whose file has an older version (upload, then overwrite) and check
+      `blob-cleanup` succeeds and no version of the blob is left, and that a delete in the web app (data protection, ticket
+      deletion) leaves no failed files. Date and what you saw:
 - [ ] Forwarded headers: the HTTPS-only cookie works, and a forged `X-Forwarded-For` is
       recorded with the real address.
 - [ ] A failed rollout leaves the old revision serving; rollback by re-running on the earlier commit.
