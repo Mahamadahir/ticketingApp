@@ -135,6 +135,13 @@ def test_only_the_current_pages_group_is_open_and_every_link_stays_in_the_page(c
         assert page.text.count('<details class="admin-group"') == len(ADMIN_GROUPS)
 
 
+def test_a_restricted_agent_and_a_sub_page_open_the_right_group(client, db_session):
+    grant(db_session, agent(client, db_session), "data_protection")
+    page = client.get("/admin/data-protection")
+    assert open_groups(page) == ["System"] and admin_menu(page) == {"System": ["Data protection"]}
+    assert open_groups(client.get("/admin")) == []
+
+
 def test_the_current_page_follows_the_address():
     assert current_admin_page("/admin") == "home" and current_admin_page("/admin/") == "home"
     assert current_admin_page("/admin/users") == "users"

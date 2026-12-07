@@ -616,7 +616,7 @@ th { color: var(--muted); font-weight: 600; }
 }
 .admin-nav ul { list-style: none; margin: 0; padding: 0; }
 .admin-group-title {
-  margin: 0; padding: 14px 10px 4px;
+  margin: 0; padding: 8px 10px;
   font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
 .admin-link {
@@ -629,7 +629,7 @@ th { color: var(--muted); font-weight: 600; }
 /* #412 item 18: groups are details (open for the current page's group), so the whole menu fits a 1440 x 800 window. */
 .admin-group-title {
   display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none;
-  border-radius: 6px; padding: 8px 10px;
+  border-radius: 6px;
 }
 .admin-group-title::-webkit-details-marker { display: none; }
 .admin-group-title::after {
