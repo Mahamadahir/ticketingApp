@@ -248,10 +248,10 @@ def test_the_box_lists_the_same_files_in_the_same_order_and_hides_a_deleted_note
     db_session.commit()
     files, _ = files_for(me, ticket)
     assert files == [
-        (renamed.id, "Shown name.png", "Agent Smith", True),
-        (orphan.id, "nobody.txt", "Unknown", False),
-        (from_mail.id, "mail.txt", "Pat Requester <pat@example.com>", False),
-        (old.id, "old.txt", "Agent Smith", False),
+        (renamed.id, "Shown name.png", "Added by Agent Smith", True),
+        (orphan.id, "nobody.txt", "Added by Unknown", False),
+        (from_mail.id, "mail.txt", "From pat@example.com", False),
+        (old.id, "old.txt", "Added by Agent Smith", False),
     ]
 
 
