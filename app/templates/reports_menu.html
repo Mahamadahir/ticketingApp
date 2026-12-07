@@ -4,7 +4,7 @@
 {% from "_page_macros.html" import page_head %}
 {% from "_status_macros.html" import status_card %}
 {{ page_head("Reports", "Figures cover the tickets in the teams you can see. Each report has a date range, filters and a CSV download.") }}
-<div class="status-grid">
+<div class="report-index">
   {% call status_card("Available reports", none, "gray", "reports-title") %}
   <ul class="admin-quick report-list">
     {% for r in reports %}

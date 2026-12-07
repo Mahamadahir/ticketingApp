@@ -661,6 +661,7 @@ th { color: var(--muted); font-weight: 600; }
 .admin-quick a:hover { color: var(--accent); }
 
 /* #412 item 14 */
+.report-index { max-width: 760px; }
 .report-list a { gap: 16px; }
 .report-link-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .report-name { font-weight: 600; }
