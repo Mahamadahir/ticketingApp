@@ -22,6 +22,7 @@ What is measured and left out (stated on each page):
   visibility; the filters apply to the rated ticket. The requester is never shown.
 - MSP handoffs: handoffs sent in the range (a `sent_to_msp` event each), and what became of each before the next one.
 - Major Incidents: opened in the range. Problems: opened in the range, plus every Problem still open.
+- Training needs: tickets resolved in the range (first resolution, as Reopen rate) with the agent's training tick, by person and category (#491).
 """
 
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session
 
 from app.models import (
-    Category, FINISHED_STATUSES, Team, Ticket, TicketEvent, TicketFeedback, TicketStatus, TicketType, User,
+    Category, FINISHED_STATUSES, LinkedIdentity, Team, Ticket, TicketEvent, TicketFeedback, TicketStatus, TicketType, User,
 )
 from app.report_kit import (
     Report,
@@ -48,6 +49,7 @@ from app.report_kit import (
     priority_order,
     ticket_conditions,
 )
+from app.identity import LINK_ACTIVE
 from app.reopening import EVENT_RECLOSED, EVENT_REOPENED
 from app.ticket_service import EVENT_STATUS_CHANGED
 from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_SENT_TO_MSP
@@ -645,6 +647,101 @@ class ReportDef:
     uses_range: bool = True  # False: a picture of now (backlog age), so the page hides the dates
 
 
+# ---- 10. Training needs --------------------------------------------------------------------------------------
+
+
+def counts_per_person(session: Session, counts: dict[str, int]) -> list[tuple[str, int]]:
+    """Turns counts per requester address into counts per person (#491): an address that is a person's own or one of their
+    active linked addresses (app/identity.py) goes to that person, so two addresses of one person make one row. Someone with no
+    account is their address. Most first, then by name. The Top requesters report (#490) groups the same way: whichever merges
+    first, the other should use its helper instead of keeping this one."""
+    addresses = {a.strip().lower() for a in counts if a and a.strip()}
+    linked = dict(
+        session.execute(
+            sa_select(LinkedIdentity.email, LinkedIdentity.main_user_id).where(
+                LinkedIdentity.email.in_(addresses), LinkedIdentity.status == LINK_ACTIVE
+            )
+        ).all()
+    ) if addresses else {}
+    own = {
+        email.lower(): user_id
+        for user_id, email in session.execute(sa_select(User.id, User.email).where(func.lower(User.email).in_(addresses))).all()
+    } if addresses else {}
+    totals: dict[object, int] = {}
+    for address, n in counts.items():
+        key = address.strip().lower()
+        who = linked.get(key) or own.get(key) or key  # a user id (int) or, with no account, the address
+        totals[who] = totals.get(who, 0) + n
+    ids = [k for k in totals if isinstance(k, int)]
+    names = dict(session.execute(sa_select(User.id, User.display_name).where(User.id.in_(ids))).all()) if ids else {}
+    emails = dict(session.execute(sa_select(User.id, User.email).where(User.id.in_(ids))).all()) if ids else {}
+    labelled = [
+        ((f"{names.get(k) or emails.get(k)} ({emails.get(k)})" if names.get(k) else emails.get(k, str(k))) if isinstance(k, int) else k, n)
+        for k, n in totals.items()
+    ]
+    return sorted(labelled, key=lambda pair: (-pair[1], pair[0]))
+
+
+def training_needs(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
+    # The tickets resolved in the range (once each, by the first resolution in it), the same set as Reopen rate.
+    resolved = (
+        sa_select(TicketEvent.ticket_id.label("ticket_id"))
+        .where(
+            TicketEvent.event_type == EVENT_STATUS_CHANGED,
+            TicketEvent.to_value == TicketStatus.RESOLVED.value,
+            TicketEvent.created_at >= filters.start,
+            TicketEvent.created_at < filters.end,
+        )
+        .group_by(TicketEvent.ticket_id)
+        .subquery()
+    )
+    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
+    where = [*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id)]
+    parent = aliased(Category)
+    category_label = case(
+        (Category.id.is_(None), NO_CATEGORY),
+        (parent.id.is_not(None), parent.name + " / " + Category.name),
+        else_=Category.name,
+    )
+
+    def base(*columns):
+        return (
+            sa_select(*columns).select_from(resolved)
+            .join(Ticket, Ticket.id == resolved.c.ticket_id)
+            .where(*where)
+        )
+
+    total_resolved = session.execute(base(func.count())).scalar_one()
+    ticked_where = Ticket.training_would_help.is_(True)
+    total_ticked = session.execute(base(func.count()).where(ticked_where)).scalar_one()
+    by_category = session.execute(
+        base(category_label.label("label"), func.count().label("n"))
+        .outerjoin(Category, Ticket.category_id == Category.id)
+        .outerjoin(parent, Category.parent_id == parent.id)
+        .where(ticked_where)
+        .group_by(category_label, Category.id)
+    ).all()
+    by_address = {
+        address: n
+        for address, n in session.execute(
+            base(func.lower(func.trim(Ticket.requester_email)), func.count()).where(ticked_where).group_by(func.lower(func.trim(Ticket.requester_email)))
+        ).all()
+    }
+    rows = [["Requester", label, n] for label, n in counts_per_person(session, by_address)]
+    rows += [["Category", label, n] for label, n in sorted(by_category, key=lambda pair: (-pair[1], str(pair[0])))]
+    return Report(
+        title="Training needs",
+        columns=["Breakdown", "Value", "Tickets"],
+        rows=rows,
+        notes=[("Tickets with the training tick", str(total_ticked)), ("Tickets resolved in the range", str(total_resolved))],
+        description=(
+            "Tickets resolved in the date range that an agent ticked 'Training would help' on when resolving (or afterwards), by requester "
+            "(one row per person, linked addresses together) and by category. It counts what agents ticked: a prompt for training, "
+            "not a measure of anyone's performance."
+        ),
+    )
+
+
 REPORTS: dict[str, ReportDef] = {
     d.key: d
     for d in (
@@ -657,5 +754,6 @@ REPORTS: dict[str, ReportDef] = {
         ReportDef("msp", "MSP handoffs", "Tickets sent to the MSP, automatic and manual, acknowledged, taken back, released.", msp_handoffs),
         ReportDef("major-incidents", "Major incidents", "Major incidents with how long they ran and how many tickets were linked.", major_incidents),
         ReportDef("problems", "Incidents per Problem", "Each Problem with the incidents linked to it, open Problems first.", problems),
+        ReportDef("training", "Training needs", "Resolved tickets with the training tick, by requester and by category.", training_needs),
     )
 }

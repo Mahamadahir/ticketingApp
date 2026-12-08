@@ -303,6 +303,19 @@ def step_ticket_requester(ctx: Context) -> None:
     ctx.count("Tickets kept, requester replaced", len(ctx.ticket_ids))
 
 
+def step_training_flag(ctx: Context) -> None:
+    """The internal "Training would help" tick is about the requester (#491): cleared, with who ticked it and when."""
+    changed = 0
+    for ticket in ctx.session.exec(select(Ticket).where(_in(Ticket.id, ctx.ticket_ids))).all():
+        if ticket.training_would_help or ticket.training_marked_by_id or ticket.training_marked_at:
+            ticket.training_would_help = False
+            ticket.training_marked_by_id = None
+            ticket.training_marked_at = None
+            ctx.session.add(ticket)
+            changed += 1
+    ctx.count("Tickets, the training tick cleared", changed)
+
+
 def step_thread_ids(ctx: Context) -> None:
     """Mail threading: a reply from the old address must not match a ticket by its conversation or Message-ID."""
     rows = ctx.session.exec(
@@ -595,6 +608,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "ticket.subject": _scrub_column(Ticket, "subject", "Ticket subjects, address replaced"),
     "ticket.escalation_reason": _scrub_column(Ticket, "escalation_reason", "Escalation reasons, address replaced"),
     "ticket.scheduled_reason": _scrub_column(Ticket, "scheduled_reason", "Scheduled reasons, address replaced"),
+    "ticket.training_would_help": step_training_flag,
     "ticket.resolution_notes": _scrub_column(Ticket, "resolution_notes", "Resolution notes, address replaced"),
     "ticketanswer.value": step_answers,
     "ticketfeedback.comment": step_feedback_comment,
