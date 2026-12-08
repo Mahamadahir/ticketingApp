@@ -12,6 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app import identity, people_directory
 from app.followers import InvalidEmail, normalise_email
 from app.models import ApprovalGroup, ApprovalGroupMember, RequestType, User
 
@@ -124,16 +125,47 @@ def add_member(session: Session, group: ApprovalGroup, email: str) -> User:
         email = normalise_email(email)
     except InvalidEmail:
         raise ApprovalGroupError(f"{(email or '').strip()} is not a valid email address")
-    user = session.exec(select(User).where(User.email == email)).first()
+    user = identity.person_for_address(session, email)  # a linked address is the main person
     if user is None:
-        raise ApprovalGroupError(f"{email} has no account yet: they need to sign in once first")
+        raise ApprovalGroupError(f"{email} has no account yet: pick them from the directory, or they need to sign in once first")
+    return _add(session, group, user)
+
+
+def _add(session: Session, group: ApprovalGroup, user: User) -> User:
+    """The rules for any member, however they were found: active, not a break-glass account, not already in."""
+    if user.is_break_glass:
+        raise ApprovalGroupError(f"{user.email} is a break-glass account, so cannot be an approver")
     if not user.is_active:
-        raise ApprovalGroupError(f"{email} is inactive, so cannot be an approver")
+        raise ApprovalGroupError(f"{user.email} is inactive, so cannot be an approver")
     if is_member(session, group.id, user.id):
-        raise ApprovalGroupError(f"{email} is already in this group")
+        raise ApprovalGroupError(f"{user.email} is already in this group")
     session.add(ApprovalGroupMember(group_id=group.id, user_id=user.id))
     _flush(session)
     return user
+
+
+def add_member_from_directory(session: Session, group: ApprovalGroup, admin: User, object_id: str) -> tuple[User, bool]:
+    """Adds anyone in the directory (#497) and says whether an account was created for them. The object id the picker posted is
+    fetched again (`people_directory.resolve`; the displayed name is never trusted). A person with no account gets one now from
+    the directory's id, name and address through the same function a first sign-in uses (`identity.user_for_directory_person`),
+    so their later sign-in finds this account on the object id and makes no second one. Does not commit."""
+    try:
+        person = people_directory.resolve(session, admin, object_id, exclude_self=False, use_blocklist=False)
+    except people_directory.DirectoryError as problem:
+        raise ApprovalGroupError(str(problem))
+    created = False
+    if person.object_id.startswith(people_directory.LOCAL_PREFIX):  # the stand-in directory used with Graph off: an account already
+        user = session.get(User, int(person.object_id[len(people_directory.LOCAL_PREFIX):]))
+    else:
+        try:
+            user, created = identity.user_for_directory_person(
+                session, person.object_id, person.mail, person.name, admin_email=admin.email
+            )
+        except identity.SsoRefused as refused:
+            raise ApprovalGroupError(refused.message)
+    if user is None:
+        raise ApprovalGroupError("That person could not be found. Search again and choose them from the list.")
+    return _add(session, group, user), created
 
 
 def remove_member(session: Session, group: ApprovalGroup, user_id: int) -> User:

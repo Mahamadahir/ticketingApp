@@ -518,6 +518,11 @@ against fake Exchange cmdlets only; nothing Azure-specific has run). Test mailbo
 - [ ] Forwarding to an address outside the organisation is refused: a mail contact, a mail user and a guest are rejected as
       `invalid_parameter` (the runbook allows only `UserMailbox` and `SharedMailbox` targets), and the tenant's outbound spam
       policy does not block internal forwarding.
+- [ ] The shared people picker (#497), against real Entra: on Admin > Approval groups, type a few letters of a colleague's name
+      who has never signed in, pick them, and check (a) the search returns them (Graph `$search` with `$filter`,
+      `graph_client.search_users`, UNPROVED until here), (b) Add creates one user with their real object id (Admin > Users shows
+      it; the audit log has `created_from_directory`), (c) when they first sign in with Entra they land on that same account, with
+      no second one. Then pick someone with a linked second address, and try a guest and a disabled account (both refused).
 - [ ] Removals when the other end has left: with a test user deleted after the change, `Remove-FullAccess` and `Remove-SendAs`
       report removed (`trustee_not_found`), and `Clear-MailForwarding` clears the forward that no longer resolves. Check what
       Exchange actually leaves behind (an orphaned entry shown as a SID) and whether that matters.
