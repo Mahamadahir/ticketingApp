@@ -10,7 +10,8 @@ One rule, used by every public message to the requester (`messages.email_request
   email when they chose "Teams and email" in My settings (`User.teams_replies_also_email`), or when the message copies
   followers (the copy cannot be sent without the requester on it, and followers' email updates are not changed).
 - When the bot cannot reach the requester (it is off, or they have no chat) the reply goes by email. When the Teams message
-  is sent later and the bot gives up on it (the app was removed, Teams refuses it, or the retries ran out) the email is
+  is sent later and the bot gives up on it (the app was removed, Teams refuses it, or the retries ran out: for a reply to a requester
+  that is the setting `teams_reply_email_fallback_minutes`, 15 by default, with retries after 1, 2, 4, 8 ... minutes) the email is
   queued then (`email_instead`), so a reply is never lost.
 
 The email itself, its checks and its sending are unchanged (app/outbox.py, app/mail.py); so is the Teams message
