@@ -128,17 +128,19 @@ def add_member(session: Session, group: ApprovalGroup, email: str) -> User:
     user = identity.person_for_address(session, email)  # a linked address is the main person
     if user is None:
         raise ApprovalGroupError(f"{email} has no account yet: pick them from the directory, or they need to sign in once first")
-    return _add(session, group, user)
+    return _add(session, group, user, email)
 
 
-def _add(session: Session, group: ApprovalGroup, user: User) -> User:
-    """The rules for any member, however they were found: active, not a break-glass account, not already in."""
+def _add(session: Session, group: ApprovalGroup, user: User, named: Optional[str] = None) -> User:
+    """The rules for any member, however they were found: active, not a break-glass account, not already in. `named` is the
+    address the admin typed, used in the messages (it may be a linked address of `user`)."""
+    who = named if named and named.lower() != user.email.lower() else user.email
     if user.is_break_glass:
-        raise ApprovalGroupError(f"{user.email} is a break-glass account, so cannot be an approver")
+        raise ApprovalGroupError(f"{who} is a break-glass account, so cannot be an approver")
     if not user.is_active:
-        raise ApprovalGroupError(f"{user.email} is inactive, so cannot be an approver")
+        raise ApprovalGroupError(f"{who} is inactive, so cannot be an approver")
     if is_member(session, group.id, user.id):
-        raise ApprovalGroupError(f"{user.email} is already in this group")
+        raise ApprovalGroupError(f"{who} is already in this group" + (f" (as {user.email})" if who != user.email else ""))
     session.add(ApprovalGroupMember(group_id=group.id, user_id=user.id))
     _flush(session)
     return user
@@ -156,6 +158,7 @@ def add_member_from_directory(session: Session, group: ApprovalGroup, admin: Use
     created = False
     if person.object_id.startswith(people_directory.LOCAL_PREFIX):  # the stand-in directory used with Graph off: an account already
         user = session.get(User, int(person.object_id[len(people_directory.LOCAL_PREFIX):]))
+        user = (identity.merged_into(session, user) or user) if user is not None else None
     else:
         try:
             user, created = identity.user_for_directory_person(

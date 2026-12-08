@@ -22,7 +22,7 @@ from sqlmodel import Session, select
 from app import identity
 from app.config import settings
 from app.followers import InvalidEmail, normalise_email
-from app.models import User
+from app.models import LinkedIdentity, User
 from app.settings_store import MAILBOX_TARGET_BLOCKLIST, get_setting
 
 log = logging.getLogger("app.people")
@@ -227,12 +227,17 @@ def local_search(session: Session, text: str) -> list[Person]:
     like = f"%{text.lower()}%"
     users = session.exec(
         select(User)
-        .where(User.is_break_glass.is_(False), or_(func.lower(User.display_name).like(like), func.lower(User.email).like(like)))
+        .where(
+            User.is_break_glass.is_(False),
+            User.id.not_in(select(LinkedIdentity.secondary_user_id).where(
+                LinkedIdentity.status == identity.LINK_ACTIVE, LinkedIdentity.secondary_user_id.is_not(None))),
+            or_(func.lower(User.display_name).like(like), func.lower(User.email).like(like)),
+        )
         .order_by(User.display_name, User.email)
         .limit(MAX_RESULTS)
     ).all()
     return [
-        Person(object_id=f"{LOCAL_PREFIX}{u.id}", name=(u.display_name or u.email).strip(), mail=u.email.strip().lower(),
+        Person(object_id=u.entra_object_id or f"{LOCAL_PREFIX}{u.id}", name=(u.display_name or u.email).strip(), mail=u.email.strip().lower(),
                job_title="" if u.is_active else "Inactive account")
         for u in users
     ]

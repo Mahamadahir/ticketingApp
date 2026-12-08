@@ -378,3 +378,39 @@ def test_the_script_has_no_fixed_ids_and_works_through_the_box(client):
     source = Path("app/static/people-picker.js").read_text(encoding="utf-8")
     assert "getElementById" not in source and "querySelector(\"#" not in source
     assert source.count("closest(\"[data-pp]\")") == 1 and "window.peoplePicker" in source  # delegated, defined once
+
+
+def test_local_mode_leaves_out_an_account_already_merged_into_another(client, db_session):
+    agent(client, db_session)
+    main = User(email="kim.main@example.com", display_name="Kim Main")
+    old = User(email="kim.old@example.com", display_name="Kim Old")
+    db_session.add(main)
+    db_session.add(old)
+    db_session.flush()
+    db_session.add(LinkedIdentity(main_user_id=main.id, secondary_user_id=old.id, email=old.email, status="active", method="admin"))
+    db_session.commit()
+    page = search(client, "local", "kim").text
+    assert "kim.main@example.com" in page and "kim.old@example.com" not in page
+
+
+def test_local_mode_uses_the_entra_object_id_when_the_account_has_one_so_resolve_accepts_it(client, db_session):
+    agent(client, db_session)
+    user = User(email="oidp@example.com", display_name="Oid Person", entra_object_id="oid-of-oidp")
+    db_session.add(user)
+    db_session.commit()
+    assert 'data-oid="oid-of-oidp"' in search(client, "local", "oidp").text
+    admin_user = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
+    assert people_directory.resolve(db_session, admin_user, "oid-of-oidp").mail == "oidp@example.com"
+
+
+def test_a_typed_linked_address_is_named_as_typed_in_the_refusal(client, db_session):
+    group = made_group(db_session)
+    main = User(email="main2@example.com", display_name="Main Two")
+    db_session.add(main)
+    db_session.flush()
+    db_session.add(LinkedIdentity(main_user_id=main.id, email="alias@example.com", status="active", method="admin"))
+    db_session.commit()
+    admin(client, db_session)
+    assert add(client, group, email="alias@example.com").status_code == 303
+    again = add(client, group, email="alias@example.com").text
+    assert "alias@example.com is already in this group (as main2@example.com)" in again

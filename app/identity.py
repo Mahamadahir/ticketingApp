@@ -204,11 +204,11 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
         log_action(session, email, "user", user.id, "oid_bound", f"Entra object id {oid} stored on first matching sign-in")
         return user
 
-    return _create_user(session, oid, email, display_name)
+    return _create_user(session, oid, email, display_name)[0]
 
 
-def _create_user(session: Session, oid: str, email: str, display_name: str) -> User:
-    """A new account with the Entra object id stored: the one place a person is created from the directory, shared by a first
+def _create_user(session: Session, oid: str, email: str, display_name: str) -> tuple[User, bool]:
+    """A new account with the Entra object id stored (and whether this call made it): the one place a person is created from the directory, shared by a first
     sign-in and by an admin adding someone who has not signed in yet (`user_for_directory_person`). Does not commit."""
     role = UserRole.SUPER_ADMIN if email in settings.super_admin_email_list else UserRole.END_USER
     user = User(email=email, display_name=display_name or email, role=role, entra_object_id=oid)
@@ -221,8 +221,8 @@ def _create_user(session: Session, oid: str, email: str, display_name: str) -> U
         existing = session.exec(select(User).where(func.lower(User.entra_object_id) == oid)).first()
         if existing is None:
             raise
-        return existing
-    return user
+        return existing, False
+    return user, True
 
 
 def user_for_directory_person(
@@ -251,9 +251,10 @@ def user_for_directory_person(
                 "oid_mismatch", f"{email} belongs to a different directory account in this app. Settle it on Admin > Users first."
             )
         return merged_into(session, existing) or existing, False
-    user = _create_user(session, oid, email, display_name)
-    log_action(session, admin_email, "user", user.id, "created_from_directory", f"{email}, Entra object id {oid}; no sign-in yet")
-    return user, True
+    user, created = _create_user(session, oid, email, display_name)  # False when a first sign-in won the race: that account is used
+    if created:
+        log_action(session, admin_email, "user", user.id, "created_from_directory", f"{email}, Entra object id {oid}; no sign-in yet")
+    return user, created
 
 
 def person_for_object_id(session: Session, oid: Optional[str]) -> Optional[User]:
