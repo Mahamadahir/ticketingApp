@@ -18,6 +18,7 @@ from sqlmodel import Session, select
 
 from app.backdating import BackdateError, backdate_ticket
 from app.followers import InvalidEmail, normalise_email
+from app.picked_address import PickRefused, address_for_pick
 from app.attachments import NewFile
 from app.messages import attach_files, record_inbound
 from app.reply_channel import AGENT, PORTAL, TEAMS_CHANNEL
@@ -87,6 +88,7 @@ def raise_ticket(
     subject: str,
     description: str,
     for_email: Optional[str] = None,
+    for_object_id: Optional[str] = None,
     ticket_type: TicketType = TicketType.INCIDENT,
     category: Optional[Category] = None,
     impact: Optional[Level] = None,
@@ -118,7 +120,7 @@ def raise_ticket(
     if not description:
         raise RaiseError("Describe the problem")
 
-    on_behalf = bool(for_email and for_email.strip())
+    on_behalf = bool((for_email and for_email.strip()) or (for_object_id and for_object_id.strip()))
     if not on_behalf and ticket_type != TicketType.INCIDENT:
         raise RaiseError("Only an agent can choose the type of a ticket")
     if request_type is not None:
@@ -133,7 +135,10 @@ def raise_ticket(
         if not is_agent(creator):
             raise RaiseError("Only an agent can raise a ticket for someone else")
         try:
-            requester = normalise_email(for_email)
+            # A person chosen in the directory picker comes as an object id, fetched again now; their mail address is used (#498).
+            requester = normalise_email(address_for_pick(session, creator, for_object_id, for_email))
+        except PickRefused as refused:
+            raise RaiseError(str(refused))
         except InvalidEmail:
             raise RaiseError("Enter a valid email address for the person this is for")
         source = TicketSource.AGENT

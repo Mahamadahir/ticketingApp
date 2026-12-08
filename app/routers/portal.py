@@ -11,6 +11,7 @@ from app.audit import log_action
 from app.config import settings
 from app.auth import get_current_user
 from app.database import get_session
+from app.picked_address import PickRefused, address_for_pick
 from app.followers import (
     MAX_EXTERNAL_FOLLOWERS,
     InvalidEmail,
@@ -73,6 +74,7 @@ from app.request_types import (
     PROBLEM_TITLE, active_request_types, approval_notice, is_offered, offers_someone_elses, portal_cards, portal_tiles, request_type_of,
 )
 from app import mailbox_changes, merging, people_directory, portal_mailbox
+from app.requester_change import typed_address
 from app.mailbox_changes import MailboxChangeError, cancel_by_requester, changes_for_ticket, stop_now
 from app.portal_mailbox import AccessForm, ConfirmAccess, ForwardingForm, MailboxFormError, OwnerRefused, TargetRefused
 from app.rate_limit import PEOPLE_SEARCH, rate_limited
@@ -441,21 +443,32 @@ def request_questions(
 def find_people(
     request: Request,
     q: str = Query("", max_length=100),
+    outside_address: bool = Query(False),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """The people picker (#309): up to ten people matching what was typed (at least two characters), as a list of buttons the
     form's script turns into a choice. Only enabled members with a mail address, never the person themselves. The object id
-    in each button is what the form stores; the server fetches it again on submit."""
+    in each button is what the form stores; the server fetches it again on submit. `outside_address` (Copy someone on updates, #498)
+    also offers "Use {address}" for a valid address nobody found has, and drops the mailbox forms' blocklist, which is not about
+    followers; the mailbox forms do not send it and keep both rules."""
     error = ""
     try:
-        found = people_directory.search(session, user, q)
+        found = people_directory.search(session, user, q, use_blocklist=not outside_address)
     except people_directory.DirectoryError as problem:
         found, error = [], str(problem)
     return templates.TemplateResponse(
         request, "_people_results.html",
-        {"people": found, "error": error, "too_short": len(q.strip()) < people_directory.MIN_QUERY_LENGTH},
+        {
+            "people": found, "error": error, "too_short": len(q.strip()) < people_directory.MIN_QUERY_LENGTH,
+            "use_address": _address_to_use(q, found) if outside_address else "",
+        },
     )
+
+
+def _address_to_use(text: str, found: list) -> str:
+    typed = typed_address(text)
+    return typed if typed and all((p.mail or "").lower() != typed for p in found) else ""
 
 
 @router.post("/mailbox-change")
@@ -517,6 +530,7 @@ def raise_new_ticket(
     subject: str = Form(..., max_length=500),
     description: str = Form(..., max_length=MAX_MESSAGE_LENGTH + 1000),
     for_email: Optional[str] = Form(None, max_length=500),
+    for_object_id: Optional[str] = Form(None, max_length=100),
     ticket_type: TicketType = Form(TicketType.INCIDENT),
     request_type_id: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
@@ -570,7 +584,7 @@ def raise_new_ticket(
                 str(error) if isinstance(error, (MomentError, RequiredByError)) else "Choose impact and urgency from the lists"
             )
         ticket = raise_ticket(
-            session, user, subject=subject, description=description, for_email=for_email,
+            session, user, subject=subject, description=description, for_email=for_email, for_object_id=for_object_id,
             ticket_type=ticket_type, category=chosen_category, impact=level_impact, urgency=level_urgency,
             assignee=assignee, reported_at=moments[0], resolved_at=moments[1], request_type=chosen_request_type,
             resolution_notes=resolution_notes, required_by=day, answers=answers, files=new_files, storage=storage,
@@ -853,14 +867,18 @@ def stop_my_mailbox_change(
 def add_ticket_follower(
     number: int,
     request: Request,
-    email: str = Form(..., max_length=254),
+    email: str = Form("", max_length=254),
+    follower_object_id: str = Form("", max_length=100),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """The requester copies someone else on updates to their ticket."""
+    """The requester copies someone else on updates to their ticket. A person chosen in the picker comes as an object id, fetched
+    again here (#498); with none, the typed address is used as before."""
     ticket = _get_own_ticket(session, number, user)
     try:
-        follower = add_follower(session, ticket, email, user.email)
+        follower = add_follower(session, ticket, address_for_pick(session, user, follower_object_id, email), user.email)
+    except PickRefused as refused:
+        raise HTTPException(status_code=400, detail=str(refused))
     except InvalidEmail:
         raise HTTPException(status_code=400, detail="That is not a valid email address")
     except NeverFollowListed as listed:

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_people_picker.html" import people_picker %}
 {% from "_icons.html" import kind_icon with context %}
 {% block title %}New request{% endblock %}
 {% block content %}
@@ -73,7 +74,7 @@
             you are logging it for them; the ticket then reads "Raised by you for them". Everything below applies only
             to a ticket raised for someone else.
           </p>
-          <label>Their email address <input type="email" name="for_email" maxlength="254" /></label>
+          {{ people_picker("pp-for", "directory_or_address", "for_email", "Their email address", oid_name="for_object_id", hint="Search the directory, or type an address outside it.") }}
           <p class="note">{{ "They are set to be told by email that you raised this for them, unless they have turned that off in their own notification settings (the ticket records which). No email is sent yet: sending starts when mail is connected." if tell_requester else "They will not be emailed about this (switched off in Settings)." }}</p>
 
           <h4>Classify and assign now (optional)</h4>
@@ -130,5 +131,5 @@
     {% endif %}
   </div>
 </div>
-{% if is_agent %}<script src="{{ static_url('triage-type.js') }}"></script>{% endif %}
+{% if is_agent %}<script src="{{ static_url('triage-type.js') }}"></script><script src="{{ static_url('people-picker.js') }}"></script>{% endif %}
 {% endblock %}
