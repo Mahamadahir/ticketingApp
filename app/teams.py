@@ -28,7 +28,7 @@ from sqlmodel import Session, func, select
 from app.config import settings
 from app.models import Attachment, Message, Notification, TeamsPost, Ticket, TicketSource, User
 from app.notifications import PORTAL_KINDS, can_be_told_about, notification_text
-from app.settings_store import TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, count_setting
+from app.settings_store import MAX_TEAMS_REPLY_FALLBACK_MINUTES, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, count_setting
 
 log = logging.getLogger("app.teams")
 
@@ -563,7 +563,7 @@ def deliver_pending(
             failed += 1
             continue
         if error is not None:
-            fallback = count_setting(session, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES) if post.kind == REQUESTER_MESSAGE else None
+            fallback = min(count_setting(session, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES), MAX_TEAMS_REPLY_FALLBACK_MINUTES) if post.kind == REQUESTER_MESSAGE else None
             record_failure(post, error, now, fallback)
             if post.attempts >= MAX_ATTEMPTS:
                 gave_up(session, post)

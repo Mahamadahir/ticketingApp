@@ -629,6 +629,14 @@ def test_other_teams_posts_keep_the_slower_schedule(kind):
     assert row.attempts == 6 < teams.MAX_ATTEMPTS
 
 
+def test_max_attempts_covers_the_largest_setting():
+    """The reply schedule stops by its own rule; MAX_ATTEMPTS is only the backstop and must not cut the largest setting short."""
+    from app.settings_store import MAX_TEAMS_REPLY_FALLBACK_MINUTES
+
+    assert not teams.reply_falls_back(teams.MAX_ATTEMPTS - 1, MAX_TEAMS_REPLY_FALLBACK_MINUTES - 113)  # 127 minutes is allowed at 240
+    assert teams.reply_falls_back(teams.MAX_ATTEMPTS, MAX_TEAMS_REPLY_FALLBACK_MINUTES)
+
+
 def test_the_reply_schedule_at_the_default_15_minutes():
     assert [teams.reply_falls_back(n, 15) for n in range(1, 6)] == [False, False, False, False, True]
     assert [teams.reply_backoff_minutes(n) for n in range(1, 5)] == [1, 2, 4, 8]

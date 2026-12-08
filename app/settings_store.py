@@ -327,7 +327,7 @@ REGISTRY: dict[str, SettingDef] = {
             "A reply to a requester in Teams that keeps failing is tried again after 1, 2, 4, 8 minutes and so on (doubling), "
             "counted from the first failure. Once the next wait would go past this many minutes, it is sent by email instead. "
             "With 15 the retries come after 1, 2, 4 and 8 minutes, then the email. Whole numbers from 1 to 240. The Teams "
-            "sender runs every minute, so the real time can be up to a minute longer. Other Teams posts, which have no email "
+            "sender runs every minute, so each retry can come up to a minute late and the email a few minutes later than this. Other Teams posts, which have no email "
             "to fall back to, keep their own slower retries."
         ),
         default="15",
