@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Mail intake{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
-{% from "_status_macros.html" import status_card %}
+{% from "_page_macros.html" import page_head, page_help, status_card %}
 {# 9L: status cards (subscription, catch-up, last mail received, waiting) and the table of mail set aside. Read only; the
    settings for both jobs are under Settings. #}
 {{ page_head("Mail intake", "Is mail from the shared mailbox reaching the app?") }}

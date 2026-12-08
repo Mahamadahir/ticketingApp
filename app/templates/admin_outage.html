@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Outage mode{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
-{% from "_status_macros.html" import status_card %}
+{% from "_page_macros.html" import page_head, page_help, status_card %}
 {# 9L: a status card with the on and off actions (their rules are unchanged: only a break-glass account switches it on, any
    super admin switches it off), then who is ready. #}
 {{ page_head("Outage mode", "For when Microsoft (Entra) sign-in is down.") }}

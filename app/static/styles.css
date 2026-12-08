@@ -977,7 +977,7 @@ th { color: var(--muted); font-weight: 600; }
 .tpl-placeholders ul { margin: 0 0 8px; padding-left: 20px; }
 @media (min-width: 1100px) { .tpl-preview { position: sticky; top: 16px; } }
 .intake-warnings { margin: 0 0 16px; }
-/* #412 item 4: the status card (_status_macros.html), used by Mail intake, Outage mode and the Admin home. One even grid:
+/* #412 item 4: the status card (_page_macros.html), used by Mail intake, Outage mode and the Admin home. One even grid:
    as many columns as fit, none left empty beside a wide card. */
 .status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; align-items: stretch; }
 .status-grid-wide { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); }
