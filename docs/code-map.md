@@ -1132,7 +1132,7 @@ File: `app/navigation.py`
 - Classes: `AdminGroup`, `AdminPage`, `NavItem`, `Shell`
 - Functions: `admin_menu`, `allowed_admin_pages`, `build_shell`, `current_admin_page`, `is_admin_path`
 - Imports: `app.approvals`, `app.models`, `app.msp`, `app.notifications`, `app.visibility`
-- Imported by: `app.admin_home`, `app.routers.admin`, `app.templating`
+- Imported by: `app.admin_home`, `app.reports`, `app.routers.admin`, `app.templating`
 - Tests: `test_admin_frame.py`, `test_job_runs.py`, `test_shell.py`
 
 ### `app.never_follow`
@@ -1371,7 +1371,7 @@ File: `app/reports.py`
 
 - Classes: `ReportDef`
 - Functions: `backlog_age`, `major_incidents`, `msp_handoffs`, `problems`, `reopen_rate`, `satisfaction`, `sla_compliance`, `times`, `top_requesters`, `volume`
-- Imports: `app.models`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.report_kit`, `app.sla`, `app.ticket_service`, `app.time_zones`, `app.visibility`
+- Imports: `app.models`, `app.msp`, `app.msp_actions`, `app.navigation`, `app.reopening`, `app.report_kit`, `app.sla`, `app.ticket_service`, `app.time_zones`, `app.visibility`
 - Imported by: `app.routers.reports`
 - Tests: `test_logged_resolved.py`, `test_merging.py`, `test_reports.py`, `test_reports_more.py`
 

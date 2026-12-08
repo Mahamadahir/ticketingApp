@@ -3865,6 +3865,7 @@
       ],
       "imported_by": [
         "app.admin_home",
+        "app.reports",
         "app.routers.admin",
         "app.templating"
       ],
@@ -4943,6 +4944,7 @@
         "app.models",
         "app.msp",
         "app.msp_actions",
+        "app.navigation",
         "app.reopening",
         "app.report_kit",
         "app.sla",

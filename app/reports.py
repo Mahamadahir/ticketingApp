@@ -58,6 +58,7 @@ from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_
 from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL, review_today
 from app.msp_actions import EVENT_TAKEN_BACK
 from app.time_zones import format_moment
+from app.navigation import AGENT_ROLES
 from app.visibility import AccessContext, feedback_condition, visible_ticket_condition
 
 # Where a report lists by priority, a service request (which has none, #423) is its own line instead of falling under "None".
@@ -149,7 +150,8 @@ def top_requesters(session: Session, user: User, levels: AccessContext, filters:
     people.sort(key=lambda p: (-p[0], p[1].name.lower(), p[1].addresses[0]))
     shown = people[:TOP_REQUESTERS]
     rows = [[group.name, total, *[by_type[t] for t in present], open_count] for total, group, by_type, open_count in shown]
-    links = [f"/tickets?requester={group.user.id}" if group.user is not None else None for _, group, _, _ in shown]
+    can_open_queue = user.role in AGENT_ROLES  # the queue is for agents; a report viewer who is not one gets no link
+    links = [f"/tickets?requester={group.user.id}" if group.user is not None and can_open_queue else None for _, group, _, _ in shown]
     return Report(
         title="Top requesters",
         columns=["Requester", "Tickets", *[t.label for t in present], "Open now"],
@@ -160,7 +162,7 @@ def top_requesters(session: Session, user: User, levels: AccessContext, filters:
             "Who raised the most tickets in the date range, one row per person (a person's linked addresses count as one; "
             "someone with no account is counted by their address). Backdated tickets are included. Open now is how many of "
             "those tickets are not Resolved or Closed today. This is a count of tickets, not a judgement about the person: "
-            "a high count can simply reflect a role or a team that raises requests for others."
+            "a high count can simply reflect a role or a team that raises requests for others. A linked name opens that person's active tickets in the queue (finished ones are under its Previous side)."
         ),
     )
 
