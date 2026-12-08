@@ -991,7 +991,7 @@ Logging a finished job by forwarding the email (#415): `Resolved - Email Forward
 File: `app/logged_resolved.py`
 
 - Classes: `LoggedResolved`
-- Functions: `apply`, `clock_start`, `default_note`, `match_category`, `read`, `trigger_words`
+- Functions: `apply`, `clock_start`, `default_note`, `match_category`, `read`, `training_words`, `trigger_words`
 - Imports: `app.backdating`, `app.categories`, `app.forms`, `app.forwards`, `app.models`, `app.resolution`, `app.settings_store`, `app.sla`, `app.ticket_service`, `app.time_zones`, `app.triage`, `app.visibility`
 - Imported by: `app.forwards`, `app.inbound`
 - Tests: `test_logged_resolved.py`

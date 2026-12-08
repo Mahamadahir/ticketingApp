@@ -2436,6 +2436,7 @@
         "default_note",
         "match_category",
         "read",
+        "training_words",
         "trigger_words"
       ],
       "imported_by": [
