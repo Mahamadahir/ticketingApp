@@ -15,7 +15,10 @@
       <h2 id="nr-step1" class="nr-step">1. What do you need?</h2>
       {% for card in cards %}
       {% set on = (card.request_type.id if card.request_type else None) == (chosen.id if chosen else None) %}
-      <a class="kind{{ ' on' if on else '' }}" href="{{ card.href }}"{% if on %} aria-current="true"{% endif %}>
+      {# Without JavaScript this is a plain link and what was typed is lost; with it, the subject and description go along (#494). #}
+      <a class="kind{{ ' on' if on else '' }}" href="{{ card.href }}" title="{{ card.text }}"
+         hx-post="{{ card.switch_href }}" hx-include="[name=subject],[name=description]" hx-target="main" hx-swap="innerHTML" hx-push-url="{{ card.href }}"
+         hx-vals='js:{had_files: ((document.getElementById("new-files") || {}).files || []).length ? "1" : ""}'{% if on %} aria-current="true"{% endif %}>
         {{ kind_icon(card.icon) }}
         <span class="kind-body">
           <span class="kind-title">{{ card.title }}</span>
@@ -44,16 +47,18 @@
         {% endif %}
       </div>
       <input type="hidden" name="request_type_id" value="{{ chosen.id if chosen else '' }}" />
+      {% if files_note %}<p class="note" role="note">Attach your files again.</p>{% endif %}
 
       <label>Subject
         <span class="nr-hint">A few words we will see in the list.</span>
-        <input type="text" name="subject" maxlength="{{ max_subject_length }}" required{% if not chosen %} placeholder="e.g. Outlook keeps asking for a password"{% endif %} />
+        <input type="text" name="subject" maxlength="{{ max_subject_length }}" required{% if carried_subject %} value="{{ carried_subject }}"{% endif %}{% if not chosen %} placeholder="e.g. Outlook keeps asking for a password"{% endif %} />
       </label>
 
       {% with div_id = "request-questions", rows = question_rows, oob = false %}{% include "_request_questions.html" %}{% endwith %}
 
       <label>Describe what you need, or what is wrong
-        <textarea name="description" rows="6" maxlength="{{ max_message_length }}" required></textarea>
+        <textarea name="description" rows="6" maxlength="{{ max_message_length }}" required>
+{{ carried_description }}</textarea>
       </label>
 
       {% if offers_required_by %}

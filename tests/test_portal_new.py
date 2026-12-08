@@ -405,3 +405,87 @@ def test_no_approval_notice_for_a_member_who_will_approve_their_own_request(clie
     client.post("/auth/logout")
     login_as(client, "jo@example.com")
     assert "nr-notice" in client.get(f"/portal/new?request_type_id={kind.id}").text
+
+
+# ---- #494: after a vote, the switch of kind, the card text ---------------------------------------------------------------
+
+
+def _two_waiting(client, db_session):
+    """Two requests waiting for boss@example.com; the person is left logged in."""
+    kind = request_type(db_session, ["boss@example.com"])
+    person(client, db_session, "boss@example.com", "Boss Person")
+    client.post("/auth/logout")
+    login_as(client, "jo@example.com", "Jo Bloggs")
+    for subject in ("Starter on Monday", "Starter on Tuesday"):
+        assert send(client, request_type_id=kind.id, subject=subject).status_code == 204
+    first, second = db_session.exec(select(Ticket).order_by(Ticket.id)).all()
+    client.post("/auth/logout")
+    _, category, _ = desk(client, db_session)
+    for ticket in (first, second):
+        client.post(f"/tickets/{ticket.number}/triage", data={"ticket_type": "service_request", "impact": "low", "urgency": "low", "category_id": category.id})
+    client.post("/auth/logout")
+    login_as(client, "boss@example.com")
+    db_session.expire_all()
+    return db_session.get(Ticket, first.id), db_session.get(Ticket, second.id)
+
+
+def test_a_vote_made_on_the_approvals_page_returns_to_the_remaining_approvals_with_a_status_line(client, db_session):
+    first, second = _two_waiting(client, db_session)
+    page = client.get("/portal/approvals").text
+    assert page.count('name="came_from" value="approvals"') == 2 and 'method="post" action="/portal/%d/approval"' % first.number in page
+    voted = client.post(f"/portal/{first.number}/approval", data={"decision": "approved", "came_from": "approvals"}, headers=HX)
+    assert voted.status_code == 200 and voted.headers["HX-Push-Url"] == "/portal/approvals"
+    assert f"Approved {first.reference}" in voted.text and 'role="status"' in voted.text
+    assert voted.text.count("ap-card") == 1 and f'hx-post="/portal/{second.number}/approval"' in voted.text
+    assert f'hx-post="/portal/{first.number}/approval"' not in voted.text
+    last = client.post(f"/portal/{second.number}/approval", data={"decision": "declined", "came_from": "approvals"}, headers=HX)
+    assert f"Declined {second.reference}" in last.text and "Nothing is waiting for your approval" in last.text and "ap-card" not in last.text
+
+
+def test_a_vote_made_on_the_request_page_still_shows_the_request(client, db_session):
+    first, _ = _two_waiting(client, db_session)
+    voted = client.post(f"/portal/{first.number}/approval", data={"decision": "approved"}, headers=HX)
+    assert voted.status_code == 200 and "HX-Push-Url" not in voted.headers
+    assert "ap-card" not in voted.text and first.subject in voted.text
+
+
+def test_the_approvals_form_without_javascript_posts_then_redirects_to_the_page_with_the_status_line(client, db_session):
+    first, second = _two_waiting(client, db_session)
+    voted = client.post(f"/portal/{first.number}/approval", data={"decision": "approved", "came_from": "approvals"}, follow_redirects=False)
+    assert voted.status_code == 303 and voted.headers["location"] == f"/portal/approvals?done={first.number}&decision=approved"
+    shown = client.get(voted.headers["location"]).text
+    assert f"Approved {first.reference}" in shown and f'hx-post="/portal/{second.number}/approval"' in shown
+    # a made-up line is not shown: no vote on the second request, and the decision must match the one recorded
+    assert 'role="status"' not in client.get(f"/portal/approvals?done={second.number}&decision=approved").text
+    assert 'role="status"' not in client.get(f"/portal/approvals?done={first.number}&decision=declined").text
+
+
+def test_the_cards_post_what_was_typed_and_keep_a_plain_link_without_javascript(client, db_session):
+    kind = make(db_session, "Mailbox access", "A very long description")
+    login_as(client, "jo@example.com")
+    page = client.get("/portal/new").text
+    assert f'href="/portal/new?request_type_id={kind.id}"' in page and f'hx-post="/portal/new/type?request_type_id={kind.id}"' in page
+    assert 'hx-post="/portal/new/type"' in page and 'title="A very long description"' in page
+
+
+def test_switching_kind_keeps_the_subject_and_a_description_of_the_longest_length(client, db_session):
+    from app.forms import MAX_MESSAGE_LENGTH
+
+    kind = make(db_session, "Plain thing")
+    question(db_session, kind, "Which one?", "text")
+    login_as(client, "jo@example.com")
+    long_text = "x" * (MAX_MESSAGE_LENGTH - 1) + "Z"
+    page = client.post(f"/portal/new/type?request_type_id={kind.id}", data={"subject": "Printer <b>", "description": long_text}, headers=HX)
+    assert page.status_code == 200 and "2. Plain thing" in page.text
+    assert 'value="Printer &lt;b&gt;"' in page.text and long_text in page.text
+    assert "Attach your files again." not in page.text
+
+
+def test_the_files_note_shows_only_when_files_were_chosen_and_answers_are_not_carried(client, db_session):
+    kind = make(db_session, "Plain thing")
+    asked = question(db_session, kind, "Which one?", "text")
+    login_as(client, "jo@example.com")
+    data = {"subject": "S", "description": "D", f"q_{asked.id}": "Carried?"}
+    noted = client.post(f"/portal/new/type?request_type_id={kind.id}", data={**data, "had_files": "1"}, headers=HX)
+    assert "Attach your files again." in noted.text and "Carried?" not in noted.text
+    assert "Attach your files again." not in client.post(f"/portal/new/type?request_type_id={kind.id}", data=data, headers=HX).text

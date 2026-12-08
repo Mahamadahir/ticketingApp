@@ -23,9 +23,10 @@ from typing import Callable, Optional
 
 import httpx
 from sqlalchemy import or_
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from app.config import settings
+from app.attachments import shown_name
 from app.models import Attachment, Message, Notification, TeamsPost, Ticket, TicketSource, User
 from app.notifications import PORTAL_KINDS, can_be_told_about, notification_text
 
@@ -42,6 +43,7 @@ CHANNEL = "channel"
 MAX_ATTEMPTS = 8
 MAX_BACKOFF_MINUTES = 60
 BATCH = 20
+MAX_FILE_NAMES = 5  # a Teams reply names at most this many files, then "and N more" (#494)
 WEBHOOK_MISSING_RETRY_MINUTES = 5  # a channel post in a process that has no webhook URL is looked at again after this
 TIMEOUT_SECONDS = 10
 # A 4xx other than these means the request itself is refused (a revoked or wrong webhook), which
@@ -394,14 +396,17 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
     body = put_links_in(session, ticket, message.body)
     link = link_for(ticket, AUDIENCE_REQUESTER)
     footer = f"\n\nOpen in the portal: {link}" if link else ""
-    files = session.exec(
-        select(func.count()).select_from(Attachment).where(Attachment.message_id == message.id, Attachment.is_inline.is_(False))
-    ).one()
-    if files:
-        # The bot sends no files: the line says so and points to the portal, where the requester can download them.
-        # (The email copy, when there is one, carries them.)
-        noun = "1 file" if files == 1 else f"{files} files"
-        footer = f"\n\n{noun} attached: open it in the portal" + (f": {link}" if link else ".")
+    attachments = session.exec(
+        select(Attachment).where(Attachment.message_id == message.id, Attachment.is_inline.is_(False)).order_by(Attachment.id)
+    ).all()
+    if attachments:
+        # The bot sends no files: the line names them (at most MAX_FILE_NAMES) and points to the portal, where the requester can
+        # download them. (The email copy, when there is one, carries them.) #494 item 10
+        names = [shown_name(a) for a in attachments[:MAX_FILE_NAMES]]
+        more = len(attachments) - len(names)
+        listed = ", ".join(names) + (f" and {more} more" if more else "")
+        pronoun = "it" if len(attachments) == 1 else "them"
+        footer = f"\n\nFiles: {listed}. Open {pronoun} in the portal" + (f": {link}" if link else ".")
     from app.reactions import kind_of_requester_message
 
     if _is_live_started_notice(session, ticket, message):
