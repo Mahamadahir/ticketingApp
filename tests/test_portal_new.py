@@ -465,7 +465,9 @@ def test_the_cards_post_what_was_typed_and_keep_a_plain_link_without_javascript(
     login_as(client, "jo@example.com")
     page = client.get("/portal/new").text
     assert f'href="/portal/new?request_type_id={kind.id}"' in page and f'hx-post="/portal/new/type?request_type_id={kind.id}"' in page
-    assert 'hx-post="/portal/new/type"' in page and 'title="A very long description"' in page
+    assert 'title="A very long description"' in page and 'hx-post="/portal/new/type"' not in page  # the chosen card (here the problem one) does not post
+    chosen = client.get(f"/portal/new?request_type_id={kind.id}").text
+    assert 'hx-post="/portal/new/type"' in chosen and f'hx-post="/portal/new/type?request_type_id={kind.id}"' not in chosen
 
 
 def test_switching_kind_keeps_the_subject_and_a_description_of_the_longest_length(client, db_session):

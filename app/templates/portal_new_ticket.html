@@ -17,8 +17,8 @@
       {% set on = (card.request_type.id if card.request_type else None) == (chosen.id if chosen else None) %}
       {# Without JavaScript this is a plain link and what was typed is lost; with it, the subject and description go along (#494). #}
       <a class="kind{{ ' on' if on else '' }}" href="{{ card.href }}" title="{{ card.text }}"
-         hx-post="{{ card.switch_href }}" hx-include="[name=subject],[name=description]" hx-target="main" hx-swap="innerHTML" hx-push-url="{{ card.href }}"
-         hx-vals='js:{had_files: ((document.getElementById("new-files") || {}).files || []).length ? "1" : ""}'{% if on %} aria-current="true"{% endif %}>
+         {% if on %}aria-current="true" hx-boost="false" onclick="return false"{% else %}hx-post="{{ card.switch_href }}" hx-include="[name=subject],[name=description]" hx-target="main" hx-swap="innerHTML" hx-push-url="{{ card.href }}"
+         hx-vals='js:{had_files: ((document.getElementById("new-files") || {}).files || []).length ? "1" : ""}'{% endif %}>
         {{ kind_icon(card.icon) }}
         <span class="kind-body">
           <span class="kind-title">{{ card.title }}</span>
