@@ -1316,6 +1316,9 @@ def change_training(
     ticket = _get_ticket(session, number, user, Access.READ)
     if not may_set_training(user, ticket, access_context(session, user)):
         raise HTTPException(status_code=403, detail="You cannot change the training tick of this ticket")
+    session.refresh(ticket, with_for_update=True)  # like resolve: two edits, or a reopen, at once are taken one after the other
+    if not may_set_training(user, ticket, access_context(session, user)):
+        raise HTTPException(status_code=403, detail="You cannot change the training tick of this ticket")
     if set_training_flag(session, ticket, user, bool(training_would_help)):
         session.commit()
         session.refresh(ticket)
