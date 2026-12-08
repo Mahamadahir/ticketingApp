@@ -582,3 +582,44 @@ def test_the_title_window_includes_both_of_its_ends(db_session):
     handoff_email(db_session, second, subject="Second", sent_at=IN_HOURS)
     late = graph_raw("Ticket#7000999/Second -- has been received", msp_headers(), body="<p>none</p>", html=True)
     assert take(db_session, late, IN_HOURS + timedelta(days=7)).ticket.id == second.id  # exactly N days later: inside
+
+
+# ---- The MSP's number is written without a hash (#486) ---------------------------------------------------------------
+
+
+def test_the_msps_number_is_written_without_a_hash_everywhere_but_still_read_with_one(client, db_session):
+    from app.email_templates import definition
+
+    team = create_team(db_session, "Support")
+    agent_in(client, db_session, member_of=[team])
+    ticket = sent_ticket(db_session, team=team)
+    other = sent_ticket(db_session, team=team, subject="Other")
+    take(db_session, acknowledgement(ticket.reference))  # the acknowledgement event
+    take(db_session, update(number="7000555", title="Corp/Unplaced update"))  # parked, then linked: the other event
+    listing = client.get("/msp-mail").text
+    assert "MSP ticket 7000555" in listing and "MSP ticket #" not in listing
+    item = next(i for i in unmatched(db_session) if i.msp_number == "7000555")
+    client.post(f"/msp-mail/{item.id}/link", data={"ticket": other.reference})
+
+    events = db_session.exec(select(TicketEvent).where(TicketEvent.event_type == "msp_acknowledged")).all()
+    assert sorted(e.detail for e in events) == [
+        "Linked by agent@example.com: the MSP has it as MSP ticket 7000555",
+        "The MSP has it as MSP ticket 7000237",
+    ]
+    for t in (ticket, other):
+        assert "MSP ticket #" not in client.get(f"/tickets/{t.number}").text
+
+    clash = sent_ticket(db_session, team=team, subject="Clash")
+    take(db_session, update(number="7000666", title="Corp/Again"))
+    again = next(i for i in unmatched(db_session) if i.status == "open")
+    again.msp_number = "7000555"  # a number another ticket already has
+    db_session.add(again)
+    db_session.commit()
+    response = client.post(f"/msp-mail/{again.id}/link", data={"ticket": clash.reference})
+    assert response.status_code == 400 and f"MSP's ticket 7000555 already belongs to {other.reference}" in response.text
+
+    template = definition("msp_no_longer_needed")
+    assert "#" not in template.sample["msp_ticket_text"] and "#" not in template.body_placeholders["msp_ticket_text"]
+
+    # Reading is unchanged: a hash in the subject is still accepted.
+    assert parse_subject(db_session, "RE: Ticket #7000237/Corp/Printer -- has been updated").number == "7000237"

@@ -925,7 +925,7 @@ def receive_acknowledgement(
     if learn and number:
         record_event(
             session, ticket, EVENT_MSP_ACKNOWLEDGED, sender, from_value=previous if previous != number else None, to_value=number,
-            detail=f"The MSP has it as MSP ticket #{number}",
+            detail=f"The MSP has it as MSP ticket {number}",
         )
         log_action(session, sender, "ticket", ticket.id, "msp_acknowledged", number)
     return message
@@ -972,7 +972,7 @@ def link_unmatched(session: Session, item: MspUnmatchedMail, ticket: Ticket, act
     if item.msp_number:
         other = ticket_by_msp_number(session, item.msp_number)
         if other is not None and other.id != ticket.id:
-            raise MspError(f"The MSP's ticket #{item.msp_number} already belongs to {other.reference}")
+            raise MspError(f"The MSP's ticket {item.msp_number} already belongs to {other.reference}")
     recipients = [a.strip() for a in ((item.to_addresses or "") + "," + (item.cc_addresses or "")).split(",") if a.strip()]
     if item.is_acknowledgement:
         message = receive_acknowledgement(
@@ -985,7 +985,7 @@ def link_unmatched(session: Session, item: MspUnmatchedMail, ticket: Ticket, act
             session.add(ticket)
             record_event(
                 session, ticket, EVENT_MSP_ACKNOWLEDGED, actor.email, to_value=item.msp_number,
-                detail=f"Linked by {actor.email}: the MSP has it as MSP ticket #{item.msp_number}",
+                detail=f"Linked by {actor.email}: the MSP has it as MSP ticket {item.msp_number}",
             )
     message.graph_message_id = item.graph_message_id
     item.status = STATUS_LINKED

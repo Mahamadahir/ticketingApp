@@ -608,10 +608,10 @@ REGISTRY: dict[str, TemplateDef] = {
             body_placeholders={
                 **_COMMON,
                 "outcome": "what IT did: resolved by IT, closed by IT or taken back by IT",
-                "msp_ticket_text": "the MSP's own ticket number, worded ' (MSP ticket #7000237)' (empty if not known)",
+                "msp_ticket_text": "the MSP's own ticket number, worded ' (MSP ticket 7000237)' (empty if not known)",
             },
             required=("outcome",),
-            sample={**_COMMON_SAMPLE, "outcome": "resolved by IT", "msp_ticket_text": " (MSP ticket #7000237)"},
+            sample={**_COMMON_SAMPLE, "outcome": "resolved by IT", "msp_ticket_text": " (MSP ticket 7000237)"},
         ),
         TemplateDef(
             key="msp_forward",

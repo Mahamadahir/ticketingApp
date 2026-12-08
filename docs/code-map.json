@@ -1581,6 +1581,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_merging.py",
         "tests/test_msp_actions.py",
+        "tests/test_msp_real_mail.py",
         "tests/test_requester_change.py",
         "tests/test_resolution.py",
         "tests/test_teams_hold.py",
