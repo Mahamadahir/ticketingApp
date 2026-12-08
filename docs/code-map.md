@@ -887,9 +887,9 @@ Which tickets a signed-in person counts as their own in the portal.
 File: `app/identity.py`
 
 - Classes: `SsoRefused`
-- Functions: `addresses_of`, `is_follower_of`, `is_requester`, `keep_as_alias`, `merged_into`, `my_ticket_condition`, `my_tickets_query`, `normal_oid`, `object_ids_of`, `people_for_addresses`, `person_for_address`, `person_for_object_id`, `refresh_job_title`, `requester_emails`, `resolve_sso_user`
+- Functions: `addresses_of`, `is_follower_of`, `is_requester`, `keep_as_alias`, `merged_into`, `my_ticket_condition`, `my_tickets_query`, `normal_oid`, `object_ids_of`, `people_for_addresses`, `person_for_address`, `person_for_object_id`, `persons_for_addresses`, `refresh_job_title`, `requester_emails`, `resolve_sso_user`
 - Imports: `app.audit`, `app.config`, `app.graph_client`, `app.models`
-- Imported by: `app.admin_people`, `app.agent_mailbox`, `app.approvals`, `app.auth`, `app.bot_cards`, `app.email_reactions`, `app.forwards`, `app.inbound`, `app.linked_identities`, `app.mail`, `app.mail_threading`, `app.mailbox_changes`, `app.merging`, `app.msp`, `app.notifications`, `app.people_directory`, `app.person_data`, `app.portal_mailbox`, `app.raising`, `app.reactions`, `app.reply_channel`, `app.reports`, `app.requester_change`, `app.routers.auth`, `app.routers.portal`, `app.routers.tickets`, `app.teams`, `app.teams_approvals`, `app.teams_conversations`, `app.teams_intake`, `app.teams_mailbox`, `app.teams_reactions`, `app.time_zones`, `app.visibility`
+- Imported by: `app.admin_people`, `app.agent_mailbox`, `app.approvals`, `app.auth`, `app.bot_cards`, `app.email_reactions`, `app.forwards`, `app.inbound`, `app.linked_identities`, `app.mail`, `app.mail_threading`, `app.mailbox_changes`, `app.merging`, `app.msp`, `app.notifications`, `app.people_directory`, `app.person_data`, `app.portal_mailbox`, `app.raising`, `app.reactions`, `app.reply_channel`, `app.report_kit`, `app.requester_change`, `app.routers.auth`, `app.routers.portal`, `app.routers.tickets`, `app.teams`, `app.teams_approvals`, `app.teams_conversations`, `app.teams_intake`, `app.teams_mailbox`, `app.teams_reactions`, `app.time_zones`, `app.visibility`
 - Tests: `test_entra_check.py`, `test_linked_identities.py`, `test_portal.py`
 
 ### `app.inbound`
@@ -1359,9 +1359,9 @@ File: `app/reply_files.py`
 What every report shares (issue #173, Phase 7): the date range in the viewer's zone, the filters, the  
 File: `app/report_kit.py`
 
-- Classes: `Report`, `ReportFilters`, `ReportInputError`
-- Functions: `audit_download`, `category_choices`, `csv_cell`, `csv_text`, `filter_conditions`, `parse_filters`, `percent`, `priority_label`, `priority_order`, `team_choices`, `ticket_conditions`
-- Imports: `app.audit`, `app.models`, `app.settings_store`, `app.time_zones`, `app.visibility`
+- Classes: `PersonGroup`, `Report`, `ReportFilters`, `ReportInputError`
+- Functions: `audit_download`, `category_choices`, `csv_cell`, `csv_text`, `filter_conditions`, `group_by_person`, `parse_filters`, `percent`, `priority_label`, `priority_order`, `team_choices`, `ticket_conditions`
+- Imports: `app.audit`, `app.identity`, `app.models`, `app.settings_store`, `app.time_zones`, `app.visibility`
 - Imported by: `app.reports`, `app.routers.reports`
 - Tests: `test_logged_resolved.py`, `test_merging.py`, `test_reports.py`, `test_sr_no_priority.py`
 
@@ -1371,8 +1371,8 @@ The Phase 7A-i reports (issue #173): volume, SLA compliance, response and resolu
 File: `app/reports.py`
 
 - Classes: `ReportDef`
-- Functions: `backlog_age`, `counts_per_person`, `major_incidents`, `msp_handoffs`, `problems`, `reopen_rate`, `satisfaction`, `sla_compliance`, `times`, `training_needs`, `volume`
-- Imports: `app.identity`, `app.models`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.report_kit`, `app.sla`, `app.ticket_service`, `app.time_zones`, `app.visibility`
+- Functions: `backlog_age`, `major_incidents`, `msp_handoffs`, `problems`, `reopen_rate`, `satisfaction`, `sla_compliance`, `times`, `training_needs`, `volume`
+- Imports: `app.models`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.report_kit`, `app.sla`, `app.ticket_service`, `app.time_zones`, `app.visibility`
 - Imported by: `app.routers.reports`
 - Tests: `test_logged_resolved.py`, `test_merging.py`, `test_reports.py`, `test_reports_more.py`
 

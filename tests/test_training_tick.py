@@ -213,7 +213,7 @@ def test_two_addresses_of_one_person_make_one_row(db_session, world):
 
     rows = [r for r in run(db_session, admin, "training").rows if r[0] == "Requester"]
 
-    assert rows == [["Requester", "Ann Able (ann@a.example)", 2], ["Requester", "zed@x.example", 1]]
+    assert rows == [["Requester", "Ann Able", 2], ["Requester", "zed@x.example", 1]]
 
 
 def test_the_visibility_filters_apply_and_the_csv_exports(client, db_session):

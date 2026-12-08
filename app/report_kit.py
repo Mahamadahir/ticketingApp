@@ -20,6 +20,7 @@ from sqlalchemy import and_, or_, select as sa_select
 from sqlmodel import Session
 
 from app.audit import log_action
+from app.identity import persons_for_addresses
 from app.models import Category, Team, Ticket, TicketSource, TicketType, User, UserRole
 from app.settings_store import REPORT_MAX_DAYS, count_setting
 from app.time_zones import end_of_day_utc, zone_for_user
@@ -267,3 +268,36 @@ def priority_order(priority: Optional[str]) -> int:
 
 def percent(part: int, whole: int) -> Optional[float]:
     return round(100 * part / whole, 1) if whole else None
+
+
+@dataclass
+class PersonGroup:
+    """One person in a report: the account (None for someone with no account), the name to show, the ticket
+    addresses folded into them and the caller's rows for those addresses."""
+
+    user: Optional[User]
+    name: str
+    addresses: list[str] = field(default_factory=list)
+    items: list = field(default_factory=list)
+
+
+def group_by_person(session: Session, rows, address_of=lambda row: row[0]) -> list[PersonGroup]:
+    """Groups rows that each carry a ticket address into one group per PERSON, never per raw address (#490).
+    A person is their own address plus every active linked address (app/identity.py `persons_for_addresses`), so
+    two addresses of one person are one group. An address with no account is its own group, keyed by the
+    normalised address (lower(trim(...))) and shown as that address. Groups come back in the order first met; the
+    caller counts and orders. Reused by any report that counts per requester (Top requesters #490, Training needs #491)."""
+    normal = [((address_of(row) or "").strip().lower(), row) for row in rows]
+    people = persons_for_addresses(session, [address for address, _ in normal])
+    groups: dict[tuple, PersonGroup] = {}
+    for address, row in normal:
+        person = people.get(address)
+        key = ("user", person.id) if person is not None else ("address", address)
+        group = groups.get(key)
+        if group is None:
+            name = (person.display_name or person.email) if person is not None else address
+            group = groups[key] = PersonGroup(person, name)
+        if address not in group.addresses:
+            group.addresses.append(address)
+        group.items.append(row)
+    return list(groups.values())

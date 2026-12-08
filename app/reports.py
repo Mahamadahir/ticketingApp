@@ -36,12 +36,13 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session
 
 from app.models import (
-    Category, FINISHED_STATUSES, LinkedIdentity, Team, Ticket, TicketEvent, TicketFeedback, TicketStatus, TicketType, User,
+    Category, FINISHED_STATUSES, Team, Ticket, TicketEvent, TicketFeedback, TicketStatus, TicketType, User,
 )
 from app.report_kit import (
     Report,
     ReportFilters,
     filter_conditions,
+    group_by_person,
     percent,
     PRIORITY_NOTE,
     SERVICE_REQUESTS,
@@ -49,7 +50,6 @@ from app.report_kit import (
     priority_order,
     ticket_conditions,
 )
-from app.identity import LINK_ACTIVE
 from app.reopening import EVENT_RECLOSED, EVENT_REOPENED
 from app.ticket_service import EVENT_STATUS_CHANGED
 from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_SENT_TO_MSP
@@ -650,38 +650,6 @@ class ReportDef:
 # ---- 10. Training needs --------------------------------------------------------------------------------------
 
 
-def counts_per_person(session: Session, counts: dict[str, int]) -> list[tuple[str, int]]:
-    """Turns counts per requester address into counts per person (#491): an address that is a person's own or one of their
-    active linked addresses (app/identity.py) goes to that person, so two addresses of one person make one row. Someone with no
-    account is their address. Most first, then by name. The Top requesters report (#490) groups the same way: whichever merges
-    first, the other should use its helper instead of keeping this one."""
-    addresses = {a.strip().lower() for a in counts if a and a.strip()}
-    linked = dict(
-        session.execute(
-            sa_select(LinkedIdentity.email, LinkedIdentity.main_user_id).where(
-                LinkedIdentity.email.in_(addresses), LinkedIdentity.status == LINK_ACTIVE
-            )
-        ).all()
-    ) if addresses else {}
-    own = {
-        email.lower(): user_id
-        for user_id, email in session.execute(sa_select(User.id, User.email).where(func.lower(User.email).in_(addresses))).all()
-    } if addresses else {}
-    totals: dict[object, int] = {}
-    for address, n in counts.items():
-        key = address.strip().lower()
-        who = linked.get(key) or own.get(key) or key  # a user id (int) or, with no account, the address
-        totals[who] = totals.get(who, 0) + n
-    ids = [k for k in totals if isinstance(k, int)]
-    names = dict(session.execute(sa_select(User.id, User.display_name).where(User.id.in_(ids))).all()) if ids else {}
-    emails = dict(session.execute(sa_select(User.id, User.email).where(User.id.in_(ids))).all()) if ids else {}
-    labelled = [
-        ((f"{names.get(k) or emails.get(k)} ({emails.get(k)})" if names.get(k) else emails.get(k, str(k))) if isinstance(k, int) else k, n)
-        for k, n in totals.items()
-    ]
-    return sorted(labelled, key=lambda pair: (-pair[1], pair[0]))
-
-
 def training_needs(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
     # The tickets resolved in the range (once each, by the first resolution in it), the same set as Reopen rate.
     resolved = (
@@ -727,7 +695,9 @@ def training_needs(session: Session, user: User, levels: AccessContext, filters:
             base(func.lower(func.trim(Ticket.requester_email)), func.count()).where(ticked_where).group_by(func.lower(func.trim(Ticket.requester_email)))
         ).all()
     }
-    rows = [["Requester", label, n] for label, n in counts_per_person(session, by_address)]
+    people = group_by_person(session, by_address.items())  # (address, tickets) rows; one group per person
+    ranked = sorted(((g.name, sum(n for _, n in g.items)) for g in people), key=lambda pair: (-pair[1], pair[0]))
+    rows = [["Requester", name, n] for name, n in ranked]
     rows += [["Category", label, n] for label, n in sorted(by_category, key=lambda pair: (-pair[1], str(pair[0])))]
     return Report(
         title="Training needs",

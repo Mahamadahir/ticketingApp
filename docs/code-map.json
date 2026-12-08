@@ -1987,6 +1987,7 @@
         "people_for_addresses",
         "person_for_address",
         "person_for_object_id",
+        "persons_for_addresses",
         "refresh_job_title",
         "requester_emails",
         "resolve_sso_user"
@@ -2013,7 +2014,7 @@
         "app.raising",
         "app.reactions",
         "app.reply_channel",
-        "app.reports",
+        "app.report_kit",
         "app.requester_change",
         "app.routers.auth",
         "app.routers.portal",
@@ -4877,6 +4878,7 @@
     },
     {
       "classes": [
+        "PersonGroup",
         "Report",
         "ReportFilters",
         "ReportInputError"
@@ -4888,6 +4890,7 @@
         "csv_cell",
         "csv_text",
         "filter_conditions",
+        "group_by_person",
         "parse_filters",
         "percent",
         "priority_label",
@@ -4901,6 +4904,7 @@
       ],
       "imports": [
         "app.audit",
+        "app.identity",
         "app.models",
         "app.settings_store",
         "app.time_zones",
@@ -4924,7 +4928,6 @@
       "file": "app/reports.py",
       "functions": [
         "backlog_age",
-        "counts_per_person",
         "major_incidents",
         "msp_handoffs",
         "problems",
@@ -4939,7 +4942,6 @@
         "app.routers.reports"
       ],
       "imports": [
-        "app.identity",
         "app.models",
         "app.msp",
         "app.msp_actions",
