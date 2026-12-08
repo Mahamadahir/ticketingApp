@@ -63,6 +63,11 @@ def test_a_teams_reply_still_retrying_says_retrying(client, db_session):
     assert "Sent by email instead" not in box and ">Email<" not in box
 
 
+def test_a_teams_reply_that_failed_with_no_email_does_not_claim_it_was_sent(client, db_session):
+    box = reply_box(db_session, client, teams={"gave_up": True, "last_error": "refused"})
+    assert "Could not reply to the requester in Teams" in box and ">Failed<" in box and "Sent by email instead" not in box
+
+
 def test_the_teams_words_come_from_one_mapping():
     from app.thread import SENT_BY_EMAIL_INSTEAD, TEAMS_STATES, reply_title
 

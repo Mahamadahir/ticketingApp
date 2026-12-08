@@ -630,6 +630,8 @@ def _add_teams_copies(session: Session, ticket: Ticket, by_message: dict[int, "B
         box.teams_delivery = teams_delivery(post, used_email)
         box.channels = [CHANNEL_CHIPS[TEAMS_CHANNEL]] + ([CHANNEL_CHIPS[EMAIL]] if used_email else [])
         box.title = reply_title(True, used_email)
+        if box.teams_delivery.state == "failed" and not used_email:
+            box.title = "Could not reply to the requester in Teams"  # nothing reached them: do not say it was sent
 
 
 def _add_reactions(session: Session, ticket: Ticket, boxes: list[Box]) -> None:
