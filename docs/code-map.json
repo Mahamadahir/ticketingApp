@@ -9996,6 +9996,7 @@
     "tests/test_htmx_partials.py",
     "tests/test_inbound_mail.py",
     "tests/test_job_runs.py",
+    "tests/test_link_targets.py",
     "tests/test_linked_identities.py",
     "tests/test_linking.py",
     "tests/test_list_pages.py",
