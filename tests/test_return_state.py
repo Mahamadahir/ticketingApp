@@ -127,3 +127,10 @@ def test_a_return_that_is_not_the_users_page_is_ignored_by_the_links_routes(clie
     action = _active_link(client, db_session)
     response = client.post(action, data={"return_to": "/tickets?page=2"}, follow_redirects=False)
     assert response.headers["location"] == "/admin/users?tab=links"
+
+
+def test_a_links_return_without_the_tab_falls_back_and_errors_keep_a_valid_address(client, db_session):
+    action = _active_link(client, db_session)
+    client.post(action, data={"return_to": "/admin/users?tab=links"})  # unlinks
+    refused = client.post(action, data={"return_to": "/admin/users?q=ann"}, follow_redirects=False)  # q is dropped, no tab
+    assert refused.headers["location"].startswith("/admin/users?tab=links&link_error=")

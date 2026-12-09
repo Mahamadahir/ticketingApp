@@ -8,7 +8,7 @@
   "light": "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   "system": "M3 5h18v11H3zM8 20h8M12 16v4"} %}
 {% set back = return_to if return_to else (return_here(request) if request and request.method == "GET" else "") %}
-<form method="post" action="/settings/theme" class="inline-form" id="theme-form" hx-post="/settings/theme" hx-target="this" hx-swap="outerHTML" hx-boost="false">
+<form method="post" action="/settings/theme" class="inline-form" id="theme-form" data-quiet hx-post="/settings/theme" hx-target="this" hx-swap="outerHTML" hx-boost="false">
   <input type="hidden" name="theme" value="{{ next_theme(theme) }}" />
   {% if back %}<input type="hidden" name="return_to" value="{{ back }}" />{% endif %}
   <button type="submit" class="icon-btn" aria-label="Colour theme: {{ theme_labels[theme] }}. Switch to {{ theme_labels[next_theme(theme)] }}" title="Colour theme: {{ theme_labels[theme] }} (press to switch to {{ theme_labels[next_theme(theme)] }})">

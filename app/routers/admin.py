@@ -336,11 +336,14 @@ def person_page(
 
 def _links_tab(return_to: str = "") -> str:
     """The Link requests tab as the person left it (`aliases=1` shows old addresses): the page's own hidden return_to (#504)."""
-    return back_to(return_to, LINKS_TAB) if return_to.startswith("/admin/users?") else LINKS_TAB
+    if not return_to.startswith("/admin/users?"):
+        return LINKS_TAB
+    target = back_to(return_to, LINKS_TAB)
+    return target if "tab=links" in target else LINKS_TAB  # only ever the Link requests tab
 
 
 def _users_with_link_error(message: str, return_to: str = "") -> RedirectResponse:
-    return RedirectResponse(_links_tab(return_to) + "&" + urlencode({"link_error": message}), status_code=303)
+    return RedirectResponse(back_to(_links_tab(return_to), LINKS_TAB, link_error=message), status_code=303)
 
 
 @router.get("/links/preview", response_class=HTMLResponse)

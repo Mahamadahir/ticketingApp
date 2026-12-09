@@ -246,7 +246,7 @@ templates.env.globals["app_shell"] = _shell
 templates.env.globals["app_theme"] = _theme
 templates.env.globals["next_theme"] = next_theme
 templates.env.globals["theme_labels"] = THEME_LABELS
-templates.env.globals["return_here"] = lambda request: return_target(request.url.path, request.url.query)
+templates.env.globals["return_here"] = lambda request: return_target(request.url.path, request.url.query) if request else ""
 
 
 @pass_context
