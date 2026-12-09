@@ -35,7 +35,9 @@
       <div class="ap-actions">
         <button type="submit" name="decision" value="approved" class="btn btn-primary">Approve</button>
         <button type="submit" name="decision" value="declined" class="btn">Decline</button>
-        <a class="ap-open" href="/portal/{{ ticket.number }}">Open the request</a>
+        {# Inside the form, so it would inherit the form's hx-target="main" and draw the whole request page inside <main>: it replaces
+           the page like every other link (hx-target="body"). #}
+        <a class="ap-open" href="/portal/{{ ticket.number }}" hx-target="body">Open the request</a>
       </div>
     </form>
   </article>

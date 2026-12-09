@@ -231,7 +231,9 @@ def test_an_agent_raising_for_someone_with_backdating_still_works(client, db_ses
     team, category, _ = desk(client, db_session)
     response = send(
         client, for_email="caller@example.com", category_id=category.id, impact="low", urgency="low",
-        resolved_at="2026-11-09T09:00", resolution_notes="Fixed at the desk",
+        # Yesterday, not a fixed date: a fixed one ages past the 30-day backdating limit and the test starts failing.
+        resolved_at=(__import__("datetime").datetime.now() - __import__("datetime").timedelta(days=1)).strftime("%Y-%m-%dT09:00"),
+        resolution_notes="Fixed at the desk",
     )
     assert response.status_code == 204, response.text
     ticket = last_ticket(db_session)
@@ -495,3 +497,12 @@ def test_the_files_note_shows_only_when_files_were_chosen_and_answers_are_not_ca
     noted = client.post(f"/portal/new/type?request_type_id={kind.id}", data={**data, "had_files": "1"}, headers=HX)
     assert "Attach your files again" in noted.text and 'class="alert-box" role="alert"' in noted.text and "Carried?" not in noted.text
     assert "Attach your files again" not in client.post(f"/portal/new/type?request_type_id={kind.id}", data=data, headers=HX).text
+
+
+def test_open_the_request_on_an_approval_card_replaces_the_page_not_main(client, db_session):
+    """The link sits inside the vote form (hx-target="main"); without its own target a boosted click drew the whole request
+    page, frame and all, inside <main> (found in the #494 preview)."""
+    import re
+    page = (__import__("pathlib").Path("app/templates/portal_approvals.html")).read_text(encoding="utf-8")
+    link = re.search(r'<a class="ap-open"[^>]*>', page).group(0)
+    assert 'hx-target="body"' in link
