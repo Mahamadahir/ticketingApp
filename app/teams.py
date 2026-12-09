@@ -29,6 +29,7 @@ from app.config import settings
 from app.attachments import shown_name
 from app.models import Attachment, Message, Notification, TeamsPost, Ticket, TicketSource, User
 from app.notifications import PORTAL_KINDS, can_be_told_about, notification_text
+from app.settings_store import MAX_TEAMS_REPLY_FALLBACK_MINUTES, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, count_setting
 
 log = logging.getLogger("app.teams")
 
@@ -39,7 +40,9 @@ POST_KINDS = (NEW_TICKET, REQUESTER_MESSAGE, NOTIFICATION)  # TeamsPost.kind
 DIRECT = "direct"
 CHANNEL = "channel"
 # A failed post waits 2, 4, 8, 16, 32, 60, 60 minutes before its next try, so a Teams outage of a few
-# hours is ridden out; after that it is left alone with its reason.
+# hours is ridden out; after that it is left alone with its reason. A reply to a requester is the exception: it has
+# an email to fall back to, so it retries after 1, 2, 4, 8 ... minutes and is sent by email once the next wait would
+# pass the setting `teams_reply_email_fallback_minutes` (default 15), see `reply_falls_back`.
 MAX_ATTEMPTS = 8
 MAX_BACKOFF_MINUTES = 60
 BATCH = 20
@@ -437,13 +440,33 @@ def backoff_minutes(attempts: int) -> int:
     return min(2**attempts, MAX_BACKOFF_MINUTES)
 
 
-def record_failure(post: TeamsPost, error: Exception, now: datetime) -> None:
+def reply_backoff_minutes(attempts: int) -> int:
+    """How long a reply to a requester that has failed `attempts` times waits: 1, 2, 4, 8 ... minutes, doubling."""
+    return 2 ** (attempts - 1)
+
+
+def reply_falls_back(attempts: int, fallback_minutes: int) -> bool:
+    """Whether a reply to a requester that has failed `attempts` times goes by email now: the next retry would come
+    2**attempts - 1 minutes after the first failure (the 1, 2, 4 ... minute waits so far plus one more), and that is past
+    the setting. Counted from the waits, not the clock, so no extra column is needed; the worker's delay of up to a
+    minute on each try is not counted."""
+    return 2**attempts - 1 > fallback_minutes
+
+
+def record_failure(post: TeamsPost, error: Exception, now: datetime, fallback_minutes: Optional[int] = None) -> None:
     """Notes a failed send on the row: one more attempt, the reason (never a URL), and when to try next, or
-    nothing more to try when the request itself was refused. Every kind of post, webhook or bot, fails this way."""
+    nothing more to try when the request itself was refused. Every kind of post, webhook or bot, fails this way.
+    A reply to a requester (`fallback_minutes` is given for it) retries sooner and stops once the next wait would pass
+    that many minutes from the first failure; the caller then sends the email (`gave_up`)."""
     post.attempts += 1
     post.last_error = describe_failure(error)
     if is_permanent(error):
         post.attempts = MAX_ATTEMPTS
+    elif post.kind == REQUESTER_MESSAGE and fallback_minutes is not None:
+        if reply_falls_back(post.attempts, fallback_minutes):
+            post.attempts = MAX_ATTEMPTS
+        else:
+            post.next_attempt_at = now + timedelta(minutes=reply_backoff_minutes(post.attempts))
     else:
         post.next_attempt_at = now + timedelta(minutes=backoff_minutes(post.attempts))
 
@@ -473,7 +496,7 @@ def deliver_pending(
     bot_send: Optional[Callable[[BotDelivery], Optional[str]]] = None,
 ) -> tuple[int, int]:
     """Sends the oldest unsent posts that are due, up to `limit`: a webhook payload through `send`, a direct message
-    from the bot through `bot_send`. A post that fails waits longer each time (see MAX_ATTEMPTS) and is given up on
+    from the bot through `bot_send`. A post that fails waits longer each time (see MAX_ATTEMPTS; a reply to a requester retries after 1, 2, 4 ... minutes up to the fallback setting, then goes by email) and is given up on
     at once if Teams refuses the request itself. The row keeps the reason. One failure never stops the rest. A post
     that needs the webhook waits, untried, in a process that has no URL. Returns (sent, failed). Does not commit;
     the worker commits after the job."""
@@ -545,7 +568,8 @@ def deliver_pending(
             failed += 1
             continue
         if error is not None:
-            record_failure(post, error, now)
+            fallback = min(count_setting(session, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES), MAX_TEAMS_REPLY_FALLBACK_MINUTES) if post.kind == REQUESTER_MESSAGE else None
+            record_failure(post, error, now, fallback)
             if post.attempts >= MAX_ATTEMPTS:
                 gave_up(session, post)
             log.warning("Teams post %s failed (attempt %s): %s", post.id, post.attempts, post.last_error)

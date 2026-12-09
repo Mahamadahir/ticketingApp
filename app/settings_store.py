@@ -120,6 +120,8 @@ ACCEPTED_DOMAINS = "accepted_domains"
 TEAMS_MAX_PER_PERSON_HOUR = "teams_max_per_person_hour"
 TEAMS_HOLD_WHILE_ACTIVE_MINUTES = "teams_hold_while_active_minutes"
 TEAMS_PENDING_CHOICE_HOURS = "teams_pending_choice_hours"
+TEAMS_REPLY_EMAIL_FALLBACK_MINUTES = "teams_reply_email_fallback_minutes"
+MAX_TEAMS_REPLY_FALLBACK_MINUTES = 240  # the most the setting may be
 REACTION_SENTIMENTS = "reaction_sentiments"
 REPLY_ATTACH_MAX_MB = "reply_attach_max_mb"
 REQUESTER_UPLOAD_TOTAL_MB = "requester_upload_total_mb"
@@ -316,6 +318,20 @@ REGISTRY: dict[str, SettingDef] = {
             "sent with the message are dropped after this long, and the files are deleted from storage."
         ),
         default="24",
+    ),
+    TEAMS_REPLY_EMAIL_FALLBACK_MINUTES: SettingDef(
+        key=TEAMS_REPLY_EMAIL_FALLBACK_MINUTES,
+        group=GROUP_TEAMS,
+        label="Teams reply: send by email instead after (minutes)",
+        kind="count",
+        description=(
+            "A reply to a requester in Teams that keeps failing is tried again after 1, 2, 4, 8 minutes and so on (doubling), "
+            "counted from the first failure. Once the next wait would go past this many minutes, it is sent by email instead. "
+            "With 15 the retries come after 1, 2, 4 and 8 minutes, then the email. Whole numbers from 1 to 240. The Teams "
+            "sender runs every minute, so each retry can come up to a minute late and the email a few minutes later than this. Other Teams posts, which have no email "
+            "to fall back to, keep their own slower retries."
+        ),
+        default="15",
     ),
     REPLY_ATTACH_MAX_MB: SettingDef(
         key=REPLY_ATTACH_MAX_MB,

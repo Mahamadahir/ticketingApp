@@ -426,6 +426,9 @@ Everything below can only be proved here. Tick each, note the date, and say what
 - [ ] Forwarded headers: the HTTPS-only cookie works, and a forged `X-Forwarded-For` is
       recorded with the real address.
 - [ ] A failed rollout leaves the old revision serving; rollback by re-running on the earlier commit.
+- [ ] Teams reply fallback (#496): with Teams failing for a requester reply (for example the bot removed from the chat), the
+      reply is retried after 1, 2, 4 and 8 minutes and then arrives by email, about 15 minutes after the first failure
+      (the worker runs each minute); other Teams posts keep their slower retries. Date and what you saw:
 - [ ] Teams: a new ticket posts a card; an unread notification posts after the delay with the
       @mention resolving to the person.
 - [ ] Presence: out of office by Outlook automatic reply, Teams scheduled out of office and a

@@ -167,6 +167,8 @@ from app.job_runs import OUTCOME_LABELS, describe, latest_problem_jobs, latest_r
 from app.job_errors import outage_refusal_key, outage_sentence, run_now_key, run_now_sentence, summarise_error
 from app.scheduled_jobs import SCHEDULED_JOBS, WARNINGS, job_health, run_now, run_now_refusal, status_line, timing, within_a_tick
 from app.settings_store import (
+    MAX_TEAMS_REPLY_FALLBACK_MINUTES,
+    TEAMS_REPLY_EMAIL_FALLBACK_MINUTES,
     BANK_HOLIDAY_REGION,
     APPROVAL_DEFAULT_PASS_PERCENT,
     DUE_DAYS_BEFORE_REQUIRED_BY,
@@ -2295,6 +2297,8 @@ def _clean_setting_value(session: Session, definition, value: str, submitted: di
     if definition.kind == "count":
         if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 1000:
             raise ValueError("Enter a whole number from 1 to 1000")
+        if key == TEAMS_REPLY_EMAIL_FALLBACK_MINUTES and int(value) > MAX_TEAMS_REPLY_FALLBACK_MINUTES:
+            raise ValueError(f"Enter a whole number from 1 to {MAX_TEAMS_REPLY_FALLBACK_MINUTES}")
     if key in (NOTIFICATION_KEEP_DISMISSED_DAYS, NOTIFICATION_DELETE_AFTER_DAYS):
         # Deleting for good: the age limit is at least a week and never shorter than the dismissed window, so the pair cannot
         # be saved in the order the purge would read as "delete everything".
