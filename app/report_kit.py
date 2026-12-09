@@ -51,6 +51,8 @@ class Report:
     rows: list[list]
     notes: list[tuple[str, str]] = field(default_factory=list)
     description: str = ""
+    # Optional: a link for the first cell of each row (parallel to `rows`; None for no link). Page only, never in the CSV.
+    links: list[Optional[str]] = field(default_factory=list)
 
 
 @dataclass

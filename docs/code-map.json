@@ -2041,7 +2041,8 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_linked_identities.py",
-        "tests/test_portal.py"
+        "tests/test_portal.py",
+        "tests/test_reports_requesters.py"
       ]
     },
     {
@@ -3635,6 +3636,7 @@
         "tests/test_reply_notification.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
+        "tests/test_reports_requesters.py",
         "tests/test_request_icons.py",
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
@@ -3868,6 +3870,7 @@
       ],
       "imported_by": [
         "app.admin_home",
+        "app.reports",
         "app.routers.admin",
         "app.templating"
       ],
@@ -4378,6 +4381,7 @@
         "tests/test_portal_mailbox.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
+        "tests/test_reports_requesters.py",
         "tests/test_subject_access.py",
         "tests/test_training_tick.py"
       ]
@@ -4919,6 +4923,7 @@
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_reports.py",
+        "tests/test_reports_requesters.py",
         "tests/test_sr_no_priority.py"
       ]
     },
@@ -4936,6 +4941,7 @@
         "satisfaction",
         "sla_compliance",
         "times",
+        "top_requesters",
         "training_needs",
         "volume"
       ],
@@ -4946,6 +4952,7 @@
         "app.models",
         "app.msp",
         "app.msp_actions",
+        "app.navigation",
         "app.reopening",
         "app.report_kit",
         "app.sla",
@@ -10039,6 +10046,7 @@
     "tests/test_reply_notification.py",
     "tests/test_reports.py",
     "tests/test_reports_more.py",
+    "tests/test_reports_requesters.py",
     "tests/test_request_icons.py",
     "tests/test_request_questions.py",
     "tests/test_request_type_defaults.py",
