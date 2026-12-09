@@ -379,6 +379,7 @@
       "file": "app/approval_groups.py",
       "functions": [
         "add_member",
+        "add_member_from_directory",
         "all_groups",
         "create_group",
         "group_is_used_by_active_type",
@@ -397,7 +398,9 @@
       ],
       "imports": [
         "app.followers",
-        "app.models"
+        "app.identity",
+        "app.models",
+        "app.people_directory"
       ],
       "module": "app.approval_groups",
       "routes": [],
@@ -412,6 +415,7 @@
         "tests/test_entra_check.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_outbound_mail.py",
+        "tests/test_people_picker.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -769,6 +773,7 @@
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.ticket_deletion",
@@ -1342,6 +1347,7 @@
         "tests/test_msp_real_mail.py",
         "tests/test_outage_mode.py",
         "tests/test_outbound_mail.py",
+        "tests/test_people_picker.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -1398,6 +1404,7 @@
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.teams_bot",
@@ -1994,11 +2001,13 @@
         "persons_for_addresses",
         "refresh_job_title",
         "requester_emails",
-        "resolve_sso_user"
+        "resolve_sso_user",
+        "user_for_directory_person"
       ],
       "imported_by": [
         "app.admin_people",
         "app.agent_mailbox",
+        "app.approval_groups",
         "app.approvals",
         "app.auth",
         "app.bot_cards",
@@ -2045,6 +2054,7 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_linked_identities.py",
+        "tests/test_people_picker.py",
         "tests/test_portal.py",
         "tests/test_reports_requesters.py"
       ]
@@ -2829,6 +2839,7 @@
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.teams_bot",
@@ -3243,6 +3254,7 @@
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.ticket_deletion",
@@ -3621,6 +3633,7 @@
         "tests/test_outbound_mail.py",
         "tests/test_page_head.py",
         "tests/test_pagination_and_limits.py",
+        "tests/test_people_picker.py",
         "tests/test_permissions.py",
         "tests/test_portal.py",
         "tests/test_portal_home.py",
@@ -4328,15 +4341,18 @@
         "blocklist",
         "internal_person",
         "is_internal",
+        "local_search",
         "people_named",
         "resolve",
         "search"
       ],
       "imported_by": [
         "app.agent_mailbox",
+        "app.approval_groups",
         "app.forwards",
         "app.portal_mailbox",
         "app.requester_change",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.tickets",
         "app.teams_mailbox"
@@ -4355,6 +4371,7 @@
       "tables": [],
       "tests": [
         "tests/test_forward_mail.py",
+        "tests/test_people_picker.py",
         "tests/test_requester_change.py",
         "tests/test_treat_as_empty.py"
       ]
@@ -4658,6 +4675,7 @@
         "app.routers.approvals",
         "app.routers.auth",
         "app.routers.legal",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.teams_bot",
         "app.routers.tickets",
@@ -5134,6 +5152,7 @@
         "typed_address"
       ],
       "imported_by": [
+        "app.routers.people",
         "app.routers.tickets"
       ],
       "imports": [
@@ -6581,6 +6600,36 @@
         }
       ],
       "summary": "The bell: a person's notifications (phase 2A; everyone since #122 and #130). Own notifications only.",
+      "tables": [],
+      "tests": []
+    },
+    {
+      "classes": [],
+      "file": "app/routers/people.py",
+      "functions": [
+        "search_people"
+      ],
+      "imported_by": [
+        "app.main"
+      ],
+      "imports": [
+        "app.auth",
+        "app.database",
+        "app.models",
+        "app.people_directory",
+        "app.rate_limit",
+        "app.requester_change",
+        "app.templating"
+      ],
+      "module": "app.routers.people",
+      "routes": [
+        {
+          "handler": "search_people",
+          "method": "GET",
+          "path": "/people/search"
+        }
+      ],
+      "summary": "The shared people picker's search (#497): GET /people/search, for any page of the agent frame that needs to choose a person.",
       "tables": [],
       "tests": []
     },
@@ -8627,6 +8676,7 @@
         "app.routers.msp_mail",
         "app.routers.my_settings",
         "app.routers.notifications",
+        "app.routers.people",
         "app.routers.portal",
         "app.routers.reports",
         "app.routers.ticket_deletion",
@@ -10048,6 +10098,7 @@
     "tests/test_outbound_mail.py",
     "tests/test_page_head.py",
     "tests/test_pagination_and_limits.py",
+    "tests/test_people_picker.py",
     "tests/test_permissions.py",
     "tests/test_portal.py",
     "tests/test_portal_home.py",

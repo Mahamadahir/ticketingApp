@@ -22,7 +22,7 @@ from sqlmodel import Session, select
 from app import identity
 from app.config import settings
 from app.followers import InvalidEmail, normalise_email
-from app.models import User
+from app.models import LinkedIdentity, User
 from app.settings_store import MAILBOX_TARGET_BLOCKLIST, get_setting
 
 log = logging.getLogger("app.people")
@@ -214,3 +214,31 @@ def people_named(session: Session, name: str) -> list[Person]:
             person = _person(raw)
             found[person.mail] = person
     return list(found.values())
+
+
+def local_search(session: Session, text: str) -> list[Person]:
+    """The `local` mode of the shared people picker (#497): people who already have an account in this app, by name or address,
+    at most MAX_RESULTS, at least MIN_QUERY_LENGTH characters. Nothing is asked of Graph. Inactive accounts are listed (marked in
+    `job_title`) because an old account is often what an admin wants to link; break-glass accounts never are; a person merged
+    into another account is not offered twice. The object id is `local-<id>`, the stand-in `resolve` also reads."""
+    text = (text or "").strip()
+    if len(text) < MIN_QUERY_LENGTH:
+        return []
+    like = f"%{text.lower()}%"
+    users = session.exec(
+        select(User)
+        .where(
+            User.is_break_glass.is_(False),
+            User.id.not_in(select(LinkedIdentity.secondary_user_id).where(
+                LinkedIdentity.status == identity.LINK_ACTIVE, LinkedIdentity.secondary_user_id.is_not(None))),
+            or_(func.lower(User.display_name).like(like), func.lower(User.email).like(like)),
+        )
+        .order_by(User.display_name, User.email)
+        .limit(MAX_RESULTS)
+    ).all()
+    return [
+        Person(object_id=u.entra_object_id or f"{LOCAL_PREFIX}{u.id}", name=(u.display_name or u.email).strip(), mail=u.email.strip().lower(),
+               job_title="" if u.is_active else "Inactive account")
+        for u in users
+    ]
+
