@@ -641,6 +641,7 @@
         "app.routers.portal",
         "app.routers.tickets",
         "app.subject_access",
+        "app.teams",
         "app.teams_intake",
         "app.teams_pending",
         "app.ticket_deletion"
@@ -1848,6 +1849,7 @@
         "tests/test_canned.py",
         "tests/test_htmx_errors.py",
         "tests/test_pagination_and_limits.py",
+        "tests/test_portal_new.py",
         "tests/test_resolution.py"
       ]
     },
@@ -6601,6 +6603,7 @@
         "request_questions",
         "set_my_required_by",
         "stop_my_mailbox_change",
+        "switch_request_type",
         "view_my_ticket",
         "withdraw_my_request"
       ],
@@ -6671,6 +6674,11 @@
           "handler": "raise_new_ticket",
           "method": "POST",
           "path": "/portal/new"
+        },
+        {
+          "handler": "switch_request_type",
+          "method": "POST",
+          "path": "/portal/new/type"
         },
         {
           "handler": "find_people",
@@ -8236,6 +8244,7 @@
       ],
       "imports": [
         "app.action_links",
+        "app.attachments",
         "app.bot_cards",
         "app.bot_connector",
         "app.bot_mailbox_cards",
