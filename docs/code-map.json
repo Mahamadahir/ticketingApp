@@ -3649,6 +3649,7 @@
         "tests/test_requester_change.py",
         "tests/test_required_by.py",
         "tests/test_resolution.py",
+        "tests/test_return_state.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
         "tests/test_scheduled_status.py",
@@ -5455,6 +5456,7 @@
         "app.teams",
         "app.templating",
         "app.thanks_rules",
+        "app.theme",
         "app.ticket_service",
         "app.time_zones",
         "app.treat_as_empty",
@@ -6525,7 +6527,8 @@
         "app.models",
         "app.notifications",
         "app.pagination",
-        "app.templating"
+        "app.templating",
+        "app.theme"
       ],
       "module": "app.routers.notifications",
       "routes": [
@@ -8706,13 +8709,17 @@
       "classes": [],
       "file": "app/theme.py",
       "functions": [
+        "back_to",
         "next_theme",
+        "return_target",
         "safe_return",
         "set_theme",
         "theme_for"
       ],
       "imported_by": [
+        "app.routers.admin",
         "app.routers.my_settings",
+        "app.routers.notifications",
         "app.templating"
       ],
       "imports": [
@@ -8723,6 +8730,7 @@
       "summary": "The colour theme (9A): a per-person setting. System (the default, stored as None) follows the browser's",
       "tables": [],
       "tests": [
+        "tests/test_return_state.py",
         "tests/test_schema_values.py",
         "tests/test_shell.py"
       ]
@@ -10063,6 +10071,7 @@
     "tests/test_requester_change.py",
     "tests/test_required_by.py",
     "tests/test_resolution.py",
+    "tests/test_return_state.py",
     "tests/test_runbooks.py",
     "tests/test_scheduled_jobs.py",
     "tests/test_scheduled_jobs_page.py",

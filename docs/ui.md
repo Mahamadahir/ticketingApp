@@ -43,8 +43,14 @@ in the table above is checked at 4.5:1 or better in both themes by `tests/test_s
 ## Light and dark
 
 A per-person setting: System (the default, stored as no value), Light or Dark (`User.theme`). It is changed on My settings
-(Appearance) and with the button in the top bar, which steps System, Light, Dark and returns to the same page (its path; a search or filter in the address is not kept)
-(`POST /settings/theme`, `return_to` accepted only as a path on this site). The server writes the class on `<html>`, so
+(Appearance) and with the button in the top bar (`app/templates/_theme_button.html`), which steps System, Light, Dark.
+With script it is an htmx post (`POST /settings/theme`): the server saves the choice and answers the redrawn button with an
+`HX-Trigger: theme-changed` header, and the script in `base.html` sets the class on `<html>` (`system`, `light` or `dark`, so System
+still follows the OS through the media query), the `color-scheme` meta and any theme radios. Nothing else on the page changes.
+Without script the form posts and redirects back to the page, keeping only the query keys in `app/theme.RETURN_QUERY_KEYS` (tab,
+view, status, page, sort, dir, team_id, source, mine, untriaged, saved, aliases; never a search or a name); `return_to` is accepted
+only as a path on this site. Other forms that redirect back set a hidden `return_to` with `return_here(request)` and the route uses
+`theme.back_to`. The server writes the class on `<html>`, so
 the page never flashes the wrong theme. For System no script is needed: the media query decides before first paint
 (the app has no content security policy nonce, so the media query is the approach). `<meta name="color-scheme">` follows
 the theme so form controls and scrollbars match.
