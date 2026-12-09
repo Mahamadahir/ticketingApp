@@ -2,7 +2,7 @@
 approval notice, Needed by only where offered, files on a new request (the rules of every stored file plus the total-size
 limit), the agent options only for agents, and one card per request waiting for approval."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlmodel import select
@@ -231,7 +231,7 @@ def test_an_agent_raising_for_someone_with_backdating_still_works(client, db_ses
     team, category, _ = desk(client, db_session)
     response = send(
         client, for_email="caller@example.com", category_id=category.id, impact="low", urgency="low",
-        resolved_at="2026-11-09T09:00", resolution_notes="Fixed at the desk",
+        resolved_at=(datetime.now() - timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"), resolution_notes="Fixed at the desk",
     )
     assert response.status_code == 204, response.text
     ticket = last_ticket(db_session)
