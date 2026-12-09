@@ -7,7 +7,10 @@ REPORTS, which drives the menu, the page and the CSV link. #174 added satisfacti
 incidents per Problem as more entries.
 
 What is measured and left out (stated on each page):
-- Volume counts tickets created in the range, backdated ones included.
+- Volume counts tickets created in the range, backdated ones included, five ways; the Request type breakdown covers
+  Service Requests only, so it adds up to their number, not the total.
+- Top requesters (#490): tickets created in the range per person (linked addresses are one person,
+  `report_kit.group_by_person`), the top 25, backdated ones included. A count of tickets, not a judgement.
 - SLA compliance, times: tickets created in the range. Backdated tickets (their dates are entered, not measured) and
   tickets without an SLA are left out and counted in the notes.
 - Times are elapsed, not working time: the SLA clock is 24/7 (app/sla.py). Resolution time leaves out the time
@@ -22,6 +25,7 @@ What is measured and left out (stated on each page):
   visibility; the filters apply to the rated ticket. The requester is never shown.
 - MSP handoffs: handoffs sent in the range (a `sent_to_msp` event each), and what became of each before the next one.
 - Major Incidents: opened in the range. Problems: opened in the range, plus every Problem still open.
+- Training needs: tickets resolved in the range (first resolution, as Reopen rate) with the agent's training tick, by person and category (#491).
 """
 
 from dataclasses import dataclass
@@ -35,12 +39,13 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session
 
 from app.models import (
-    Category, FINISHED_STATUSES, Team, Ticket, TicketEvent, TicketFeedback, TicketStatus, TicketType, User,
+    Category, FINISHED_STATUSES, RequestType, Team, Ticket, TicketEvent, TicketFeedback, TicketStatus, TicketType, User,
 )
 from app.report_kit import (
     Report,
     ReportFilters,
     filter_conditions,
+    group_by_person,
     percent,
     PRIORITY_NOTE,
     SERVICE_REQUESTS,
@@ -54,6 +59,7 @@ from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_
 from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL, review_today
 from app.msp_actions import EVENT_TAKEN_BACK
 from app.time_zones import format_moment
+from app.navigation import AGENT_ROLES
 from app.visibility import AccessContext, feedback_condition, visible_ticket_condition
 
 # Where a report lists by priority, a service request (which has none, #423) is its own line instead of falling under "None".
@@ -61,6 +67,7 @@ PRIORITY_GROUP = case((Ticket.type == TicketType.SERVICE_REQUEST, literal(SERVIC
 
 NO_TEAM = "(no team)"
 NO_CATEGORY = "(not categorised)"
+NO_REQUEST_TYPE = "No request type"
 
 
 def _type_label(value) -> str:
@@ -94,13 +101,16 @@ def volume(session: Session, user: User, levels: AccessContext, filters: ReportF
         ("Team", func.coalesce(Team.name, NO_TEAM), [Team.id], [(Team, Ticket.team_id == Team.id)]),
         ("Type", Ticket.type, [], []),
         ("Source", Ticket.source, [], []),
+        # Service Requests only, so this one adds up to the number of Service Requests, not to the total.
+        ("Request type", func.coalesce(RequestType.name, NO_REQUEST_TYPE), [RequestType.id], [(RequestType, Ticket.request_type_id == RequestType.id)]),
     ]
     rows: list[list] = []
     for name, label, group_ids, joins in breakdowns:
         query = sa_select(label.label("label"), func.count().label("n")).select_from(Ticket)
         for target, on in joins:
             query = query.outerjoin(target, on)
-        query = query.where(*where).group_by(label, *group_ids)  # by id too: two categories can share a label
+        only = [Ticket.type == TicketType.SERVICE_REQUEST] if name == "Request type" else []
+        query = query.where(*where, *only).group_by(label, *group_ids)  # by id too: two categories can share a label
         found = [(_type_label(value) if name in ("Type", "Source") else value, n) for value, n in session.execute(query).all()]
         rows += [[name, value, n] for value, n in sorted(found, key=lambda pair: (-pair[1], str(pair[0])))]
     total = sum(n for breakdown, _, n in rows if breakdown == "Type")
@@ -109,7 +119,52 @@ def volume(session: Session, user: User, levels: AccessContext, filters: ReportF
         columns=["Breakdown", "Value", "Tickets"],
         rows=rows,
         notes=[("Tickets created in the range", str(total))],
-        description="Tickets created in the date range, counted four ways (each breakdown adds up to the total). Backdated tickets are included.",
+        description=(
+            "Tickets created in the date range, counted five ways. Category, Team, Type and Source each add up to the total. "
+            "Request type counts Service Requests only (one with no request type is listed as 'No request type'), so it adds up "
+            "to the number of Service Requests, not the total. Backdated tickets are included."
+        ),
+    )
+
+
+# ---- 1b. Top requesters --------------------------------------------------------------------------------------
+
+TOP_REQUESTERS = 25
+
+
+def top_requesters(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
+    # Counted in SQL per (normalised address, type), then folded into people in Python (report_kit.group_by_person):
+    # a person's addresses are theirs and their linked identities' (app/identity.py), never compared by hand here.
+    address = func.lower(func.trim(Ticket.requester_email))
+    open_now = ~Ticket.status.in_(FINISHED_STATUSES)
+    query = (
+        sa_select(address, Ticket.type, func.count(), func.count().filter(open_now))
+        .where(*ticket_conditions(user, levels, filters), *_created_in_range(filters))
+        .group_by(address, Ticket.type)
+    )
+    found = session.execute(query).all()
+    present = [t for t in TicketType if any(row[1] == t for row in found)]
+    people = []
+    for group in group_by_person(session, found):
+        by_type = {t: sum(r[2] for r in group.items if r[1] == t) for t in present}
+        people.append((sum(by_type.values()), group, by_type, sum(r[3] for r in group.items)))
+    people.sort(key=lambda p: (-p[0], p[1].name.lower(), p[1].addresses[0]))
+    shown = people[:TOP_REQUESTERS]
+    rows = [[group.name, total, *[by_type[t] for t in present], open_count] for total, group, by_type, open_count in shown]
+    can_open_queue = user.role in AGENT_ROLES  # the queue is for agents; a report viewer who is not one gets no link
+    links = [f"/tickets?requester={group.user.id}" if group.user is not None and can_open_queue else None for _, group, _, _ in shown]
+    return Report(
+        title="Top requesters",
+        columns=["Requester", "Tickets", *[t.label for t in present], "Open now"],
+        rows=rows,
+        links=links,
+        notes=[("People who raised tickets in the range", str(len(people))), ("Shown", f"the top {TOP_REQUESTERS} by tickets")],
+        description=(
+            "Who raised the most tickets in the date range, one row per person (a person's linked addresses count as one; "
+            "someone with no account is counted by their address). Backdated tickets are included. Open now is how many of "
+            "those tickets are not Resolved or Closed today. This is a count of tickets, not a judgement about the person: "
+            "a high count can simply reflect a role or a team that raises requests for others. A linked name opens that person's active tickets in the queue (finished ones are under its Previous side)."
+        ),
     )
 
 
@@ -645,10 +700,76 @@ class ReportDef:
     uses_range: bool = True  # False: a picture of now (backlog age), so the page hides the dates
 
 
+# ---- 10. Training needs --------------------------------------------------------------------------------------
+
+
+def training_needs(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
+    # The tickets resolved in the range (once each, by the first resolution in it), the same set as Reopen rate.
+    resolved = (
+        sa_select(TicketEvent.ticket_id.label("ticket_id"))
+        .where(
+            TicketEvent.event_type == EVENT_STATUS_CHANGED,
+            TicketEvent.to_value == TicketStatus.RESOLVED.value,
+            TicketEvent.created_at >= filters.start,
+            TicketEvent.created_at < filters.end,
+        )
+        .group_by(TicketEvent.ticket_id)
+        .subquery()
+    )
+    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
+    where = [*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id)]
+    parent = aliased(Category)
+    category_label = case(
+        (Category.id.is_(None), NO_CATEGORY),
+        (parent.id.is_not(None), parent.name + " / " + Category.name),
+        else_=Category.name,
+    )
+
+    def base(*columns):
+        return (
+            sa_select(*columns).select_from(resolved)
+            .join(Ticket, Ticket.id == resolved.c.ticket_id)
+            .where(*where)
+        )
+
+    total_resolved = session.execute(base(func.count())).scalar_one()
+    ticked_where = Ticket.training_would_help.is_(True)
+    total_ticked = session.execute(base(func.count()).where(ticked_where)).scalar_one()
+    by_category = session.execute(
+        base(category_label.label("label"), func.count().label("n"))
+        .outerjoin(Category, Ticket.category_id == Category.id)
+        .outerjoin(parent, Category.parent_id == parent.id)
+        .where(ticked_where)
+        .group_by(category_label, Category.id)
+    ).all()
+    by_address = {
+        address: n
+        for address, n in session.execute(
+            base(func.lower(func.trim(Ticket.requester_email)), func.count()).where(ticked_where).group_by(func.lower(func.trim(Ticket.requester_email)))
+        ).all()
+    }
+    people = group_by_person(session, by_address.items())  # (address, tickets) rows; one group per person
+    ranked = sorted(((g.name, sum(n for _, n in g.items)) for g in people), key=lambda pair: (-pair[1], pair[0]))
+    rows = [["Requester", name, n] for name, n in ranked]
+    rows += [["Category", label, n] for label, n in sorted(by_category, key=lambda pair: (-pair[1], str(pair[0])))]
+    return Report(
+        title="Training needs",
+        columns=["Breakdown", "Value", "Tickets"],
+        rows=rows,
+        notes=[("Tickets with the training tick", str(total_ticked)), ("Tickets resolved in the range", str(total_resolved))],
+        description=(
+            "Tickets resolved in the date range that an agent ticked 'Training would help' on when resolving (or afterwards), by requester "
+            "(one row per person, linked addresses together) and by category. It counts what agents ticked: a prompt for training, "
+            "not a measure of anyone's performance."
+        ),
+    )
+
+
 REPORTS: dict[str, ReportDef] = {
     d.key: d
     for d in (
-        ReportDef("volume", "Volume", "Tickets created, by category, team, type and source.", volume),
+        ReportDef("volume", "Volume", "Tickets created, by category, team, type, source and request type.", volume),
+        ReportDef("requesters", "Top requesters", "Who raised the most tickets in the range, one row per person.", top_requesters),
         ReportDef("sla", "SLA compliance", "Share of first responses and resolutions on time, by team and priority.", sla_compliance),
         ReportDef("times", "Response and resolution times", "Mean and median time to first response and to resolution.", times),
         ReportDef("backlog", "Backlog age", "Open tickets now, by how long they have been open.", backlog_age, uses_range=False),
@@ -657,5 +778,6 @@ REPORTS: dict[str, ReportDef] = {
         ReportDef("msp", "MSP handoffs", "Tickets sent to the MSP, automatic and manual, acknowledged, taken back, released.", msp_handoffs),
         ReportDef("major-incidents", "Major incidents", "Major incidents with how long they ran and how many tickets were linked.", major_incidents),
         ReportDef("problems", "Incidents per Problem", "Each Problem with the incidents linked to it, open Problems first.", problems),
+        ReportDef("training", "Training needs", "Resolved tickets with the training tick, by requester and by category.", training_needs),
     )
 }

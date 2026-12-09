@@ -419,6 +419,12 @@ class Ticket(SQLModel, table=True):
     resolution_notes: Optional[str] = Field(default=None)
     resolved_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
     closed_at: Optional[datetime] = Field(default=None)
+    # "Training would help" (#491): the agent ticked, when resolving, that the cause was how the requester used the system.
+    # Internal: never shown to the requester (app/messages.py shows none of it). The tick survives a reopen. Who ticked it and
+    # when are kept here; the audit log holds each change ("training_flag").
+    training_would_help: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    training_marked_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    training_marked_at: Optional[datetime] = Field(default=None)
     reopen_count: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     # Chasing a quiet Awaiting user ticket (app/auto_close_chase.py): when the chase email was queued and
     # how many have been (0 or 1 today). Cleared whenever the ticket leaves Awaiting user (a reply, the

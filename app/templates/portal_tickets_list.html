@@ -13,7 +13,7 @@
   </div>
   <div class="tiles">
     {% for t in tiles %}
-    <a class="tile" href="{{ t.href }}">
+    <a class="tile" href="{{ t.href }}"{% if t.text %} title="{{ t.text }}"{% endif %}>
       {{ kind_icon(t.icon) }}
       <span class="tile-title">{{ t.title }}</span>
       {% if t.text %}<span class="tile-text">{{ t.text }}</span>{% endif %}

@@ -15,6 +15,11 @@ emailed. The rules:
   longest match are no match.
 - A match is triaged through `triage.triage_ticket`, assigned to the agent and resolved through `resolution.resolve_ticket` with no
   email. No match: the ticket is assigned to the agent, left untriaged and not resolved, with the notes in the event.
+- Training: a line among the notes (never the first line, never the words after the category on it) that is only a trigger word
+  (setting `forward_resolved_training_words`, default "Training", comma separated; case and punctuation ignored) ticks "Training
+  would help" (#491) on the resolved ticket, recorded against the forwarding agent, and is left out of the notes. It must be the
+  whole line, so "no training needed" in the notes ticks nothing. With no category match nothing is resolved, so the tick is not
+  made; the line is still left out of the notes and the event says so.
 - SLA: the clock starts at the forwarded block's Sent time, read in the agent's time zone (`time_zones.zone_for_user`), when that
   is in the past and at most `backdating.MAX_DAYS_BACK` days back; otherwise the ticket is flagged `is_backdated` (it counts in
   volume, not in SLA) and the event says why. First response: resolving counts as the first response, but never later than its
@@ -36,7 +41,7 @@ from app.forms import MAX_MESSAGE_LENGTH
 from app.models import Category, TicketType, User, UserRole
 from app.settings_store import (
     FORWARD_RESOLVED_ENABLED, FORWARD_RESOLVED_IMPACT, FORWARD_RESOLVED_NOTE, FORWARD_RESOLVED_TYPE, FORWARD_RESOLVED_URGENCY,
-    FORWARD_RESOLVED_WORDS, REGISTRY, get_flag, get_setting,
+    FORWARD_RESOLVED_TRAINING_WORDS, FORWARD_RESOLVED_WORDS, REGISTRY, get_flag, get_setting,
 )
 from app.sla import Level
 from app.ticket_service import EVENT_SLA_START_CHANGED, record_event
@@ -64,6 +69,7 @@ class LoggedResolved:
     candidates: list[str] = field(default_factory=list)  # the paths of the categories tied for the longest match
     notes: str = ""  # the lines written below, signature and sign-off removed ("" when none)
     sent: Optional[str] = None  # the forwarded block's Sent time as read_sent gives it, in the agent's own zone
+    training: bool = False  # the notes held a line that was only a training trigger word (#491); the line is not in `notes`
 
 
 def _norm(text: str) -> str:
@@ -81,6 +87,21 @@ def _pattern(form: str) -> "re.Pattern[str]":
 def trigger_words(session: Session) -> list[str]:
     words = [" ".join(part.split()).lower() for part in get_setting(session, FORWARD_RESOLVED_WORDS).split(",")]
     return [w for w in dict.fromkeys(words) if w]
+
+
+def _plain(text: str) -> str:
+    """Lower case, punctuation removed, spaces collapsed: the form in which a line is compared with a training word."""
+    return " ".join(re.sub(r"[^\w\s]", " ", (text or "").lower()).split())
+
+
+def training_words(session: Session) -> set[str]:
+    return {w for w in (_plain(part) for part in get_setting(session, FORWARD_RESOLVED_TRAINING_WORDS).split(",")) if w}
+
+
+def _take_training_lines(lines: list[str], words: set[str]) -> tuple[list[str], bool]:
+    """(the lines without those that are only a training word, whether there was one)."""
+    kept = [line for line in lines if _plain(line) not in words] if words else list(lines)
+    return kept, len(kept) != len(lines)
 
 
 def match_category(session: Session, text: str) -> tuple[Optional[Category], list[str], int]:
@@ -141,10 +162,12 @@ def read(session: Session, agent: Optional[User], written: str, sent_text: str) 
         # Words after the category on the same line are notes ("Done - Hardware: swapped the keyboard"); a category named in the middle
         # of a sentence leaves the sentence whole.
         leftover = wrote[ends:].lstrip(_SEPARATORS + ",.;").strip() if ends else wrote
+        below, log.training = _take_training_lines(below, training_words(session))
         lines_for_notes = ([leftover] if leftover else []) + below
     else:
         log.candidates = tied
-        lines_for_notes = lines[1:]  # the second line was not a category either: keep it for the agent
+        # The second line was not a category either: keep it for the agent. A training line is left out of the notes but not applied.
+        lines_for_notes, log.training = _take_training_lines(lines[1:], training_words(session))
     log.notes = "\n".join(_drop_sign_off(lines_for_notes))
     return log
 
@@ -205,6 +228,8 @@ def apply(session: Session, ticket, log: LoggedResolved, now: datetime, extra: s
         head = f"Marked resolved by {name}, but no category was written"
     set_assignee(session, ticket, agent, agent)
     head += f"; {name} has the ticket, untriaged and not resolved"
+    if log.training:
+        head += "; a Training line was written but Training would help was not ticked because nothing was resolved"
     if log.notes.strip():
         head += f". Notes written: {log.notes.strip()}"
     return _sentence(head, [], extra)
@@ -255,8 +280,10 @@ def _triage_and_resolve(session: Session, ticket, agent: User, category: Categor
         details.append(f"the notes were cut to {MAX_MESSAGE_LENGTH} characters")
     if default:
         details.append("no notes were written, so the default note was used")
+    if log.training:
+        details.append("Training would help was ticked by a Training line")
     try:
-        resolve_ticket(session, ticket, agent, text, send_email=False)
+        resolve_ticket(session, ticket, agent, text, send_email=False, training_would_help=True if log.training else None)
     except ResolveError as error:
         details.append(f"it could not be resolved ({error}); it is triaged and assigned to {name}")
         return _Done(f"Logged by {name} by forwarding the original email, but not resolved (category {log.category_path})", details, triaged=True)
