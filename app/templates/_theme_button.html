@@ -1,0 +1,18 @@
+{# The top-bar theme button (#504). With script, htmx posts it and swaps this form for the redrawn one; the server's HX-Trigger
+   "theme-changed" makes the script at the foot of base.html set the class on <html>. Without script the form posts and redirects back
+   to the page, keeping the allow-listed query keys (app/theme.py). `return_to` is given by the htmx answer (the page the press came
+   from); otherwise it is worked out from the request. A page drawn by a POST cannot be fetched again, so it has nothing to return to. #}
+{% macro theme_button(theme, request, return_to=none) -%}
+{% set paths = {
+  "dark": "M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z",
+  "light": "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  "system": "M3 5h18v11H3zM8 20h8M12 16v4"} %}
+{% set back = return_to if return_to else (return_here(request) if request and request.method == "GET" else "") %}
+<form method="post" action="/settings/theme" class="inline-form" id="theme-form" hx-post="/settings/theme" hx-target="this" hx-swap="outerHTML" hx-boost="false">
+  <input type="hidden" name="theme" value="{{ next_theme(theme) }}" />
+  {% if back %}<input type="hidden" name="return_to" value="{{ back }}" />{% endif %}
+  <button type="submit" class="icon-btn" aria-label="Colour theme: {{ theme_labels[theme] }}. Switch to {{ theme_labels[next_theme(theme)] }}" title="Colour theme: {{ theme_labels[theme] }} (press to switch to {{ theme_labels[next_theme(theme)] }})">
+    <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ paths[theme] }}"></path></svg>
+  </button>
+</form>
+{%- endmacro %}
