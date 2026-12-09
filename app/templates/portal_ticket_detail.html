@@ -106,7 +106,7 @@
         <div class="message-body">{{ email_body(message, message.body) }}</div>
         {% if row.files %}
         <ul class="note rq-files" aria-label="Attachments">
-          {% for file in row.files %}<li><a href="/attachments/{{ file.id }}" hx-boost="false">{{ file.display_name or file.filename }}</a> ({{ file.size|file_size }})</li>{% endfor %}
+          {% for file in row.files %}<li>{% if opens_in_browser(file) %}<a href="/attachments/{{ file.id }}" hx-boost="false" target="_blank" rel="noopener">{{ file.display_name or file.filename }}</a>{% else %}<a href="/attachments/{{ file.id }}?download=1" hx-boost="false" download>{{ file.display_name or file.filename }}</a>{% endif %} ({{ file.size|file_size }})</li>{% endfor %}
         </ul>
         {% endif %}
       </article>

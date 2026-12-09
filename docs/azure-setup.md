@@ -414,6 +414,15 @@ Everything below can only be proved here. Tick each, note the date, and say what
 - [ ] The app reaches Postgres over the private network with SSL.
 - [ ] Managed identities read Key Vault secrets and reach Blob Storage; a user-delegation SAS
       link downloads a file (Azurite may not support these).
+- [ ] Attachment View on Blob (issue #511). The app sends a PDF's SAS link with `rscd=inline` and `rsct=application/pdf`; a
+      picture likewise; every other file `attachment`. Blob cannot send our `Content-Security-Policy`, so the protection
+      there is the storage origin itself (a different origin from the app, so a PDF cannot reach the session). On
+      staging: (1) upload a PDF to a ticket, click the eye: it opens in a new tab in Chrome, Edge and Firefox; (2) in the
+      browser's network tab, read the response headers of the blob request and note `Content-Type: application/pdf`,
+      `Content-Disposition: inline` and whether `X-Content-Type-Options: nosniff` is present (the app cannot set it on
+      Blob; if it is missing, say so and the owner decides); (3) click Download on the same PDF: it saves; (4) upload a
+      `.docx` and a `.pdf` that is really HTML: neither has an eye, both save when downloaded. If PDFs cannot be shown
+      safely from Blob, change `opens_in_browser` to exclude PDF on Blob. Date and what you saw:
 - [ ] Stored-file deletes remove old versions (issue #462). Azure-only: Azurite does not enforce RBAC and the unit tests use a
       fake client. First delete the hand-made role and its assignment (`infra/README.md`, "Role assignments"), then deploy
       with `ASSIGN_ROLES=true`; the role "Ticketing blob version deleter (staging)" must then exist once, assigned to the

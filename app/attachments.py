@@ -21,8 +21,18 @@ from app.models import Attachment, Message, MessageDirection, ReplyHeldFile, Tea
 from app.storage import Storage, content_disposition
 from app.visibility import AccessContext, may_view_attachment
 
-# The only types the browser may show in the page. Never SVG or HTML: both can carry script.
-INLINE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+# Pictures the browser may show in the page. Never SVG or HTML: both can carry script.
+PICTURE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+PDF_TYPE = "application/pdf"
+# The only types that open in a browser tab: the pictures, and PDFs (with their own policy, PDF_CSP). Everything else downloads.
+INLINE_TYPES = PICTURE_TYPES | {PDF_TYPE}
+
+# The policy on every response that is not a PDF: nothing may load or run, and the document is sandboxed.
+STRICT_CSP = "default-src 'none'; sandbox"
+# The policy on a PDF shown in the browser. Checked 9 Dec 2026 in headed Chrome 158 and Edge 158: both render a PDF served with
+# the strict policy above (`sandbox` included), so a PDF needs no looser one; the Firefox check is manual (PR #512).
+# Kept as its own name so it can be loosened in one place if a browser's viewer needs it.
+PDF_CSP = STRICT_CSP
 
 # Refused outright: files whose only use is to be run. Compared with the final extension.
 BLOCKED_EXTENSIONS = frozenset(
@@ -81,22 +91,29 @@ def is_inline_type(content_type: str) -> bool:
     return content_type in INLINE_TYPES
 
 
+def opens_in_browser(attachment: Attachment) -> bool:
+    """Whether View (a new tab) shows this file rather than downloading it: decided from the detected type alone (never the file
+    name or the type the sender claimed), so a .pdf that is really HTML still downloads. The one rule behind the eye icon and
+    the target of a file link on the ticket page, the thread and the portal."""
+    return is_inline_type(attachment.content_type)
+
+
 def shown_name(attachment: Attachment) -> str:
     """What the file is called on the ticket page and in a download: the name an agent gave it, else the one it arrived with."""
     return attachment.display_name or attachment.filename
 
 
 def serving_headers(attachment: Attachment, download: bool = False) -> dict[str, str]:
-    """Headers for a response that streams the file itself. Shown in the page only if the
-    detected type is a safe picture (and the person did not ask to download it); everything else is forced to
-    download. nosniff stops a browser guessing a more dangerous type from the content."""
-    show = is_inline_type(attachment.content_type) and not download
+    """Headers for a response that streams the file itself. Shown in the browser only if the detected type is a safe
+    picture or a PDF (and the person did not ask to download it); everything else is forced to download. The type sent is
+    the detected one, so a PDF can never be treated as HTML. nosniff stops a browser guessing a more dangerous type."""
+    show = opens_in_browser(attachment) and not download
     return {
         "Content-Type": attachment.content_type,
         "Content-Disposition": content_disposition(shown_name(attachment), inline=show),
         "X-Content-Type-Options": "nosniff",
         # Nothing the file contains may run or load anything, even if it is shown.
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": PDF_CSP if attachment.content_type == PDF_TYPE else STRICT_CSP,
         "Cache-Control": "private, no-store",
     }
 
@@ -182,7 +199,7 @@ def store_attachment(
         raise AttachmentRejected("That message belongs to another ticket.")
 
     content_type = detect_content_type(data)
-    if inline and is_inline_type(content_type) and len(data) < settings.attachment_inline_min_bytes:
+    if inline and content_type in PICTURE_TYPES and len(data) < settings.attachment_inline_min_bytes:
         return None
 
     content_hash = hashlib.sha256(data).hexdigest()
