@@ -1992,6 +1992,7 @@
         "people_for_addresses",
         "person_for_address",
         "person_for_object_id",
+        "persons_for_addresses",
         "refresh_job_title",
         "requester_emails",
         "resolve_sso_user",
@@ -2020,6 +2021,7 @@
         "app.raising",
         "app.reactions",
         "app.reply_channel",
+        "app.report_kit",
         "app.requester_change",
         "app.routers.auth",
         "app.routers.portal",
@@ -2047,7 +2049,8 @@
         "tests/test_entra_check.py",
         "tests/test_linked_identities.py",
         "tests/test_people_picker.py",
-        "tests/test_portal.py"
+        "tests/test_portal.py",
+        "tests/test_reports_requesters.py"
       ]
     },
     {
@@ -3642,6 +3645,7 @@
         "tests/test_reply_notification.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
+        "tests/test_reports_requesters.py",
         "tests/test_request_icons.py",
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
@@ -3874,6 +3878,7 @@
       ],
       "imported_by": [
         "app.admin_home",
+        "app.reports",
         "app.routers.admin",
         "app.templating"
       ],
@@ -4387,6 +4392,7 @@
         "tests/test_portal_mailbox.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
+        "tests/test_reports_requesters.py",
         "tests/test_subject_access.py"
       ]
     },
@@ -4888,6 +4894,7 @@
     },
     {
       "classes": [
+        "PersonGroup",
         "Report",
         "ReportFilters",
         "ReportInputError"
@@ -4899,6 +4906,7 @@
         "csv_cell",
         "csv_text",
         "filter_conditions",
+        "group_by_person",
         "parse_filters",
         "percent",
         "priority_label",
@@ -4912,6 +4920,7 @@
       ],
       "imports": [
         "app.audit",
+        "app.identity",
         "app.models",
         "app.settings_store",
         "app.time_zones",
@@ -4925,6 +4934,7 @@
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_reports.py",
+        "tests/test_reports_requesters.py",
         "tests/test_sr_no_priority.py"
       ]
     },
@@ -4942,6 +4952,7 @@
         "satisfaction",
         "sla_compliance",
         "times",
+        "top_requesters",
         "volume"
       ],
       "imported_by": [
@@ -4951,6 +4962,7 @@
         "app.models",
         "app.msp",
         "app.msp_actions",
+        "app.navigation",
         "app.reopening",
         "app.report_kit",
         "app.sla",
@@ -10067,6 +10079,7 @@
     "tests/test_reply_notification.py",
     "tests/test_reports.py",
     "tests/test_reports_more.py",
+    "tests/test_reports_requesters.py",
     "tests/test_request_icons.py",
     "tests/test_request_questions.py",
     "tests/test_request_type_defaults.py",
