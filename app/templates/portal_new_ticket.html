@@ -49,7 +49,7 @@
       {# Set when files are chosen, sent with a type card so the next form can say to attach them again (#494). #}
       <input type="hidden" name="had_files" value="" />
       <input type="hidden" name="request_type_id" value="{{ chosen.id if chosen else '' }}" />
-      {% if files_note %}<p class="note" role="note">Attach your files again.</p>{% endif %}
+      {% if files_note %}<p class="alert-box" role="alert">Attach your files again: they were not carried over when you changed the type of request.</p>{% endif %}
 
       <label>Subject
         <span class="nr-hint">A few words we will see in the list.</span>

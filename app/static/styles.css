@@ -598,6 +598,8 @@ a.button:hover { background: var(--accent); color: var(--accent-text); filter: b
 
 .note { color: var(--muted); font-size: 0.9rem; }
 .error { color: var(--red); font-weight: 600; }
+/* A red box for a short message that must not be missed (first use: the New request files note, #494). */
+.alert-box { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-bg); color: var(--red); font-weight: 600; }
 
 
 table { width: 100%; border-collapse: collapse; }

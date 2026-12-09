@@ -484,7 +484,7 @@ def test_switching_kind_keeps_the_subject_and_a_description_of_the_longest_lengt
     page = client.post(f"/portal/new/type?request_type_id={kind.id}", data={"subject": "Printer <b>", "description": long_text}, headers=HX)
     assert page.status_code == 200 and "2. Plain thing" in page.text
     assert 'value="Printer &lt;b&gt;"' in page.text and long_text in page.text
-    assert "Attach your files again." not in page.text
+    assert "Attach your files again" not in page.text
 
 
 def test_the_files_note_shows_only_when_files_were_chosen_and_answers_are_not_carried(client, db_session):
@@ -493,5 +493,5 @@ def test_the_files_note_shows_only_when_files_were_chosen_and_answers_are_not_ca
     login_as(client, "jo@example.com")
     data = {"subject": "S", "description": "D", f"q_{asked.id}": "Carried?"}
     noted = client.post(f"/portal/new/type?request_type_id={kind.id}", data={**data, "had_files": "1"}, headers=HX)
-    assert "Attach your files again." in noted.text and "Carried?" not in noted.text
-    assert "Attach your files again." not in client.post(f"/portal/new/type?request_type_id={kind.id}", data=data, headers=HX).text
+    assert "Attach your files again" in noted.text and 'class="alert-box" role="alert"' in noted.text and "Carried?" not in noted.text
+    assert "Attach your files again" not in client.post(f"/portal/new/type?request_type_id={kind.id}", data=data, headers=HX).text
