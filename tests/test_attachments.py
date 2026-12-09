@@ -1,12 +1,17 @@
+import re
 from datetime import datetime, timezone
 
 import pytest
 from sqlmodel import select
 
 from app.attachments import (
+    PDF_CSP,
+    STRICT_CSP,
     AttachmentRejected,
     clean_filename,
     detect_content_type,
+    opens_in_browser,
+    serving_headers,
     store_attachment,
 )
 from app.config import settings
@@ -209,12 +214,12 @@ def agent_on(client, db_session, team, email="agent@example.com"):
     return agent_id
 
 
-def test_an_agent_on_the_team_gets_a_pdf_as_a_download(client, db_session, storage):
+def test_an_agent_on_the_team_gets_a_pdf_saved_when_they_ask_for_a_download(client, db_session, storage):
     team = create_team(db_session, "Service Desk")
     attachment = attach(db_session, storage, make_ticket(db_session, team.id), PDF, "Quote £1.pdf")
     agent_on(client, db_session, team)
 
-    response = client.get(f"/attachments/{attachment.id}")
+    response = client.get(f"/attachments/{attachment.id}?download=1")
 
     assert response.status_code == 200
     assert response.content == PDF
@@ -382,3 +387,159 @@ def test_the_same_logo_on_another_message_is_its_own_row(db_session, storage):
     first = attach(db_session, storage, ticket, BIG_PNG, "logo.png", inline=True, message=make_message(db_session, ticket, internal=True))
     second = attach(db_session, storage, ticket, BIG_PNG, "logo.png", inline=True, message=make_message(db_session, ticket))
     assert first.id != second.id and first.blob_key == second.blob_key
+
+
+# ---- What opens in a browser tab (#511) -----------------------------------------------
+
+DOCX = b"PK\x03\x04" + b"\x00" * 32
+HTML_NAMED_PDF = b"<html><script>alert(1)</script></html>"
+
+
+def stored(db_session, storage, data, name):
+    return attach(db_session, storage, make_ticket(db_session), data, name)
+
+
+@pytest.mark.parametrize(
+    "data, name, opens",
+    [
+        (PNG, "a.png", True),
+        (JPEG, "a.jpg", True),
+        (PDF, "a.pdf", True),
+        (PDF, "no-extension", True),  # the bytes decide, not the name
+        (DOCX, "a.docx", False),
+        (DOCX, "a.zip", False),
+        (HTML_NAMED_PDF, "a.pdf", False),  # a fake PDF that is really HTML
+        (b"\x00\x01 who knows", "a.bin", False),
+    ],
+)
+def test_only_pictures_and_pdfs_open_in_the_browser(db_session, storage, data, name, opens):
+    assert opens_in_browser(stored(db_session, storage, data, name)) is opens
+
+
+def test_a_pdf_is_shown_inline_with_the_pdf_policy_and_download_forces_attachment(db_session, storage):
+    attachment = stored(db_session, storage, PDF, "Quote £1.pdf")
+
+    shown = serving_headers(attachment)
+    assert shown["Content-Type"] == "application/pdf"
+    assert shown["Content-Disposition"].startswith("inline;")
+    assert shown["Content-Security-Policy"] == PDF_CSP
+    assert shown["X-Content-Type-Options"] == "nosniff"
+    assert shown["Cache-Control"] == "private, no-store"
+
+    saved = serving_headers(attachment, download=True)
+    assert saved["Content-Disposition"].startswith("attachment;")
+    assert saved["Content-Type"] == "application/pdf"
+    assert saved["Content-Security-Policy"] == STRICT_CSP
+
+
+def test_a_picture_keeps_its_headers(db_session, storage):
+    headers = serving_headers(stored(db_session, storage, PNG, "a.png"))
+    assert headers["Content-Disposition"].startswith("inline;")
+    assert headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
+
+
+@pytest.mark.parametrize("data, name", [(DOCX, "a.docx"), (HTML_NAMED_PDF, "a.pdf"), (b"\x00\x01", "a.bin")])
+def test_every_other_type_is_an_attachment_with_the_strict_policy(db_session, storage, data, name):
+    headers = serving_headers(stored(db_session, storage, data, name))
+    assert headers["Content-Disposition"].startswith("attachment;")
+    assert headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
+    assert headers["Content-Type"] in ("application/zip", "application/octet-stream")
+
+
+def test_a_small_inline_pdf_is_kept(db_session, storage):
+    """The 'skip tiny inline pictures' rule is for pictures only."""
+    ticket = make_ticket(db_session)
+    assert attach(db_session, storage, ticket, PDF, "a.pdf", inline=True) is not None
+
+
+def test_the_pdf_policy_allows_nothing_it_does_not_need():
+    # The strictest policy that rendered in headed Chrome 158 and Edge 158 (PR #512); loosen it only on evidence from a browser.
+    assert "default-src 'none'" in PDF_CSP
+    assert "unsafe" not in PDF_CSP and "script-src" not in PDF_CSP
+
+
+def test_the_download_route_serves_a_pdf_inline_and_download_as_attachment(client, db_session, storage):
+    team = create_team(db_session, "Service Desk")
+    attachment = attach(db_session, storage, make_ticket(db_session, team.id), PDF, "a.pdf")
+    agent_on(client, db_session, team)
+
+    shown = client.get(f"/attachments/{attachment.id}")
+    assert shown.headers["content-type"] == "application/pdf"
+    assert shown.headers["content-disposition"].startswith("inline;")
+    assert shown.headers["content-security-policy"] == PDF_CSP
+
+    saved = client.get(f"/attachments/{attachment.id}?download=1")
+    assert saved.headers["content-disposition"].startswith("attachment;")
+
+
+def test_with_a_blob_store_a_pdf_asks_for_inline_and_download_asks_for_attachment(client, db_session, tmp_path):
+    class Redirecting(LocalStorage):
+        def download_url(self, key, *, filename, content_type, inline):
+            return f"https://stticketing.blob.core.windows.net/attachments/{key}?ct={content_type}&inline={inline}"
+
+    store = Redirecting(tmp_path)
+    app.dependency_overrides[get_storage] = lambda: store
+    try:
+        team = create_team(db_session, "Service Desk")
+        pdf = attach(db_session, store, make_ticket(db_session, team.id), PDF, "a.pdf")
+        fake = attach(db_session, store, make_ticket(db_session, team.id), HTML_NAMED_PDF, "b.pdf")
+        agent_on(client, db_session, team)
+
+        shown = client.get(f"/attachments/{pdf.id}", follow_redirects=False).headers["location"]
+        saved = client.get(f"/attachments/{pdf.id}?download=1", follow_redirects=False).headers["location"]
+        html = client.get(f"/attachments/{fake.id}", follow_redirects=False).headers["location"]
+    finally:
+        app.dependency_overrides.pop(get_storage, None)
+
+    assert shown.endswith("?ct=application/pdf&inline=True")
+    assert saved.endswith("?ct=application/pdf&inline=False")
+    assert html.endswith("?ct=application/octet-stream&inline=False")
+
+
+def file_links(html):
+    """Every <a> that points at an attachment, as its tag text."""
+    return re.findall(r"<a [^>]*href=\"/attachments/\d+[^>]*>", html)
+
+
+def test_the_attachments_box_shows_the_eye_only_for_pictures_and_pdfs(client, db_session, storage):
+    team = create_team(db_session, "Service Desk")
+    ticket = make_ticket(db_session, team.id)
+    for data, name in [(PNG, "pic.png"), (PDF, "doc.pdf"), (DOCX, "sheet.docx"), (HTML_NAMED_PDF, "fake.pdf")]:
+        attach(db_session, storage, ticket, data, name)
+    agent_on(client, db_session, team)
+
+    html = client.get(f"/tickets/{ticket.number}").text
+
+    assert 'aria-label="View pic.png"' in html
+    assert 'aria-label="View doc.pdf"' in html
+    assert 'aria-label="View sheet.docx"' not in html
+    assert 'aria-label="View fake.pdf"' not in html
+    for name in ("pic.png", "doc.pdf", "sheet.docx", "fake.pdf"):
+        assert f'aria-label="Download {name}"' in html
+
+
+def name_link(links, attachment):
+    return next(link for link in links if f"/attachments/{attachment.id}" in link and "icon-btn" not in link)
+
+
+def test_thread_and_portal_links_open_a_new_tab_only_for_files_the_browser_shows(client, db_session, storage):
+    team = create_team(db_session, "Service Desk")
+    ticket = make_ticket(db_session, team.id)
+    message = make_message(db_session, ticket)
+    pdf = attach(db_session, storage, ticket, PDF, "doc.pdf", message=message)
+    docx = attach(db_session, storage, ticket, DOCX, "sheet.docx", message=message)
+    fake = attach(db_session, storage, ticket, HTML_NAMED_PDF, "fake.pdf", message=message)
+
+    def check(html):
+        links = file_links(html)
+        assert 'target="_blank"' in name_link(links, pdf) and 'rel="noopener"' in name_link(links, pdf)
+        for plain in (docx, fake):
+            link = name_link(links, plain)
+            assert "target=" not in link
+            assert f"/attachments/{plain.id}?download=1" in link and " download" in link
+
+    agent_on(client, db_session, team)
+    check(client.get(f"/tickets/{ticket.number}").text)
+
+    login_as(client, "me@example.com")  # the requester, on the portal request page
+    check(client.get(f"/portal/{ticket.number}").text)
