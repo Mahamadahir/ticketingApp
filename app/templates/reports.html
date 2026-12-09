@@ -55,7 +55,8 @@
   <thead><tr>{% for c in report.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
   <tbody>
     {% for row in report.rows %}
-    <tr>{% for cell in row %}<td>{{ "" if cell is none else cell }}</td>{% endfor %}</tr>
+    {% set link = report.links[loop.index0] if report.links else none %}
+    <tr>{% for cell in row %}<td>{% if loop.first and link %}<a href="{{ link }}">{{ cell }}</a>{% else %}{{ "" if cell is none else cell }}{% endif %}</td>{% endfor %}</tr>
     {% else %}
     <tr><td colspan="{{ report.columns|length }}">Nothing to show.</td></tr>
     {% endfor %}

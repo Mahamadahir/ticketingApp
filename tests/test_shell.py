@@ -114,13 +114,13 @@ def test_the_top_bar_button_steps_through_the_three_and_returns_to_the_same_path
     for _ in range(3):
         page = client.get("/tickets?mine=true")
         button = re.search(r'<form method="post" action="/settings/theme"[^>]*>(.*?)</form>', page.text, re.S).group(1)
-        assert 'name="return_to" value="/tickets"' in button  # the path only: a query can hold a search
+        assert 'name="return_to" value="/tickets?mine=true"' in button  # the path and the safe keys of the query (#504)
         assert 'aria-label="Colour theme:' in button
         seen.append(html_class(page))
         wanted = re.search(r'name="theme" value="(\w+)"', button).group(1)
         assert wanted == next_theme(seen[-1])
-        redirected = client.post("/settings/theme", data={"theme": wanted, "return_to": "/tickets"}, follow_redirects=False)
-        assert redirected.headers["location"] == "/tickets"
+        redirected = client.post("/settings/theme", data={"theme": wanted, "return_to": "/tickets?mine=true"}, follow_redirects=False)
+        assert redirected.headers["location"] == "/tickets?mine=true"
     assert seen == [SYSTEM, LIGHT, DARK]
     assert html_class(client.get("/tickets")) == SYSTEM
 

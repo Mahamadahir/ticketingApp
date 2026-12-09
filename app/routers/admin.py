@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.list_views import checked_sort, list_context, wants_results_only
 from app.templating import templates
+from app.theme import back_to
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
@@ -335,8 +336,16 @@ def person_page(
     return templates.TemplateResponse(request, "admin_user_person.html", person_page_context(session, user, person, done=done))
 
 
-def _users_with_link_error(message: str) -> RedirectResponse:
-    return RedirectResponse(LINKS_TAB + "&" + urlencode({"link_error": message}), status_code=303)
+def _links_tab(return_to: str = "") -> str:
+    """The Link requests tab as the person left it (`aliases=1` shows old addresses): the page's own hidden return_to (#504)."""
+    if not return_to.startswith("/admin/users?"):
+        return LINKS_TAB
+    target = back_to(return_to, LINKS_TAB)
+    return target if "tab=links" in target else LINKS_TAB  # only ever the Link requests tab
+
+
+def _users_with_link_error(message: str, return_to: str = "") -> RedirectResponse:
+    return RedirectResponse(back_to(_links_tab(return_to), LINKS_TAB, link_error=message), status_code=303)
 
 
 @router.get("/links/preview", response_class=HTMLResponse)
@@ -395,27 +404,37 @@ def _link_or_404(session: Session, link_id: int) -> LinkedIdentity:
 
 
 @router.post("/links/{link_id}/approve")
-def approve_link(link_id: int, admin: User = Depends(require_super_admin), session: Session = Depends(get_session)):
+def approve_link(
+    link_id: int,
+    return_to: str = Form("", max_length=512),
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
     link = _link_or_404(session, link_id)
     try:
         links.approve(session, link, admin)
         session.commit()
     except links.LinkError as refusal:
         session.rollback()
-        return _users_with_link_error(str(refusal))
-    return RedirectResponse(LINKS_TAB, status_code=303)
+        return _users_with_link_error(str(refusal), return_to)
+    return RedirectResponse(_links_tab(return_to), status_code=303)
 
 
 @router.post("/links/{link_id}/decline")
-def decline_link(link_id: int, admin: User = Depends(require_super_admin), session: Session = Depends(get_session)):
+def decline_link(
+    link_id: int,
+    return_to: str = Form("", max_length=512),
+    admin: User = Depends(require_super_admin),
+    session: Session = Depends(get_session),
+):
     link = _link_or_404(session, link_id)
     try:
         links.decline(session, link, admin)
         session.commit()
     except links.LinkError as refusal:
         session.rollback()
-        return _users_with_link_error(str(refusal))
-    return RedirectResponse(LINKS_TAB, status_code=303)
+        return _users_with_link_error(str(refusal), return_to)
+    return RedirectResponse(_links_tab(return_to), status_code=303)
 
 
 @router.post("/links/{link_id}/unlink")
@@ -423,6 +442,7 @@ def unlink_link(
     request: Request,
     link_id: int,
     back: str = Form(""),
+    return_to: str = Form("", max_length=512),
     admin: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
@@ -437,8 +457,8 @@ def unlink_link(
         session.rollback()
         if person is not None:
             return refusal_page(request, session, admin, person, "linked", str(refusal))
-        return _users_with_link_error(str(refusal))
-    return _person_redirect(person.id, "linked", "unlinked") if person is not None else RedirectResponse(LINKS_TAB, status_code=303)
+        return _users_with_link_error(str(refusal), return_to)
+    return _person_redirect(person.id, "linked", "unlinked") if person is not None else RedirectResponse(_links_tab(return_to), status_code=303)
 
 
 @router.post("/users/{user_id}")

@@ -108,6 +108,7 @@ MERGE_EMAIL_ENABLED = "merge_email_enabled"
 FORWARD_JOIN_EMAIL_ENABLED = "forward_join_email_enabled"
 FORWARD_RESOLVED_ENABLED = "forward_resolved_enabled"
 FORWARD_RESOLVED_WORDS = "forward_resolved_words"
+FORWARD_RESOLVED_TRAINING_WORDS = "forward_resolved_training_words"
 FORWARD_RESOLVED_TYPE = "forward_resolved_type"
 FORWARD_RESOLVED_IMPACT = "forward_resolved_impact"
 FORWARD_RESOLVED_URGENCY = "forward_resolved_urgency"
@@ -463,6 +464,18 @@ REGISTRY: dict[str, SettingDef] = {
             "followed by the category. Separate them with commas. Blank means no word starts it."
         ),
         default="resolved, done, sorted, fixed, completed",
+    ),
+    FORWARD_RESOLVED_TRAINING_WORDS: SettingDef(
+        key=FORWARD_RESOLVED_TRAINING_WORDS,
+        group=GROUP_MAIL,
+        label="Logging a finished job: training words",
+        kind="words",
+        description=(
+            "A line of the agent's notes that is only one of these words (capitals and punctuation do not matter) ticks \"Training "
+            "would help\" on the resolved ticket, and the line is left out of the notes. It must be the whole line, and it is never "
+            "read from the first line. Separate the words with commas. Blank means no word ticks it."
+        ),
+        default="Training",
     ),
     FORWARD_RESOLVED_TYPE: SettingDef(
         key=FORWARD_RESOLVED_TYPE,

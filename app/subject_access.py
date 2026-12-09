@@ -288,6 +288,9 @@ def _tickets(session: Session, person: Person, roles: dict[int, set[str]], budge
             "messages": [_message_row(m, m.id in own_ids) for m in visible],
         }
         if is_requester:
+            # An agent's internal tick (#491) is the requester's own data, so it is in their export (never in the portal or an email).
+            section["training_would_help"] = ticket.training_would_help
+            section["training_marked_at"] = ticket.training_marked_at if ticket.training_would_help else None
             section["form_answers"] = [
                 {"question": a["label"], "answer": a["display"]} for a in requester_visible_answers(session, ticket)
             ]
