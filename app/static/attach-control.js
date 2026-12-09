@@ -11,6 +11,14 @@
   function sizeText(bytes) { return bytes >= 1024 ? (bytes / 1024).toFixed(1) + " KB" : bytes + " bytes"; }
   function parts(name) { var dot = name.lastIndexOf("."); return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""]; }
   function rowsOf(box) { return Array.prototype.slice.call(box.querySelectorAll("[data-attach-row]")); }
+  function clearAll(root) { // rows restored from the history cache have lost their File objects and the input is empty again
+    Array.prototype.forEach.call(root.querySelectorAll("[data-attach]"), function (box) {
+      rowsOf(box).forEach(function (row) { row.remove(); });
+      box.querySelector("[data-attach-list]").hidden = true;
+      var status = box.querySelector("[data-attach-status]");
+      if (status) status.textContent = "";
+    });
+  }
   function same(a, b) { return a.name === b.name && a.size === b.size && a.lastModified === b.lastModified; }
 
   // Rebuilds the input's files from the rows, in order, and shows the list only when it has rows.
@@ -19,6 +27,8 @@
     rows.forEach(function (row) { transfer.items.add(row._file); });
     input.files = transfer.files;
     box.querySelector("[data-attach-list]").hidden = !rows.length;
+    var status = box.querySelector("[data-attach-status]");
+    if (status) status.textContent = rows.length ? rows.length + (rows.length === 1 ? " file chosen" : " files chosen") : "No files chosen";
   }
 
   function fullName(row) {
@@ -80,10 +90,7 @@
     (next ? next.querySelector("[data-attach-stem]") : box.querySelector("[data-attach-input]")).focus();
   });
 
-  document.addEventListener("reset", function (event) { // a form reset clears the input; the rows follow
-    Array.prototype.forEach.call(event.target.querySelectorAll("[data-attach]"), function (box) {
-      rowsOf(box).forEach(function (row) { row.remove(); });
-      box.querySelector("[data-attach-list]").hidden = true;
-    });
-  });
+  document.addEventListener("reset", function (event) { clearAll(event.target); }); // a form reset clears the input; the rows follow
+  document.addEventListener("htmx:historyRestore", function () { clearAll(document); });
+  window.addEventListener("pageshow", function (event) { if (event.persisted) clearAll(document); });
 })();

@@ -64,11 +64,12 @@ def read_uploads(
     files = []
     for upload, requested in zip(uploads, names):
         data = upload.file.read(settings.attachment_max_bytes + 1)  # one byte over is enough to refuse it, and bounds the memory
+        name = chosen_name(upload.filename, requested) if requested is not None else upload.filename  # the name the person sees
         try:
-            check_file(upload.filename, data)
+            check_file(name, data)
         except AttachmentRejected as error:
-            raise FilesRefused(f"{upload.filename}: {error}")
-        files.append(NewFile(chosen_name(upload.filename, requested) if requested is not None else upload.filename, data))
+            raise FilesRefused(f"{name}: {error}")
+        files.append(NewFile(name, data))
     if email:
         check_email_size(session, [len(item.data) for item in files])
     if requester:
