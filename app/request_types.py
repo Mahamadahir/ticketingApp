@@ -354,6 +354,11 @@ class Card:
     def href(self) -> str:
         return f"/portal/new?request_type_id={self.request_type.id}" if self.request_type else "/portal/new"
 
+    @property
+    def switch_href(self) -> str:
+        """Where the New request page posts what was typed when this card is clicked (#494); `href` is the same page for a plain link."""
+        return f"/portal/new/type?request_type_id={self.request_type.id}" if self.request_type else "/portal/new/type"
+
 
 def problem_card() -> Card:
     return Card(None, PROBLEM_TITLE, PROBLEM_TEXT, PROBLEM_ICON)

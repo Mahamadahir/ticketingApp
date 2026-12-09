@@ -194,6 +194,8 @@ COLUMNS: dict[str, ColumnUse] = {
     "ticket.escalated_by_id": _use(STAFF, USER_ID),
     "ticket.msp_warned_user_id": _use(STAFF, USER_ID),
     "ticket.escalation_reason": _use(TEXT, FREE_TEXT, "agent-written, internal", anon=SCRUB),
+    "ticket.training_would_help": _use(SUBJECT, LABEL, "an agent's internal tick that training would help the requester (#491); in the export, never shown to them, cleared on anonymisation", anon=NULL),
+    "ticket.training_marked_by_id": _use(STAFF, USER_ID, "the agent who ticked 'Training would help' (#491)"),
     "ticket.resolution_notes": _use(TEXT, FREE_TEXT, "the resolution the requester is told", anon=SCRUB),
     "inboundmail.conversation_id": _use(NOT_PERSON, LABEL, "the mail thread; cleared so mail from the old address cannot join it", anon=NULL),
     "inboundmail.internet_message_id": _use(NOT_PERSON, LABEL, "the Message-ID a reply points at; cleared for the same reason", anon=NULL),

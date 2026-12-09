@@ -18,6 +18,7 @@ caller's transaction. Every refusal is a `ResolveError` worded for whoever is re
 before anything is changed (a bad copy address is `UnknownRecipient`, also before any change).
 """
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlmodel import Session
@@ -33,6 +34,7 @@ from app.splitting import SplitError, check_manual_status, lock_ticket
 from app.ticket_service import set_status
 
 AUDIT_RESOLVED = "resolved"
+AUDIT_TRAINING = "training_flag"
 
 
 class ResolveError(ValueError):
@@ -94,6 +96,20 @@ def preview_resolution(
     return preview_email(session, ticket, resolution_email_body(session, ticket, notes), cc_emails=cc_emails, author=author)
 
 
+def set_training_flag(session: Session, ticket: Ticket, actor: User, value: bool) -> bool:
+    """Sets the internal "Training would help" tick (#491) and records who and when (columns on the ticket) and the change
+    (audit entry). Returns whether it changed. Unticking clears who and when. Nothing here checks access or commits."""
+    value = bool(value)
+    if ticket.training_would_help == value:
+        return False
+    ticket.training_would_help = value
+    ticket.training_marked_by_id = actor.id if value else None
+    ticket.training_marked_at = datetime.now(timezone.utc) if value else None
+    session.add(ticket)
+    log_action(session, actor.email, "ticket", ticket.id, AUDIT_TRAINING, "ticked" if value else "unticked")
+    return True
+
+
 def resolve_ticket(
     session: Session,
     ticket: Ticket,
@@ -105,6 +121,7 @@ def resolve_ticket(
     detail: Optional[str] = None,
     tell_msp: Optional[bool] = None,
     take_back_linked: bool = False,
+    training_would_help: Optional[bool] = None,
 ) -> None:
     """Resolves the ticket: stores the notes and who resolved it, moves it to Resolved (which stops
     its SLA clock and re-derives a split original's status), writes the status event and the audit
@@ -113,7 +130,9 @@ def resolve_ticket(
     actor is the agent, or None for an automatic resolve. cc_emails is the addresses to copy
     (None: every follower, the same rule as an agent's email). detail is added to the status event.
     tell_msp and take_back_linked are the tick boxes of an agent's preview about the MSP (app/msp_actions.py): tell the MSP
-    it is no longer needed, and take the linked tickets that are With MSP through this one back from it."""
+    it is no longer needed, and take the linked tickets that are With MSP through this one back from it.
+    training_would_help is the agent's "Training would help" tick (#491); None (every automatic resolve, bulk resolve, logged
+    jobs) leaves it as it is, so it is false for a new ticket and kept as it was on a reopened one."""
     notes = clean_notes(notes)
     # Two agents (or a double submit) resolving at once: the second waits here, re-reads the ticket as
     # the first left it and is refused as already resolved, so there is one email and one set of notes.
@@ -135,6 +154,8 @@ def resolve_ticket(
     set_status(session, ticket, TicketStatus.RESOLVED, actor_email, detail=detail, by_resolution=True)
     ticket.resolution_notes = notes
     ticket.resolved_by_id = actor.id if actor else None
+    if training_would_help is not None and actor is not None:
+        set_training_flag(session, ticket, actor, training_would_help)
     session.add(ticket)
     log_action(session, actor_email or "system", "ticket", ticket.id, AUDIT_RESOLVED, notes[:200])
 

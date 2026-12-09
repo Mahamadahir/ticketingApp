@@ -3,6 +3,10 @@
     <label>Resolution notes (what was done to fix it; they go into the email to the requester)
       <textarea name="resolution_notes" rows="4" maxlength="{{ max_message_length }}" required>{{ card_values.get('resolution_notes', '') }}</textarea>
     </label>
+    <label class="check">
+      <input type="checkbox" name="training_would_help" value="1" {{ "checked" if (card_values.get("training_would_help") if card_error else ticket.training_would_help) else "" }} />
+      Training would help: the requester could have avoided this with some guidance
+    </label>
     {% if cc_candidates %}
     <fieldset>
       <legend>Copy the resolution email to</legend>

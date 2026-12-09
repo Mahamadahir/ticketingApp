@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/a491c7e5b3d2_training_would_help.py",
+        "revision": "a491c7e5b3d2"
+      },
+      {
         "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
         "revision": "d7e2a9b4c615"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
         "revision": "c4d8e1f5a926"
-      },
-      {
-        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
-        "revision": "a7e2c4b9d153"
       }
     ],
-    "count": 101,
+    "count": 102,
     "heads": [
       {
-        "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
-        "revision": "d7e2a9b4c615"
+        "file": "migrations/versions/a491c7e5b3d2_training_would_help.py",
+        "revision": "a491c7e5b3d2"
       }
     ]
   },
@@ -336,6 +336,7 @@
         "step_outbound_to",
         "step_thread_ids",
         "step_ticket_requester",
+        "step_training_flag",
         "step_vote_comment"
       ],
       "imported_by": [
@@ -639,6 +640,7 @@
         "app.routers.portal",
         "app.routers.tickets",
         "app.subject_access",
+        "app.teams",
         "app.teams_intake",
         "app.teams_pending",
         "app.ticket_deletion"
@@ -1362,6 +1364,7 @@
         "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_time_zones.py",
+        "tests/test_training_tick.py",
         "tests/test_visibility.py",
         "tests/test_wiring_3f.py",
         "tests/test_worker.py"
@@ -1844,6 +1847,7 @@
         "tests/test_canned.py",
         "tests/test_htmx_errors.py",
         "tests/test_pagination_and_limits.py",
+        "tests/test_portal_new.py",
         "tests/test_resolution.py"
       ]
     },
@@ -1985,6 +1989,7 @@
         "people_for_addresses",
         "person_for_address",
         "person_for_object_id",
+        "persons_for_addresses",
         "refresh_job_title",
         "requester_emails",
         "resolve_sso_user"
@@ -2011,6 +2016,7 @@
         "app.raising",
         "app.reactions",
         "app.reply_channel",
+        "app.report_kit",
         "app.requester_change",
         "app.routers.auth",
         "app.routers.portal",
@@ -2037,7 +2043,8 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_linked_identities.py",
-        "tests/test_portal.py"
+        "tests/test_portal.py",
+        "tests/test_reports_requesters.py"
       ]
     },
     {
@@ -2432,6 +2439,7 @@
         "default_note",
         "match_category",
         "read",
+        "training_words",
         "trigger_words"
       ],
       "imported_by": [
@@ -3060,7 +3068,8 @@
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py",
-        "tests/test_ticket_types.py"
+        "tests/test_ticket_types.py",
+        "tests/test_training_tick.py"
       ]
     },
     {
@@ -3629,6 +3638,7 @@
         "tests/test_reply_notification.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
+        "tests/test_reports_requesters.py",
         "tests/test_request_icons.py",
         "tests/test_request_questions.py",
         "tests/test_request_type_defaults.py",
@@ -3637,6 +3647,7 @@
         "tests/test_requester_change.py",
         "tests/test_required_by.py",
         "tests/test_resolution.py",
+        "tests/test_return_state.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
         "tests/test_scheduled_status.py",
@@ -3688,6 +3699,7 @@
         "tests/test_tickets_rbac.py",
         "tests/test_time_zones.py",
         "tests/test_tp_cards.py",
+        "tests/test_training_tick.py",
         "tests/test_treat_as_empty.py",
         "tests/test_triage.py",
         "tests/test_visibility.py",
@@ -3862,6 +3874,7 @@
       ],
       "imported_by": [
         "app.admin_home",
+        "app.reports",
         "app.routers.admin",
         "app.templating"
       ],
@@ -4267,6 +4280,7 @@
         "tests/test_split_before_triage.py",
         "tests/test_teams_approvals.py",
         "tests/test_ticket_emails.py",
+        "tests/test_training_tick.py",
         "tests/test_withdraw.py"
       ]
     },
@@ -4371,7 +4385,9 @@
         "tests/test_portal_mailbox.py",
         "tests/test_reports.py",
         "tests/test_reports_more.py",
-        "tests/test_subject_access.py"
+        "tests/test_reports_requesters.py",
+        "tests/test_subject_access.py",
+        "tests/test_training_tick.py"
       ]
     },
     {
@@ -4872,6 +4888,7 @@
     },
     {
       "classes": [
+        "PersonGroup",
         "Report",
         "ReportFilters",
         "ReportInputError"
@@ -4883,6 +4900,7 @@
         "csv_cell",
         "csv_text",
         "filter_conditions",
+        "group_by_person",
         "parse_filters",
         "percent",
         "priority_label",
@@ -4896,6 +4914,7 @@
       ],
       "imports": [
         "app.audit",
+        "app.identity",
         "app.models",
         "app.settings_store",
         "app.time_zones",
@@ -4909,6 +4928,7 @@
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_reports.py",
+        "tests/test_reports_requesters.py",
         "tests/test_sr_no_priority.py"
       ]
     },
@@ -4926,6 +4946,8 @@
         "satisfaction",
         "sla_compliance",
         "times",
+        "top_requesters",
+        "training_needs",
         "volume"
       ],
       "imported_by": [
@@ -4935,6 +4957,7 @@
         "app.models",
         "app.msp",
         "app.msp_actions",
+        "app.navigation",
         "app.reopening",
         "app.report_kit",
         "app.sla",
@@ -5193,7 +5216,8 @@
         "is_mailbox_request",
         "preview_resolution",
         "resolution_email_body",
-        "resolve_ticket"
+        "resolve_ticket",
+        "set_training_flag"
       ],
       "imported_by": [
         "app.auto_close_chase",
@@ -5233,7 +5257,8 @@
         "tests/test_msp_actions.py",
         "tests/test_reopening.py",
         "tests/test_resolution.py",
-        "tests/test_sla_reopen.py"
+        "tests/test_sla_reopen.py",
+        "tests/test_training_tick.py"
       ]
     },
     {
@@ -5430,6 +5455,7 @@
         "app.teams",
         "app.templating",
         "app.thanks_rules",
+        "app.theme",
         "app.ticket_service",
         "app.time_zones",
         "app.treat_as_empty",
@@ -6500,7 +6526,8 @@
         "app.models",
         "app.notifications",
         "app.pagination",
-        "app.templating"
+        "app.templating",
+        "app.theme"
       ],
       "module": "app.routers.notifications",
       "routes": [
@@ -6573,6 +6600,7 @@
         "request_questions",
         "set_my_required_by",
         "stop_my_mailbox_change",
+        "switch_request_type",
         "view_my_ticket",
         "withdraw_my_request"
       ],
@@ -6643,6 +6671,11 @@
           "handler": "raise_new_ticket",
           "method": "POST",
           "path": "/portal/new"
+        },
+        {
+          "handler": "switch_request_type",
+          "method": "POST",
+          "path": "/portal/new/type"
         },
         {
           "handler": "find_people",
@@ -6838,6 +6871,7 @@
         "change_priority",
         "change_required_by",
         "change_status",
+        "change_training",
         "close",
         "discard_email_draft",
         "dismiss_negative_reaction",
@@ -7253,6 +7287,11 @@
           "handler": "preview_take_back",
           "method": "POST",
           "path": "/tickets/{number}/take-back-from-msp/preview"
+        },
+        {
+          "handler": "change_training",
+          "method": "POST",
+          "path": "/tickets/{number}/training"
         },
         {
           "handler": "triage",
@@ -8201,6 +8240,7 @@
       ],
       "imports": [
         "app.action_links",
+        "app.attachments",
         "app.bot_cards",
         "app.bot_connector",
         "app.bot_mailbox_cards",
@@ -8675,13 +8715,17 @@
       "classes": [],
       "file": "app/theme.py",
       "functions": [
+        "back_to",
         "next_theme",
+        "return_target",
         "safe_return",
         "set_theme",
         "theme_for"
       ],
       "imported_by": [
+        "app.routers.admin",
         "app.routers.my_settings",
+        "app.routers.notifications",
         "app.templating"
       ],
       "imports": [
@@ -8692,6 +8736,7 @@
       "summary": "The colour theme (9A): a per-person setting. System (the default, stored as None) follows the browser's",
       "tables": [],
       "tests": [
+        "tests/test_return_state.py",
         "tests/test_schema_values.py",
         "tests/test_shell.py"
       ]
@@ -9220,6 +9265,7 @@
         "may_self_assign",
         "may_set_due",
         "may_set_required_by",
+        "may_set_training",
         "may_triage",
         "may_view_attachment",
         "require_access",
@@ -9287,6 +9333,7 @@
         "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_thread.py",
+        "tests/test_training_tick.py",
         "tests/test_visibility.py"
       ]
     },
@@ -10025,6 +10072,7 @@
     "tests/test_reply_notification.py",
     "tests/test_reports.py",
     "tests/test_reports_more.py",
+    "tests/test_reports_requesters.py",
     "tests/test_request_icons.py",
     "tests/test_request_questions.py",
     "tests/test_request_type_defaults.py",
@@ -10033,6 +10081,7 @@
     "tests/test_requester_change.py",
     "tests/test_required_by.py",
     "tests/test_resolution.py",
+    "tests/test_return_state.py",
     "tests/test_runbooks.py",
     "tests/test_scheduled_jobs.py",
     "tests/test_scheduled_jobs_page.py",
@@ -10091,6 +10140,7 @@
     "tests/test_tickets_rbac.py",
     "tests/test_time_zones.py",
     "tests/test_tp_cards.py",
+    "tests/test_training_tick.py",
     "tests/test_treat_as_empty.py",
     "tests/test_triage.py",
     "tests/test_unused_template_classes.py",

@@ -16,7 +16,8 @@ from app.models import (
 from app.reports import REPORTS
 from app.report_kit import parse_filters
 from app.settings_store import (
-    FORWARD_RESOLVED_ENABLED, FORWARD_RESOLVED_IMPACT, FORWARD_RESOLVED_NOTE, FORWARD_RESOLVED_TYPE, FORWARD_RESOLVED_WORDS,
+    FORWARD_RESOLVED_ENABLED, FORWARD_RESOLVED_IMPACT, FORWARD_RESOLVED_NOTE, FORWARD_RESOLVED_TRAINING_WORDS, FORWARD_RESOLVED_TYPE,
+    FORWARD_RESOLVED_WORDS,
     MSP_ADDRESS, set_setting,
 )
 from app.visibility import access_context
@@ -434,3 +435,62 @@ def test_a_ticket_with_no_category_match_is_announced_once(db_session, world, mo
     log(db_session, "Resolved - Nonsense")
     db_session.expire_all()
     assert len(db_session.exec(select(TeamsPost)).all()) == 1
+
+
+# ---- A Training line ticks "Training would help" (#491) -------------------------------------------------------------------
+
+
+def test_a_training_line_ticks_the_flag_for_the_agent_and_is_left_out_of_the_notes(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nSet up the forward.\nTraining\nDone on the server." + SIGNATURE))
+    assert ticket.status == TicketStatus.RESOLVED
+    assert ticket.training_would_help is True
+    assert ticket.training_marked_by_id == world.agent.id and ticket.training_marked_at is not None
+    assert ticket.resolution_notes == "Set up the forward.\nDone on the server."
+    assert "Training would help was ticked" in event_text(db_session, ticket)
+
+
+def test_a_training_line_with_nothing_else_leaves_the_default_note(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nTraining" + SIGNATURE))
+    assert ticket.training_would_help is True
+    assert ticket.resolution_notes.startswith("Resolved by Jane Agent")
+
+
+def test_training_inside_a_sentence_does_not_tick(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nNo training needed, the user knew how.\nTraining is not needed." + SIGNATURE))
+    assert ticket.status == TicketStatus.RESOLVED and ticket.training_would_help is False
+    assert "No training needed" in ticket.resolution_notes and "Training is not needed." in ticket.resolution_notes
+
+
+@pytest.mark.parametrize("line", ["training", "TRAINING.", "  Training!  ", "- Training"])
+def test_the_training_line_ignores_case_and_punctuation(db_session, world, line):
+    ticket = refreshed(db_session, log(db_session, f"Resolved - Email Forwarding\nDone.\n{line}" + SIGNATURE))
+    assert ticket.training_would_help is True and ticket.resolution_notes == "Done."
+
+
+def test_the_first_line_is_never_read_for_training(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding: Training\nDone." + SIGNATURE))
+    assert ticket.status == TicketStatus.RESOLVED and ticket.training_would_help is False
+    assert ticket.resolution_notes == "Training\nDone."  # words after the category on the first line are notes, never the tick
+
+
+def test_no_category_match_does_not_tick_and_the_event_says_so(db_session, world):
+    ticket = refreshed(db_session, log(db_session, "Resolved - Emial Forwarding\nSet up the forward.\nTraining" + SIGNATURE))
+    assert ticket.status == TicketStatus.NEW and ticket.training_would_help is False and ticket.training_marked_by_id is None
+    text = event_text(db_session, ticket)
+    assert "Notes written: Set up the forward." in text and "Training would help was not ticked" in text
+
+
+def test_the_setting_changes_the_word(db_session, world):
+    set_setting(db_session, FORWARD_RESOLVED_TRAINING_WORDS, "Upskill, coaching")
+    db_session.commit()
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nDone.\nTraining", message_id="f2"))
+    assert ticket.training_would_help is False and ticket.resolution_notes == "Done.\nTraining"
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nDone.\nCoaching.", message_id="f3"))
+    assert ticket.training_would_help is True and ticket.resolution_notes == "Done."
+
+
+def test_a_blank_setting_ticks_nothing(db_session, world):
+    set_setting(db_session, FORWARD_RESOLVED_TRAINING_WORDS, "")
+    db_session.commit()
+    ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nDone.\nTraining"))
+    assert ticket.training_would_help is False and ticket.resolution_notes == "Done.\nTraining"

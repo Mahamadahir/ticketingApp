@@ -74,6 +74,16 @@
       {% endif %}
       {% if ticket.scheduled_for and ticket.type.value != "service_request" %}<dt>Scheduled for</dt><dd>{{ ticket.scheduled_for.isoformat() }}{% if ticket.scheduled_reason %}: {{ ticket.scheduled_reason }}{% endif %}</dd>{% endif %}
       {% if ticket.resolved_at %}<dt>Resolved</dt><dd>{{ ticket.resolved_at|local_time }}</dd>{% endif %}
+      {% if ticket.status.value in ("resolved", "closed") %}
+      <dt>Training would help</dt>
+      {% if editing == "training" %}
+      <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/training", "box-sla", "changing the training tick") %}
+        <label class="check"><input type="checkbox" name="training_would_help" value="1" {{ "checked" if ticket.training_would_help else "" }} /> The requester could have avoided this with some guidance</label>
+      {% endcall %}</dd>
+      {% else %}
+      <dd class="tp-val"><span>{{ "Yes" if ticket.training_would_help else "No" }}</span>{% if editable.training %}{{ pencil("box-sla", "training", "the training tick") }}{% endif %}</dd>
+      {% endif %}
+      {% endif %}
     </dl>
 
     {% if can_work and ticket.msp_hold %}

@@ -84,6 +84,31 @@ def people_for_addresses(session: Session, addresses) -> list[User]:
     return [p for p in people if p.id not in merged]
 
 
+def persons_for_addresses(session: Session, addresses) -> dict[str, User]:
+    """`person_for_address` for many addresses in a few queries: {address (lower case): the person}. An address
+    with no person (no account, no active link) is not in the result. For a report that groups tickets by person."""
+    wanted = {a.strip().lower() for a in addresses if a and a.strip()}
+    if not wanted:
+        return {}
+    linked = dict(
+        session.exec(
+            select(LinkedIdentity.email, LinkedIdentity.main_user_id).where(
+                LinkedIdentity.email.in_(wanted), LinkedIdentity.status == LINK_ACTIVE
+            )
+        ).all()
+    )
+    own: dict[str, User] = {}
+    for u in session.exec(select(User).where(func.lower(User.email).in_(wanted)).order_by(User.id)).all():
+        own.setdefault(u.email.strip().lower(), u)  # two accounts that differ only in case: the lowest id, never the last row
+    mains = {u.id: u for u in session.exec(select(User).where(User.id.in_(set(linked.values())))).all()} if linked else {}
+    found: dict[str, User] = {}
+    for address in wanted:  # a linked address is its main person, as in person_for_address
+        person = mains.get(linked[address]) if address in linked else own.get(address)
+        if person is not None:
+            found[address] = person
+    return found
+
+
 def addresses_of(session: Session, address: str) -> set[str]:
     """Every address of the person this address belongs to (just itself for someone unknown)."""
     address = (address or "").strip().lower()

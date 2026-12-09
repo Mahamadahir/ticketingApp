@@ -255,6 +255,14 @@ def may_set_due(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     return ticket_access(user, ticket, levels) == Access.WORK
 
 
+def may_set_training(user: User, ticket: Ticket, levels: AccessContext) -> bool:
+    """Who may change the internal "Training would help" tick (#491) after the ticket is resolved: agents who work the ticket,
+    on a Resolved or Closed ticket only (before that it is the Resolve card's box). Never the requester."""
+    if ticket.status not in FINISHED_STATUSES or user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
+        return False
+    return ticket_access(user, ticket, levels) == Access.WORK
+
+
 def may_change_requester(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Who may change a ticket's end user (its requester, app/requester_change.py): agents who work the ticket, until it is
     finished (the same bar as editing answers). Never the requester or a follower: a requester cannot hand their own

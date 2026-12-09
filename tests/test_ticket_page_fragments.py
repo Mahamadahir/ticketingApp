@@ -4,12 +4,12 @@ card). The same address without htmx, or aimed at anything else, is still the wh
 whole page draws for the same state."""
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
 from app.attachments import store_attachment
-from app.models import TicketType
+from app.models import TicketStatus, TicketType
 from app.routers.tickets import BOX_TEMPLATES, EDIT_FIELDS
 from app.storage import LocalStorage
 from app.ticket_actions import CARDS
@@ -18,7 +18,7 @@ from tests.test_tp_cards import STATES, dev_mail, fake_exchange, world  # noqa: 
 from tests.test_ticket_page_edit_forms import PNG
 
 BOXES = ("box-triage", "box-sla", "box-files")
-BOX_OF = {"type": "box-triage", "category": "box-triage", "priority": "box-triage", "status": "box-sla", "due": "box-sla", "required_by": "box-sla"}
+BOX_OF = {"type": "box-triage", "category": "box-triage", "priority": "box-triage", "status": "box-sla", "due": "box-sla", "required_by": "box-sla", "training": "box-sla"}
 HTMX = {"HX-Request": "true"}
 
 
@@ -63,6 +63,10 @@ def test_every_fragment_target_is_a_box_the_page_draws_with_its_template():
 @pytest.mark.parametrize("mode", EDIT_FIELDS)
 def test_a_box_edit_returns_only_that_box_as_the_page_draws_it(client, db_session, mode):
     ticket = service_request(client, db_session, keep_incident=mode == "priority")
+    if mode == "training":  # the training tick (#491) is edited on a Resolved or Closed ticket only
+        ticket.status, ticket.resolved_at = TicketStatus.RESOLVED, datetime.now(timezone.utc)
+        db_session.add(ticket)
+        db_session.commit()
     url = f"/tickets/{ticket.number}?edit={mode}"
     box = BOX_OF[mode]
 

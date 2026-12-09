@@ -708,3 +708,21 @@ def test_the_cleanup_leaves_a_file_an_upload_is_holding(db_session, world, stora
     db_session.rollback()
     assert purge_pending_blobs(db_session, storage) == (1, 0)
     assert not storage.exists(key)
+
+
+def test_the_training_tick_is_in_the_export_and_is_cleared_by_anonymisation(client, db_session, storage, world):
+    """#491: an agent's internal tick is the requester's own data: exported, never shown to them, cleared with who and when."""
+    own, alias, agent = world["own"], world["alias"], world["agent"]
+    own.training_would_help, own.training_marked_by_id, own.training_marked_at = True, agent.id, datetime.now(timezone.utc)
+    db_session.add(own)
+    db_session.commit()
+    admin_client(client, db_session)
+
+    tickets = {t["number"]: t for t in part(export(client), "tickets.json")}
+    assert tickets[own.number]["training_would_help"] is True and tickets[own.number]["training_marked_at"] is not None
+    assert tickets[alias.number]["training_would_help"] is False and tickets[alias.number]["training_marked_at"] is None
+
+    assert anonymise(client).status_code == 200
+    db_session.expire_all()
+    own = db_session.get(Ticket, own.id)
+    assert (own.training_would_help, own.training_marked_by_id, own.training_marked_at) == (False, None, None)

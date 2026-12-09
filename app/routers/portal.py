@@ -22,6 +22,7 @@ from app.followers import (
 )
 from app.approvals import (
     APPROVED,
+    DECLINED,
     MAX_COMMENT_LENGTH,
     PENDING,
     SELF_APPROVED_COMMENT,
@@ -150,6 +151,7 @@ def _upload_hint(session: Session, user: User) -> dict:
 def _render_new_form(
     request: Request, user: User, session: Session, chosen_type_id: Optional[int] = None,
     mailbox_rows: Optional[list[ForwardingForm]] = None, form_error: str = "", confirm_text: str = "", status_code: int = 200,
+    subject: str = "", description: str = "", files_note: bool = False,
 ) -> HTMLResponse:
     types = active_request_types(session)
     chosen = next((t for t in types if t.id == chosen_type_id), None)  # a card's kind; one no longer offered is ignored
@@ -196,6 +198,9 @@ def _render_new_form(
             "cards": portal_cards(session),
             "teams_bot_on": settings.teams_bot_configured,
             "chosen": chosen,
+            "carried_subject": subject,  # typed before the kind was switched (#494); the kind's own answers are not carried
+            "carried_description": description,
+            "files_note": files_note,
             "chosen_title": chosen.name if chosen else PROBLEM_TITLE,
             "question_rows": form_rows(session, chosen.id) if chosen else [],
             "offers_required_by": chosen is not None and chosen.offers_required_by,
@@ -421,6 +426,25 @@ def new_ticket_form(
     return _render_new_form(request, user, session, chosen, mailbox_rows=[filled] if filled is not None else None)
 
 
+@router.post("/new/type", response_class=HTMLResponse)
+def switch_request_type(
+    request: Request,
+    request_type_id: Optional[str] = None,
+    subject: str = Form("", max_length=500),
+    description: str = Form("", max_length=MAX_MESSAGE_LENGTH + 1000),
+    had_files: str = Form("", max_length=5),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """A card of New request clicked with the subject and description already typed (#494): the form of that kind opens with both
+    filled in. It is a POST, not a link with the text in the address, so a description of the longest length survives. The kind's
+    own answers differ by kind and are not carried; files cannot be, so `had_files` makes the form say so."""
+    return _render_new_form(
+        request, user, session, optional_int(request_type_id),
+        subject=subject, description=description, files_note=bool(had_files),
+    )
+
+
 @router.get("/questions", response_class=HTMLResponse)
 def request_questions(
     request: Request,
@@ -595,10 +619,27 @@ def raise_new_ticket(
 @router.get("/approvals", response_class=HTMLResponse)
 def my_approvals(
     request: Request,
+    done: Optional[str] = None,
+    decision: Optional[str] = None,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Requests waiting for this person to approve or decline."""
+    """Requests waiting for this person to approve or decline. `done` and `decision` (the no-JavaScript redirect after a vote made
+    here, #494) give the status line; it is shown only for a request this person has really voted on that way."""
+    return _render_approvals(request, user, session, _voted_line(session, user, done, decision))
+
+
+def _voted_line(session: Session, user: User, done: Optional[str], decision: Optional[str]) -> str:
+    """"Approved INC-1042", for a vote this person made on that request; else nothing (a made-up address shows no line)."""
+    number = optional_int(done)
+    ticket = get_by_number(session, number) if number is not None else None
+    vote = vote_for(session, ticket, user) if ticket is not None else None
+    if vote is None or decision not in (APPROVED, DECLINED) or vote.decision != decision:
+        return ""
+    return f"{decision.capitalize()} {ticket.reference}"
+
+
+def _render_approvals(request: Request, user: User, session: Session, status_line: str = ""):
     zone = zone_for_user(session, user)
     cards = []
     for vote, ticket in pending_for(session, user):
@@ -616,7 +657,8 @@ def my_approvals(
             "mailbox_note": portal_mailbox.approval_summary(session, ticket),
         })
     return templates.TemplateResponse(
-        request, "portal_approvals.html", {"cards": cards, "max_comment_length": MAX_COMMENT_LENGTH, "zone": zone, "user": user}
+        request, "portal_approvals.html",
+        {"cards": cards, "max_comment_length": MAX_COMMENT_LENGTH, "zone": zone, "user": user, "status_line": status_line},
     )
 
 
@@ -626,10 +668,12 @@ def decide_approval(
     request: Request,
     decision: str = Form(...),
     comment: str = Form("", max_length=MAX_COMMENT_LENGTH + 500),
+    came_from: str = Form("", max_length=20),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """An approver approves or declines a request waiting for them."""
+    """An approver approves or declines a request waiting for them. A vote made on the Approvals page (the hidden `came_from`, not
+    the Referer header) goes back to that page with the rest; a vote on the request's own page shows the request (#494)."""
     ticket = get_by_number(session, number)
     vote = vote_for(session, ticket, user) if ticket is not None else None
     if vote is None:
@@ -641,6 +685,12 @@ def decide_approval(
         raise HTTPException(status_code=400, detail=str(error))
     session.commit()
     session.refresh(ticket)
+    if came_from == "approvals":
+        if not is_htmx(request):
+            return RedirectResponse(f"/portal/approvals?done={ticket.number}&decision={decision}", status_code=303)
+        response = _render_approvals(request, user, session, _voted_line(session, user, str(ticket.number), decision))
+        response.headers["HX-Push-Url"] = "/portal/approvals"
+        return response
     return _render_ticket(request, ticket, user, session)
 
 
