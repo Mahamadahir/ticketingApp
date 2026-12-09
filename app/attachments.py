@@ -258,6 +258,25 @@ def rename_attachment(attachment: Attachment, new_name: str) -> Optional[tuple[s
     return old, name
 
 
+def chosen_name(original: str, requested: Optional[str]) -> str:
+    """The name a person gave a file they were about to send (the attach control, #506), by the rules of `rename_attachment`:
+    cleaned by `clean_filename`, the file's own extension kept whatever was typed, and the file's own (cleaned) name when the
+    request is blank or empty after cleaning. Never an error."""
+    own = clean_filename(original)
+    if not (requested or "").strip():
+        return own
+    stem, dot, extension = own.rpartition(".")
+    ending = f".{extension}" if dot and stem else ""
+    typed = re.split(r"[\\/]", requested)[-1]
+    typed = "".join(c for c in typed if c.isprintable()).strip()  # what clean_filename starts with, before its fallback
+    if ending and typed.lower().endswith(ending.lower()):
+        typed = typed[: -len(ending)]
+    typed = typed.strip().strip(".")
+    if not typed:
+        return own
+    return clean_filename(typed + ending)
+
+
 def attachments_of(session: Session, ticket: Ticket) -> list[Attachment]:
     return list(
         session.exec(select(Attachment).where(Attachment.ticket_id == ticket.id).order_by(Attachment.id)).all()
