@@ -287,7 +287,7 @@ class TicketFile:
     attachment: Attachment
     name: str
     who: str
-    viewable: bool  # a picture: View shows it in the browser; anything else downloads either way
+    viewable: bool  # opens_in_browser: a picture or a PDF; anything else downloads either way
     copies: int = 1  # an emailed picture: how many copies of it this person can see (shown once, "sent N times", #345)
 
 
@@ -324,7 +324,7 @@ def ticket_files(session: Session, user: User, levels: AccessContext, ticket: Ti
     for attachment, person, message in rows:
         if not may_view_attachment(session, user, attachment, ticket, levels):
             continue
-        files.append(TicketFile(attachment, shown_name(attachment), file_origin(person, message), is_inline_type(attachment.content_type)))
+        files.append(TicketFile(attachment, shown_name(attachment), file_origin(person, message), opens_in_browser(attachment)))
     return _one_entry_per_picture(files)
 
 
