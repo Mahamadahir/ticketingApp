@@ -579,9 +579,9 @@ Attachments: the one place a file is checked and stored (docs/plan.md, "Storage 
 File: `app/attachments.py`
 
 - Classes: `AttachmentRejected`, `NewFile`, `RenameRefused`, `TicketFile`
-- Functions: `attachments_of`, `blob_key`, `check_file`, `clean_filename`, `detect_content_type`, `file_origin`, `files_by_message`, `is_inline_type`, `keys_in_use`, `lock_blob`, `picture_copies`, `rename_attachment`, `serving_headers`, `shown_name`, `store_attachment`, `store_blob`, `ticket_files`, `try_lock_blob`
+- Functions: `attachments_of`, `blob_key`, `check_file`, `clean_filename`, `detect_content_type`, `file_origin`, `files_by_message`, `is_inline_type`, `keys_in_use`, `lock_blob`, `opens_in_browser`, `picture_copies`, `rename_attachment`, `serving_headers`, `shown_name`, `store_attachment`, `store_blob`, `ticket_files`, `try_lock_blob`
 - Imports: `app.config`, `app.models`, `app.storage`, `app.visibility`
-- Imported by: `app.anonymisation`, `app.inbound`, `app.intake`, `app.messages`, `app.note_purge`, `app.raising`, `app.reply_files`, `app.routers.attachments`, `app.routers.portal`, `app.routers.tickets`, `app.subject_access`, `app.teams`, `app.teams_intake`, `app.teams_pending`, `app.ticket_deletion`
+- Imported by: `app.anonymisation`, `app.inbound`, `app.intake`, `app.messages`, `app.note_purge`, `app.raising`, `app.reply_files`, `app.routers.attachments`, `app.routers.portal`, `app.routers.tickets`, `app.subject_access`, `app.teams`, `app.teams_intake`, `app.teams_pending`, `app.templating`, `app.ticket_deletion`
 - Tests: `test_anonymisation.py`, `test_attachments.py`, `test_inbound_mail.py`, `test_merging.py`, `test_msp_mail.py`, `test_reply_files.py`, `test_subject_access.py`, `test_ticket_deletion.py`, `test_ticket_page_edit_forms.py`, `test_ticket_page_fragments.py`, `test_ticket_page_queries.py`, `test_ticket_redesign.py`, `test_ticket_thread.py`
 
 ### `app.audit`
@@ -1931,7 +1931,7 @@ File: `app/telemetry.py`
 The one place the Jinja2 environment is built, so every router renders the same way.  
 File: `app/templating.py`
 - Functions: `is_boosted`, `is_htmx`, `wants_full_page`
-- Imports: `app.backdating`, `app.database`, `app.forms`, `app.icon_upload`, `app.mail_display`, `app.models`, `app.navigation`, `app.outage`, `app.permissions`, `app.presence`, `app.request_icons`, `app.static_url`, `app.status_display`, `app.theme`, `app.time_zones`, `app.visibility`
+- Imports: `app.attachments`, `app.backdating`, `app.database`, `app.forms`, `app.icon_upload`, `app.mail_display`, `app.models`, `app.navigation`, `app.outage`, `app.permissions`, `app.presence`, `app.request_icons`, `app.static_url`, `app.status_display`, `app.theme`, `app.time_zones`, `app.visibility`
 - Imported by: `app.admin_people`, `app.list_views`, `app.main`, `app.routers.action_links`, `app.routers.admin`, `app.routers.approvals`, `app.routers.auth`, `app.routers.bulk_resolve`, `app.routers.data_protection`, `app.routers.feedback`, `app.routers.legal`, `app.routers.link_account`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.my_settings`, `app.routers.notifications`, `app.routers.people`, `app.routers.portal`, `app.routers.reports`, `app.routers.ticket_deletion`, `app.routers.tickets`, `app.subject_access`
 - Tests: `test_admin_mail_pages.py`, `test_filter_bar_pages.py`, `test_htmx_partials.py`, `test_list_pages.py`, `test_queue_urgency_colour.py`, `test_reply_files.py`, `test_ticket_page.py`, `test_ticket_redesign.py`
 

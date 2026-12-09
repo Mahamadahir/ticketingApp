@@ -623,6 +623,7 @@
         "is_inline_type",
         "keys_in_use",
         "lock_blob",
+        "opens_in_browser",
         "picture_copies",
         "rename_attachment",
         "serving_headers",
@@ -647,6 +648,7 @@
         "app.teams",
         "app.teams_intake",
         "app.teams_pending",
+        "app.templating",
         "app.ticket_deletion"
       ],
       "imports": [
@@ -8677,6 +8679,7 @@
         "app.subject_access"
       ],
       "imports": [
+        "app.attachments",
         "app.backdating",
         "app.database",
         "app.forms",
