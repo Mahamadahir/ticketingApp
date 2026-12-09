@@ -417,11 +417,10 @@ def test_a_teams_reply_with_files_says_so_and_points_to_the_portal_and_the_bot_s
     assert sent.deliver(db_session) == (1, 0)
     [delivery] = sent.direct
     assert delivery.card is None
-    assert delivery.text.endswith(f"\n\n1 file attached: open it in the portal: https://tickets.example.org/portal/{ticket.number}")
-    assert "quote.pdf" not in delivery.text  # not even the name: the bot sends words only
+    assert delivery.text.endswith(f"\n\nFiles: quote.pdf. Open it in the portal: https://tickets.example.org/portal/{ticket.number}")
 
 
-def test_two_files_are_counted_and_no_link_still_says_where_to_look(public, db_session, ann, dev_mail, storage, monkeypatch):
+def test_two_files_are_named_and_no_link_still_says_where_to_look(public, db_session, ann, dev_mail, storage, monkeypatch):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
     messages.email_requester(
@@ -431,7 +430,19 @@ def test_two_files_are_counted_and_no_link_still_says_where_to_look(public, db_s
     monkeypatch.setattr(settings, "public_base_url", "")
     sent = Sent()
     sent.deliver(db_session)
-    assert sent.direct[0].text.endswith("\n\n2 files attached: open it in the portal.")
+    assert sent.direct[0].text.endswith("\n\nFiles: a.pdf, b.pdf. Open them in the portal.")
+
+
+def test_seven_files_list_five_names_then_and_n_more(public, db_session, ann, dev_mail, storage):
+    say(public, "Printer is jammed")
+    ticket = triaged(db_session, tickets(db_session)[0])
+    files = [NewFile(f"f{i}.pdf", PDF + str(i).encode()) for i in range(7)]
+    messages.email_requester(db_session, ticket, an_agent(db_session), "Seven files", files=files, storage=storage)
+    db_session.commit()
+    sent = Sent()
+    sent.deliver(db_session)
+    assert "Files: f0.pdf, f1.pdf, f2.pdf, f3.pdf, f4.pdf and 2 more. Open them in the portal: " in sent.direct[0].text
+    assert "f5.pdf" not in sent.direct[0].text
 
 
 def test_a_teams_reply_without_files_has_no_file_line(public, db_session, ann, dev_mail):

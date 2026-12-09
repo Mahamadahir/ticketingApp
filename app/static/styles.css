@@ -598,6 +598,8 @@ a.button:hover { background: var(--accent); color: var(--accent-text); filter: b
 
 .note { color: var(--muted); font-size: 0.9rem; }
 .error { color: var(--red); font-weight: 600; }
+/* A red box for a short message that must not be missed (first use: the New request files note, #494). */
+.alert-box { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-bg); color: var(--red); font-weight: 600; }
 
 
 table { width: 100%; border-collapse: collapse; }
@@ -739,7 +741,7 @@ th { color: var(--muted); font-weight: 600; }
 }
 .tile:hover { border-color: var(--accent); color: var(--text); }
 .tile-title { font-weight: 700; }
-.tile-text { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.tile-text { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .home-requests { display: flex; flex-direction: column; gap: 14px; }
 .home-tabs { align-items: flex-end; }
 .home-tabs h2 { margin: 0 8px 10px 0; font-size: 20px; font-weight: 700; }
@@ -820,7 +822,7 @@ th { color: var(--muted); font-weight: 600; }
 .kind-icon { flex: none; margin-top: 2px; }
 .kind-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .kind-title { font-weight: 700; }
-.kind-text { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.kind-text { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .tile .kind-icon { margin-top: 0; }
 .nr-form { flex: 999 1 480px; min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 18px; }
 .nr-form-head { display: flex; flex-direction: column; gap: 10px; }
