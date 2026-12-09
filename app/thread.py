@@ -24,6 +24,7 @@ from app.messages import TimelineItem, is_note
 from app.models import (
     Message,
     MessageDirection,
+    TeamsPost,
     Ticket,
     TicketEvent,
     User,
@@ -31,6 +32,7 @@ from app.models import (
 from app.quoted_text import split_quoted
 from app.reactions import NEGATIVE, POSITIVE, display_of, reactions_for_ticket
 from app.reply_channel import AGENT, EMAIL, PORTAL, SYSTEM, TEAMS_CHANNEL
+from app.teams import MAX_ATTEMPTS as TEAMS_MAX_ATTEMPTS
 from app.ticket_emails import Delivery, describe, ticket_emails
 from app.visibility import Access, AccessContext, may_manage_note, ticket_access
 
@@ -105,6 +107,45 @@ class Box:
     waits_for_triage: bool = False  # a visible note on an untriaged ticket: the requester sees it once triaged
     reactions: list = field(default_factory=list)  # ReactionLines: reactions to this message (#298)
     delivery: Optional[Delivery] = None  # the email this box is or carries: its kind, recipients and state (#349)
+    channels: list = field(default_factory=list)  # a reply that used Teams: one (label, tone) chip per channel, replacing `chip` (#495)
+    teams_delivery: Optional["TeamsDelivery"] = None  # the Teams copy of that reply: its state, and whether email took its place (#495)
+
+
+@dataclass
+class TeamsDelivery:
+    """The Teams copy of an agent's reply as the thread draws it (#495)."""
+
+    state: str  # sent, retrying or failed
+    label: str  # the words for the state
+    tone: str
+    sent_at: Optional[datetime] = None
+    note: Optional[str] = None  # failed, with the email queued in its place: "Sent by email instead"
+
+
+# One mapping for the Teams line: state -> (words, tone).
+TEAMS_STATES = {"sent": ("Sent", "green"), "retrying": ("Retrying", "gray"), "failed": ("Failed", "red")}
+SENT_BY_EMAIL_INSTEAD = "Sent by email instead"
+CHANNEL_CHIPS = {TEAMS_CHANNEL: ("Teams", "blue"), EMAIL: ("Email", "blue")}
+
+
+def teams_delivery(post: TeamsPost, email_took_over: bool) -> TeamsDelivery:
+    if post.sent_at is not None:
+        state = "sent"
+    elif post.attempts >= TEAMS_MAX_ATTEMPTS:
+        state = "failed"
+    else:
+        state = "retrying"
+    label, tone = TEAMS_STATES[state]
+    return TeamsDelivery(
+        state=state, label=label, tone=tone, sent_at=post.sent_at,
+        note=SENT_BY_EMAIL_INSTEAD if state == "failed" and email_took_over else None,
+    )
+
+
+def reply_title(used_teams: bool, used_email: bool) -> str:
+    """The title of an agent's reply that went by Teams, from the channels it actually used."""
+    where = "in Teams and by email" if used_teams and used_email else ("in Teams" if used_teams else "by email")
+    return f"Replied to the requester {where}"
 
 
 # ---- names -----------------------------------------------------------------------------------------------------
@@ -557,9 +598,10 @@ def _add_emails(session: Session, ticket: Ticket, boxes: list[Box], can_work: bo
     agent's reply, an automatic notice) shows as the delivery line of that message's box; any other (acknowledgement, chase, approval
     mail, follower update, MSP mail, ...) is a box of its own in the automatic-message format, at the time it was queued."""
     rows = ticket_emails(session, ticket)
+    by_message = {b.message.id: b for b in boxes if b.message is not None and b.source is None and b.kind != NOTE_DELETED}
+    _add_teams_copies(session, ticket, by_message, {r.message_id for r in rows if r.message_id})
     if not rows:
         return
-    by_message = {b.message.id: b for b in boxes if b.message is not None and b.source is None and b.kind != NOTE_DELETED}
     chip, tone = CHIPS[EMAIL_OUT]
     for row in rows:
         delivery = describe(row, can_work)
@@ -571,6 +613,25 @@ def _add_emails(session: Session, ticket: Ticket, boxes: list[Box], can_work: bo
             id=f"o{row.id}", kind=EMAIL_OUT, at=row.created_at, num=row.id or 0, who="IT Support (automatic)", who_email=None,
             title="Sent an automatic message", chip=chip, tone=tone, delivery=delivery,
         ))
+
+
+def _add_teams_copies(session: Session, ticket: Ticket, by_message: dict[int, "Box"], emailed: set[int]) -> None:
+    """An agent's reply that went to the requester in Teams (#495): the channels it used come from the data, a TeamsPost row for
+    the Teams copy and an OutboundEmail row for the email copy (`emailed`: the messages with one). The box gets a chip per channel,
+    a title naming them and a Teams delivery line; a Teams copy given up on with an email in its place says so."""
+    posts = session.exec(
+        select(TeamsPost).where(TeamsPost.ticket_id == ticket.id, TeamsPost.kind == "requester_message", TeamsPost.message_id.is_not(None))
+    ).all()
+    for post in posts:
+        box = by_message.get(post.message_id)
+        if box is None or box.kind != EMAIL_OUT or box.message.author_user_id is None:
+            continue  # only an agent's reply; an automatic notice is drawn as before
+        used_email = post.message_id in emailed
+        box.teams_delivery = teams_delivery(post, used_email)
+        box.channels = [CHANNEL_CHIPS[TEAMS_CHANNEL]] + ([CHANNEL_CHIPS[EMAIL]] if used_email else [])
+        box.title = reply_title(True, used_email)
+        if box.teams_delivery.state == "failed" and not used_email:
+            box.title = "Could not reply to the requester in Teams"  # nothing reached them: do not say it was sent
 
 
 def _add_reactions(session: Session, ticket: Ticket, boxes: list[Box]) -> None:
