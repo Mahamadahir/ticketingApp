@@ -468,6 +468,10 @@ def test_the_cards_post_what_was_typed_and_keep_a_plain_link_without_javascript(
     assert 'title="A very long description"' in page and 'hx-post="/portal/new/type"' not in page  # the chosen card (here the problem one) does not post
     chosen = client.get(f"/portal/new?request_type_id={kind.id}").text
     assert 'hx-post="/portal/new/type"' in chosen and f'hx-post="/portal/new/type?request_type_id={kind.id}"' not in chosen
+    # The files flag is a hidden field the form sets when files are chosen, sent with the card (no js: value at click time).
+    assert '<input type="hidden" name="had_files" value="" />' in page
+    assert 'hx-include="[name=subject],[name=description],[name=had_files]"' in page and 'hx-vals=' not in page.split('nr-kinds')[1].split('</nav>')[0]
+    assert "event.target.name === 'files'" in page
 
 
 def test_switching_kind_keeps_the_subject_and_a_description_of_the_longest_length(client, db_session):
