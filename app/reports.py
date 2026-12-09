@@ -25,6 +25,7 @@ What is measured and left out (stated on each page):
   visibility; the filters apply to the rated ticket. The requester is never shown.
 - MSP handoffs: handoffs sent in the range (a `sent_to_msp` event each), and what became of each before the next one.
 - Major Incidents: opened in the range. Problems: opened in the range, plus every Problem still open.
+- Training needs: tickets resolved in the range (first resolution, as Reopen rate) with the agent's training tick, by person and category (#491).
 """
 
 from dataclasses import dataclass
@@ -699,6 +700,71 @@ class ReportDef:
     uses_range: bool = True  # False: a picture of now (backlog age), so the page hides the dates
 
 
+# ---- 10. Training needs --------------------------------------------------------------------------------------
+
+
+def training_needs(session: Session, user: User, levels: AccessContext, filters: ReportFilters, now: datetime) -> Report:
+    # The tickets resolved in the range (once each, by the first resolution in it), the same set as Reopen rate.
+    resolved = (
+        sa_select(TicketEvent.ticket_id.label("ticket_id"))
+        .where(
+            TicketEvent.event_type == EVENT_STATUS_CHANGED,
+            TicketEvent.to_value == TicketStatus.RESOLVED.value,
+            TicketEvent.created_at >= filters.start,
+            TicketEvent.created_at < filters.end,
+        )
+        .group_by(TicketEvent.ticket_id)
+        .subquery()
+    )
+    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
+    where = [*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id)]
+    parent = aliased(Category)
+    category_label = case(
+        (Category.id.is_(None), NO_CATEGORY),
+        (parent.id.is_not(None), parent.name + " / " + Category.name),
+        else_=Category.name,
+    )
+
+    def base(*columns):
+        return (
+            sa_select(*columns).select_from(resolved)
+            .join(Ticket, Ticket.id == resolved.c.ticket_id)
+            .where(*where)
+        )
+
+    total_resolved = session.execute(base(func.count())).scalar_one()
+    ticked_where = Ticket.training_would_help.is_(True)
+    total_ticked = session.execute(base(func.count()).where(ticked_where)).scalar_one()
+    by_category = session.execute(
+        base(category_label.label("label"), func.count().label("n"))
+        .outerjoin(Category, Ticket.category_id == Category.id)
+        .outerjoin(parent, Category.parent_id == parent.id)
+        .where(ticked_where)
+        .group_by(category_label, Category.id)
+    ).all()
+    by_address = {
+        address: n
+        for address, n in session.execute(
+            base(func.lower(func.trim(Ticket.requester_email)), func.count()).where(ticked_where).group_by(func.lower(func.trim(Ticket.requester_email)))
+        ).all()
+    }
+    people = group_by_person(session, by_address.items())  # (address, tickets) rows; one group per person
+    ranked = sorted(((g.name, sum(n for _, n in g.items)) for g in people), key=lambda pair: (-pair[1], pair[0]))
+    rows = [["Requester", name, n] for name, n in ranked]
+    rows += [["Category", label, n] for label, n in sorted(by_category, key=lambda pair: (-pair[1], str(pair[0])))]
+    return Report(
+        title="Training needs",
+        columns=["Breakdown", "Value", "Tickets"],
+        rows=rows,
+        notes=[("Tickets with the training tick", str(total_ticked)), ("Tickets resolved in the range", str(total_resolved))],
+        description=(
+            "Tickets resolved in the date range that an agent ticked 'Training would help' on when resolving (or afterwards), by requester "
+            "(one row per person, linked addresses together) and by category. It counts what agents ticked: a prompt for training, "
+            "not a measure of anyone's performance."
+        ),
+    )
+
+
 REPORTS: dict[str, ReportDef] = {
     d.key: d
     for d in (
@@ -712,5 +778,6 @@ REPORTS: dict[str, ReportDef] = {
         ReportDef("msp", "MSP handoffs", "Tickets sent to the MSP, automatic and manual, acknowledged, taken back, released.", msp_handoffs),
         ReportDef("major-incidents", "Major incidents", "Major incidents with how long they ran and how many tickets were linked.", major_incidents),
         ReportDef("problems", "Incidents per Problem", "Each Problem with the incidents linked to it, open Problems first.", problems),
+        ReportDef("training", "Training needs", "Resolved tickets with the training tick, by requester and by category.", training_needs),
     )
 }

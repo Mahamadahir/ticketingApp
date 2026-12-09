@@ -173,7 +173,7 @@ from app.reopening import (
     reopen_ticket,
 )
 from app.closing import CloseError, check_can_close, close_ticket, preview_closing
-from app.resolution import ResolveError, check_can_resolve, preview_resolution, resolve_ticket
+from app.resolution import ResolveError, check_can_resolve, preview_resolution, resolve_ticket, set_training_flag
 from app.ticket_service import AwaitingApproval, ClosingNeedsNotes, EVENT_ASSIGNED, EVENT_ATTACHMENT_RENAMED, NotTriaged, ResolutionRequired, ScheduledNeedsDate, find_ticket, get_by_number, record_event, set_status
 from app.time_zones import MomentError, parse_local_moment, zone_for_email, zone_for_user
 from app.triage import TriageError, change_category, change_type, clean_reason, reassign_ticket, triage_ticket
@@ -188,6 +188,7 @@ from app.visibility import (
     may_add_note,
     may_change_requester,
     may_manage_note,
+    may_set_training,
     may_self_assign,
     may_set_due,
     may_edit_answers,
@@ -1303,6 +1304,27 @@ def change_required_by(
     return _render_ticket_detail(request, ticket, user, session)
 
 
+@router.post("/{number}/training", response_class=HTMLResponse)
+def change_training(
+    number: int,
+    request: Request,
+    training_would_help: Optional[str] = Form(None, max_length=5),
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """An agent who works a Resolved or Closed ticket changes its internal "Training would help" tick (#491)."""
+    ticket = _get_ticket(session, number, user, Access.READ)
+    if not may_set_training(user, ticket, access_context(session, user)):
+        raise HTTPException(status_code=403, detail="You cannot change the training tick of this ticket")
+    session.refresh(ticket, with_for_update=True)  # like resolve: two edits, or a reopen, at once are taken one after the other
+    if not may_set_training(user, ticket, access_context(session, user)):
+        raise HTTPException(status_code=403, detail="You cannot change the training tick of this ticket")
+    if set_training_flag(session, ticket, user, bool(training_would_help)):
+        session.commit()
+        session.refresh(ticket)
+    return _render_ticket_detail(request, ticket, user, session)
+
+
 @router.post("/{number}/due", response_class=HTMLResponse)
 def change_due(
     number: int,
@@ -1977,6 +1999,7 @@ def preview_resolve(
     resolution_notes: str = Form("", max_length=MAX_MESSAGE_LENGTH + 1000),
     cc_form: Optional[str] = Form(None),
     cc: list[str] = Form(default=[]),
+    training_would_help: Optional[str] = Form(None, max_length=5),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
@@ -1998,6 +2021,7 @@ def preview_resolve(
             "notes": resolution_notes.strip(),
             "cc_form": bool(cc_form),
             "ticked": cc,
+            "training_would_help": bool(training_would_help),
             **_msp_offer(session, ticket, user, OUTCOME_RESOLVED),
         },
     )
@@ -2014,6 +2038,7 @@ def resolve(
     tell_msp: Optional[str] = Form(None),
     msp_offered: Optional[str] = Form(None),
     take_back_linked: Optional[str] = Form(None),
+    training_would_help: Optional[str] = Form(None, max_length=5),
     confirm: Optional[str] = Form(None, max_length=5),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
@@ -2025,7 +2050,7 @@ def resolve(
     hold = _busy_warning(
         session, ticket, user, "Resolve", confirm, resolution_notes.strip(),
         [("resolution_notes", resolution_notes), ("cc_form", cc_form), *[("cc", address) for address in cc], ("tell_msp", tell_msp),
-         ("msp_offered", msp_offered), ("take_back_linked", take_back_linked)],
+         ("msp_offered", msp_offered), ("take_back_linked", take_back_linked), ("training_would_help", training_would_help)],
     )
     if hold:
         return _render_ticket_detail(request, ticket, user, session, hold=hold)
@@ -2033,6 +2058,7 @@ def resolve(
         resolve_ticket(
             session, ticket, user, resolution_notes, cc_emails=cc if cc_form else None,
             tell_msp=_tell_msp(tell_msp, msp_offered), take_back_linked=bool(take_back_linked),
+            training_would_help=bool(training_would_help),
         )
     except ResolveError as error:
         session.rollback()
@@ -2761,7 +2787,7 @@ def _may_close(session: Session, ticket: Ticket) -> bool:
 
 
 # The boxes of the right-hand column whose rows have a pencil, and the keys `?edit=` takes ("file-<id>" renames a file).
-EDIT_FIELDS = ("type", "category", "priority", "status", "due", "required_by")
+EDIT_FIELDS = ("type", "category", "priority", "status", "due", "required_by", "training")
 
 # Where a ticket came from, short, for the header's "Reported by ..." (source_label has the long form).
 REPORTED_BY = {
@@ -2874,7 +2900,7 @@ def _fill_edit_state(ctx: dict, session: Session, ticket: Ticket, user: User, le
     can_set_due = may_set_due(user, ticket, levels)
     editable = {
         "type": can_edit_triage and ticket.status != TicketStatus.AWAITING_APPROVAL, "category": can_edit_triage, "priority": can_edit_triage and takes_priority(ticket.type) and ticket.type != TicketType.MAJOR_INCIDENT, "status": can_edit_status,
-        "due": can_set_due, "required_by": can_set_required_by, "requester": may_change_requester(user, ticket, levels),
+        "due": can_set_due, "required_by": can_set_required_by, "training": may_set_training(user, ticket, levels), "requester": may_change_requester(user, ticket, levels),
     }
     shown_files = ticket_files(session, user, levels, ticket) if files else []
     editing = None
