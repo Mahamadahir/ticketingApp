@@ -2,6 +2,7 @@
 {% block title %}Admin: Approval groups{% endblock %}
 {% block content %}
 {% from "_page_macros.html" import page_head, page_help %}
+{% from "_people_picker.html" import people_picker %}
 {# Admin > Approval groups (9K): the list beside the panel of the group chosen (?group=<id>) or the new-group panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
 {% call page_head("Approval groups", "A group is the set of people who vote on a kind of request. A request type (Admin > Request types) points at one group.") %}
@@ -108,9 +109,11 @@
       <p class="note">No members yet.</p>
       {% endfor %}
       <form method="post" action="/admin/approval-groups/{{ g.id }}/members" class="up-inline">
-        <label class="field">Add a member (email address) <input type="email" name="email" required /></label>
+        {# The shared people picker (#497): anyone in the directory can be chosen, and an account is made for someone who has not signed in. Without scripts it is the plain email field: an existing account's address. #}
+        {{ people_picker("pp-member-" ~ g.id, "directory", "email", "Add a member (name or email address)", oid_name="member_object_id", required=True) }}
         <button type="submit" class="btn">Add</button>
       </form>
+      <script src="{{ static_url('people-picker.js') }}" defer></script>
     </section>
   </aside>
   {% endif %}

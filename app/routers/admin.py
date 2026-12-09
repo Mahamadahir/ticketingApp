@@ -47,6 +47,7 @@ from app.approval_groups import (
     MAX_NOTICE_LENGTH,
     ApprovalGroupError,
     add_member as add_group_member,
+    add_member_from_directory as add_group_member_from_directory,
     all_groups,
     create_group,
     members_of,
@@ -1613,19 +1614,29 @@ def set_approval_group_pauses_sla(
 @router.post("/approval-groups/{group_id}/members")
 def add_approval_group_member(
     group_id: int,
-    email: str = Form(..., max_length=254),
+    email: str = Form("", max_length=254),
+    member_object_id: str = Form("", max_length=100),
     admin: User = Depends(require_super_admin),
     session: Session = Depends(get_session),
 ):
+    """Adds a member: the person chosen in the directory picker (`member_object_id`, fetched again here; an account is made
+    for someone who has never signed in, #497) or, with no script or nothing chosen, a typed address of an existing account."""
     group = session.get(ApprovalGroup, group_id)
     if group is None:
         raise HTTPException(status_code=404, detail="Approval group not found")
+    created = False
     try:
-        member = add_group_member(session, group, email)
+        if member_object_id.strip():
+            member, created = add_group_member_from_directory(session, group, admin, member_object_id)
+        else:
+            member = add_group_member(session, group, email)
     except ApprovalGroupError as error:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(error))
-    log_action(session, admin.email, "approval_group", group.id, "member_added", member.email)
+    log_action(
+        session, admin.email, "approval_group", group.id, "member_added",
+        f"{member.email} (account created from the directory)" if created else member.email,
+    )
     start_waiting_rounds(session, admin.email)  # a request waiting for approvers starts its round at once (#161)
     session.commit()
     return RedirectResponse(f"/admin/approval-groups?group={group_id}", status_code=303)

@@ -229,6 +229,12 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
         log_action(session, email, "user", user.id, "oid_bound", f"Entra object id {oid} stored on first matching sign-in")
         return user
 
+    return _create_user(session, oid, email, display_name)[0]
+
+
+def _create_user(session: Session, oid: str, email: str, display_name: str) -> tuple[User, bool]:
+    """A new account with the Entra object id stored (and whether this call made it): the one place a person is created from the directory, shared by a first
+    sign-in and by an admin adding someone who has not signed in yet (`user_for_directory_person`). Does not commit."""
     role = UserRole.SUPER_ADMIN if email in settings.super_admin_email_list else UserRole.END_USER
     user = User(email=email, display_name=display_name or email, role=role, entra_object_id=oid)
     session.add(user)
@@ -240,8 +246,40 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
         existing = session.exec(select(User).where(func.lower(User.entra_object_id) == oid)).first()
         if existing is None:
             raise
-        return existing
-    return user
+        return existing, False
+    return user, True
+
+
+def user_for_directory_person(
+    session: Session, oid: str, email: str, display_name: str, *, admin_email: str,
+) -> tuple[User, bool]:
+    """The account of someone found in the directory, and whether it was just created (does not commit). An admin picking a
+    person who has never signed in gets a real account now: the same `_create_user` a first sign-in uses, with the object id
+    stored, so that sign-in finds this account on the id (`resolve_sso_user` step 1) and makes no second one.
+
+    Found, in order, by the object id (a linked identity's id counts: that is the main person), then by the address (a linked
+    address is the main person); an account with this address that is bound to a different object id is refused as at sign-in.
+    An account with the address and no object id yet is used as it is: its first sign-in binds the id. The `oid` is the
+    directory's, never a `local-...` stand-in."""
+    oid = normal_oid(oid)
+    email = (email or "").strip().lower()
+    if oid is None or not email:
+        raise ValueError("A directory person needs an object id and an address")
+    existing = person_for_object_id(session, oid)
+    if existing is not None:
+        return existing, False
+    existing = person_for_address(session, email)
+    if existing is not None:
+        own_address = existing.email.strip().lower() == email  # a linked address is the main person's, whatever their own id is
+        if own_address and existing.entra_object_id is not None and existing.entra_object_id.lower() != oid:
+            raise SsoRefused(
+                "oid_mismatch", f"{email} belongs to a different directory account in this app. Settle it on Admin > Users first."
+            )
+        return merged_into(session, existing) or existing, False
+    user, created = _create_user(session, oid, email, display_name)  # False when a first sign-in won the race: that account is used
+    if created:
+        log_action(session, admin_email, "user", user.id, "created_from_directory", f"{email}, Entra object id {oid}; no sign-in yet")
+    return user, created
 
 
 def person_for_object_id(session: Session, oid: Optional[str]) -> Optional[User]:
