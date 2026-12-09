@@ -136,11 +136,11 @@ def _upload_limits(session: Session) -> dict:
     }
 
 
-def _read_files(session: Session, user: User, files: list) -> list:
+def _read_files(session: Session, user: User, files: list, names: Optional[list[str]] = None) -> list:
     """A person's uploaded files, checked: the rules of every stored file for anyone, plus the total-size limit for a
     requester (an agent, replying or raising, is not held to the total). The one place a portal route reads files."""
     read = reply_files.read_uploads if is_agent(user) else reply_files.read_requester_uploads
-    return read(session, files)
+    return read(session, files, names)
 
 
 def _upload_hint(session: Session, user: User) -> dict:
@@ -529,6 +529,7 @@ def raise_new_ticket(
     resolution_notes: Optional[str] = Form(None, max_length=MAX_MESSAGE_LENGTH + 1000),
     answers: dict[int, str] = Depends(form_answers),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -540,7 +541,7 @@ def raise_new_ticket(
         raise HTTPException(status_code=400, detail=f"The description can be at most {MAX_MESSAGE_LENGTH} characters")
     try:
         # Before anything is written, so a refusal leaves nothing. An agent is not held to the requester's total.
-        new_files = _read_files(session, user, files)
+        new_files = _read_files(session, user, files, file_names)
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     try:
@@ -660,6 +661,7 @@ def add_comment(
     request: Request,
     body: str = Form(..., max_length=MAX_MESSAGE_LENGTH),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -669,7 +671,7 @@ def add_comment(
     ticket and to the people who can read the message, and the message is recorded with channel=portal."""
     ticket = _get_commentable_ticket(session, number, user)
     try:
-        new_files = _read_files(session, user, files)  # before anything is written, so a refusal leaves nothing
+        new_files = _read_files(session, user, files, file_names)  # before anything is written, so a refusal leaves nothing
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     came_from = None

@@ -71,6 +71,7 @@
   <link rel="stylesheet" href="{{ static_url('tokens.css') }}" />
   <link rel="stylesheet" href="{{ static_url('styles.css') }}" />
   <script src="/static/vendor/htmx-2.0.11.min.js"></script>
+  <script src="{{ static_url('attach-control.js') }}" defer></script>
 </head>
 <body hx-boost="true">
   {# hx-boost (#410): every link and plain form in the frame is fetched with htmx and swaps <body>, so moving between pages

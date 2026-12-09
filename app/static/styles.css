@@ -486,7 +486,14 @@ label { cursor: pointer; }
 .tp-attach input:focus-visible + .btn { outline: 2px solid var(--focus); outline-offset: 2px; }
 .tp-compose .email-preview { margin-top: 12px; }
 .tp-compose .email-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tp-attach-names { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+/* The attach control's rows (#506, static/attach-control.js): a name field with its fixed extension, the size and Remove. */
+.tp-attach-list { list-style: none; margin: 0; padding: 0; flex: 1 1 100%; display: grid; gap: 6px; }
+.tp-attach-list[hidden] { display: none; }
+.tp-attach-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.tp-attach-field { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tp-attach-stem { flex: 1 1 auto; min-width: 0; width: auto; min-height: 32px; font-size: 13px; }
+.tp-attach-ext { flex: none; color: var(--muted); font-size: 13px; }
+.tp-attach-size { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .tp-compose-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .tp-compose-row .btn-primary { margin-left: auto; }
 .tp-compose-row label { width: auto; }
