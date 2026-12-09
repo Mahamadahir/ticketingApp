@@ -231,7 +231,9 @@ def test_an_agent_raising_for_someone_with_backdating_still_works(client, db_ses
     team, category, _ = desk(client, db_session)
     response = send(
         client, for_email="caller@example.com", category_id=category.id, impact="low", urgency="low",
-        resolved_at="2026-11-09T09:00", resolution_notes="Fixed at the desk",
+        # Yesterday, not a fixed date: a fixed one ages past the 30-day backdating limit and the test starts failing.
+        resolved_at=(__import__("datetime").datetime.now() - __import__("datetime").timedelta(days=1)).strftime("%Y-%m-%dT09:00"),
+        resolution_notes="Fixed at the desk",
     )
     assert response.status_code == 204, response.text
     ticket = last_ticket(db_session)
