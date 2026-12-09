@@ -1684,6 +1684,7 @@ def preview_email_user(
     due_reason: Optional[str] = Form(None, max_length=600),
     seen: Optional[str] = Form(None, max_length=20),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -1706,7 +1707,7 @@ def preview_email_user(
         raise HTTPException(status_code=400, detail=str(error))
     _check_scheduled_date_given(ticket, preview.status_after, due_on)
     try:
-        new_files = reply_files.read_uploads(session, files, email=True)
+        new_files = reply_files.read_uploads(session, files, file_names, email=True)
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     draft = reply_files.hold(session, storage, ticket, user, new_files)
@@ -1837,6 +1838,7 @@ def add_ticket_note(
     confirm: Optional[str] = Form(None, max_length=5),
     visible_to_requester: Optional[str] = Form(None, max_length=5),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -1865,7 +1867,7 @@ def add_ticket_note(
         require_access(user, ticket, levels, Access.WORK)  # changing status needs more than reading
 
     try:
-        new_files = reply_files.read_uploads(session, files)
+        new_files = reply_files.read_uploads(session, files, file_names)
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     held_rows = reply_files.held(session, ticket, user, draft, lock=True)
