@@ -25,7 +25,7 @@ from app.database import engine
 from app.forms import MAX_MESSAGE_LENGTH
 from app.models import UserRole
 from app.navigation import Shell, build_shell
-from app.theme import LABELS as THEME_LABELS, next_theme, theme_for
+from app.theme import LABELS as THEME_LABELS, next_theme, return_target, theme_for
 from app import outage
 from app.permissions import ASSIGNABLE_ROLES
 from app.presence import agent_label
@@ -246,6 +246,7 @@ templates.env.globals["app_shell"] = _shell
 templates.env.globals["app_theme"] = _theme
 templates.env.globals["next_theme"] = next_theme
 templates.env.globals["theme_labels"] = THEME_LABELS
+templates.env.globals["return_here"] = lambda request: return_target(request.url.path, request.url.query) if request else ""
 
 
 @pass_context

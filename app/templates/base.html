@@ -29,17 +29,9 @@
   </div>
 </details>
 {%- endmacro %}
+{% from "_theme_button.html" import theme_button with context %}
 {% macro topbar_actions(shell, theme, with_raise) -%}
-<form method="post" action="/settings/theme" class="inline-form" hx-boost="false">
-  <input type="hidden" name="theme" value="{{ next_theme(theme) }}" />
-  {# Return to this page (its address without the query, which can hold a person's search) after the change, when the page can be fetched again: one drawn by a POST cannot. #}
-  {% if request and request.method == "GET" %}<input type="hidden" name="return_to" value="{{ request.url.path }}" />{% endif %}
-  <button type="submit" class="icon-btn" aria-label="Colour theme: {{ theme_labels[theme] }}. Switch to {{ theme_labels[next_theme(theme)] }}" title="Colour theme: {{ theme_labels[theme] }} (press to switch to {{ theme_labels[next_theme(theme)] }})">
-    {% if theme == "dark" %}{{ icon("M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z") }}
-    {% elif theme == "light" %}{{ icon("M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4") }}
-    {% else %}{{ icon("M3 5h18v11H3zM8 20h8M12 16v4") }}{% endif %}
-  </button>
-</form>
+{{ theme_button(theme, request) }}
 <details class="bell-menu">
   {# The summary is the bell: the poll swaps only the label inside it, never the panel. Without script the panel still holds View more. #}
   <summary class="icon-btn" data-poll hx-get="/notifications/count" hx-trigger="load, every 30s, bell-count from:body" hx-target="find .bell-label" hx-swap="innerHTML">
@@ -194,6 +186,22 @@
   {# The scripts below sit in <body>, which an hx-boost navigation swaps: htmx runs them again after each swap. Each one that adds a
      listener to the document or window starts with a guard on `window` so it binds once, and looks its elements up when it
      runs (never keeps one from an earlier page, which the swap has thrown away). #}
+  <script>
+    // The theme button (#504): htmx posts it and the server answers HX-Trigger "theme-changed" with the new theme. The page is
+    // switched in place: the class on <html> (System is the class "system", which the stylesheet's media query resolves), the
+    // meta color-scheme, and any theme radios on My settings. Bound once, on the document.
+    if (!window.themeChangeBound) {
+      window.themeChangeBound = true;
+      document.addEventListener("theme-changed", function (event) {
+        var theme = event.detail && (event.detail.theme || event.detail.value);
+        if (["system", "light", "dark"].indexOf(theme) < 0) { return; }
+        document.documentElement.className = theme;
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) { meta.setAttribute("content", theme === "system" ? "light dark" : theme); }
+        Array.prototype.forEach.call(document.querySelectorAll('input[type=radio][name=theme]'), function (radio) { radio.checked = radio.value === theme; });
+      });
+    }
+  </script>
   {% if user %}
   <script>
     // Tell the server the browser's time zone, so times follow the person as they travel. Only when it
