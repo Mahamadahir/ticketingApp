@@ -97,7 +97,9 @@ def persons_for_addresses(session: Session, addresses) -> dict[str, User]:
             )
         ).all()
     )
-    own = {u.email.strip().lower(): u for u in session.exec(select(User).where(func.lower(User.email).in_(wanted))).all()}
+    own: dict[str, User] = {}
+    for u in session.exec(select(User).where(func.lower(User.email).in_(wanted)).order_by(User.id)).all():
+        own.setdefault(u.email.strip().lower(), u)  # two accounts that differ only in case: the lowest id, never the last row
     mains = {u.id: u for u in session.exec(select(User).where(User.id.in_(set(linked.values())))).all()} if linked else {}
     found: dict[str, User] = {}
     for address in wanted:  # a linked address is its main person, as in person_for_address
