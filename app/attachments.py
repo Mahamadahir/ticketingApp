@@ -251,9 +251,10 @@ def chosen_name(original: str, requested: Optional[str]) -> str:
     stem, dot, extension = own.rpartition(".")
     ending = f".{extension}" if dot and stem else ""
     typed = re.split(r"[\\/]", requested)[-1]
-    typed = "".join(c for c in typed if c.isprintable()).strip().strip(".")  # what clean_filename starts with, before its fallback
+    typed = "".join(c for c in typed if c.isprintable()).strip()  # what clean_filename starts with, before its fallback
     if ending and typed.lower().endswith(ending.lower()):
-        typed = typed[: -len(ending)].strip().strip(".")
+        typed = typed[: -len(ending)]
+    typed = typed.strip().strip(".")
     if not typed:
         return own
     return clean_filename(typed + ending)
