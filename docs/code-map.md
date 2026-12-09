@@ -192,6 +192,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 | POST | `/portal/mailbox-change` | `request_mailbox_change` | `app.routers.portal` |
 | GET | `/portal/new` | `new_ticket_form` | `app.routers.portal` |
 | POST | `/portal/new` | `raise_new_ticket` | `app.routers.portal` |
+| POST | `/portal/new/type` | `switch_request_type` | `app.routers.portal` |
 | GET | `/portal/people` | `find_people` | `app.routers.portal` |
 | GET | `/portal/questions` | `request_questions` | `app.routers.portal` |
 | GET | `/portal/{number}` | `view_my_ticket` | `app.routers.portal` |
@@ -580,7 +581,7 @@ File: `app/attachments.py`
 - Classes: `AttachmentRejected`, `NewFile`, `RenameRefused`, `TicketFile`
 - Functions: `attachments_of`, `blob_key`, `check_file`, `clean_filename`, `detect_content_type`, `file_origin`, `files_by_message`, `is_inline_type`, `keys_in_use`, `lock_blob`, `picture_copies`, `rename_attachment`, `serving_headers`, `shown_name`, `store_attachment`, `store_blob`, `ticket_files`, `try_lock_blob`
 - Imports: `app.config`, `app.models`, `app.storage`, `app.visibility`
-- Imported by: `app.anonymisation`, `app.inbound`, `app.intake`, `app.messages`, `app.note_purge`, `app.raising`, `app.reply_files`, `app.routers.attachments`, `app.routers.portal`, `app.routers.tickets`, `app.subject_access`, `app.teams_intake`, `app.teams_pending`, `app.ticket_deletion`
+- Imported by: `app.anonymisation`, `app.inbound`, `app.intake`, `app.messages`, `app.note_purge`, `app.raising`, `app.reply_files`, `app.routers.attachments`, `app.routers.portal`, `app.routers.tickets`, `app.subject_access`, `app.teams`, `app.teams_intake`, `app.teams_pending`, `app.ticket_deletion`
 - Tests: `test_anonymisation.py`, `test_attachments.py`, `test_inbound_mail.py`, `test_merging.py`, `test_msp_mail.py`, `test_reply_files.py`, `test_subject_access.py`, `test_ticket_deletion.py`, `test_ticket_page_edit_forms.py`, `test_ticket_page_fragments.py`, `test_ticket_page_queries.py`, `test_ticket_redesign.py`, `test_ticket_thread.py`
 
 ### `app.audit`
@@ -847,7 +848,7 @@ File: `app/forms.py`
 - Functions: `answers_from_pairs`, `form_answers`, `optional_int`
 - Imports: none
 - Imported by: `app.canned`, `app.closing`, `app.intake`, `app.logged_resolved`, `app.resolution`, `app.routers.admin`, `app.routers.bulk_resolve`, `app.routers.feedback`, `app.routers.portal`, `app.routers.tickets`, `app.teams_intake`, `app.templating`
-- Tests: `test_canned.py`, `test_htmx_errors.py`, `test_pagination_and_limits.py`, `test_resolution.py`
+- Tests: `test_canned.py`, `test_htmx_errors.py`, `test_pagination_and_limits.py`, `test_portal_new.py`, `test_resolution.py`
 
 ### `app.forwards`
 
@@ -1623,8 +1624,8 @@ File: `app/routers/people.py`
 
 (no docstring)  
 File: `app/routers/portal.py`
-- Functions: `add_comment`, `add_ticket_follower`, `cancel_my_mailbox_change`, `decide_approval`, `find_people`, `list_my_tickets`, `my_approvals`, `new_ticket_form`, `raise_new_ticket`, `remove_ticket_follower`, `reopen_my_ticket`, `request_mailbox_change`, `request_questions`, `set_my_required_by`, `stop_my_mailbox_change`, `view_my_ticket`, `withdraw_my_request`
-- Routes: GET `/portal`, GET `/portal/approvals`, POST `/portal/mailbox-change`, GET `/portal/new`, POST `/portal/new`, GET `/portal/people`, GET `/portal/questions`, GET `/portal/{number}`, POST `/portal/{number}/approval`, POST `/portal/{number}/comment`, POST `/portal/{number}/followers`, POST `/portal/{number}/followers/{follower_id}/remove`, POST `/portal/{number}/mailbox/cancel`, POST `/portal/{number}/mailbox/stop`, POST `/portal/{number}/reopen`, POST `/portal/{number}/required-by`, POST `/portal/{number}/withdraw`
+- Functions: `add_comment`, `add_ticket_follower`, `cancel_my_mailbox_change`, `decide_approval`, `find_people`, `list_my_tickets`, `my_approvals`, `new_ticket_form`, `raise_new_ticket`, `remove_ticket_follower`, `reopen_my_ticket`, `request_mailbox_change`, `request_questions`, `set_my_required_by`, `stop_my_mailbox_change`, `switch_request_type`, `view_my_ticket`, `withdraw_my_request`
+- Routes: GET `/portal`, GET `/portal/approvals`, POST `/portal/mailbox-change`, GET `/portal/new`, POST `/portal/new`, POST `/portal/new/type`, GET `/portal/people`, GET `/portal/questions`, GET `/portal/{number}`, POST `/portal/{number}/approval`, POST `/portal/{number}/comment`, POST `/portal/{number}/followers`, POST `/portal/{number}/followers/{follower_id}/remove`, POST `/portal/{number}/mailbox/cancel`, POST `/portal/{number}/mailbox/stop`, POST `/portal/{number}/reopen`, POST `/portal/{number}/required-by`, POST `/portal/{number}/withdraw`
 - Imports: `app.approvals`, `app.attachments`, `app.audit`, `app.auth`, `app.backdating`, `app.categories`, `app.config`, `app.database`, `app.follower_updates`, `app.followers`, `app.forms`, `app.identity`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.models`, `app.pagination`, `app.people_directory`, `app.portal_mailbox`, `app.raising`, `app.rate_limit`, `app.reopening`, `app.reply_channel`, `app.reply_files`, `app.request_questions`, `app.request_types`, `app.required_by`, `app.settings_store`, `app.sla`, `app.splitting`, `app.storage`, `app.templating`, `app.ticket_service`, `app.time_zones`, `app.triage`, `app.visibility`
 - Imported by: `app.main`
 - Tests: none
@@ -1832,7 +1833,7 @@ File: `app/teams.py`
 
 - Classes: `BotDelivery`, `Unsendable`, `Withdrawn`
 - Functions: `backoff_minutes`, `can_deliver`, `can_message_requester`, `deliver_pending`, `describe_failure`, `gave_up`, `give_up`, `has_chat_with_bot`, `is_app_removed`, `is_permanent`, `link_for`, `mention_name`, `message`, `new_ticket_card`, `new_ticket_post`, `notification_card`, `notification_post`, `notifications_on`, `plain`, `portal_link`, `post_card`, `queue_new_ticket`, `queue_notification`, `queue_requester_message`, `record_failure`, `requester_message_post`, `route_for`, `send_bot`, `ticket_link`
-- Imports: `app.action_links`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.config`, `app.identity`, `app.messages`, `app.models`, `app.notifications`, `app.person_data`, `app.reactions`, `app.reply_channel`, `app.teams_conversations`
+- Imports: `app.action_links`, `app.attachments`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.config`, `app.identity`, `app.messages`, `app.models`, `app.notifications`, `app.person_data`, `app.reactions`, `app.reply_channel`, `app.teams_conversations`
 - Imported by: `app.admin_home`, `app.approval_reminders`, `app.attachment_retries`, `app.auto_close_chase`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.inbound`, `app.jobs`, `app.linked_identities`, `app.mail`, `app.reply_channel`, `app.routers.admin`, `app.ticket_emails`, `app.ticket_service`
 - Tests: `test_admin_frame.py`, `test_anonymisation.py`, `test_approval_reminders.py`, `test_attachment_retries.py`, `test_auto_close_chase.py`, `test_email_header.py`, `test_inbound_mail.py`, `test_linked_identities.py`, `test_notification_dismiss.py`, `test_outbound_mail.py`, `test_reactions.py`, `test_schema_values.py`, `test_teams.py`, `test_teams_approvals.py`, `test_teams_bot.py`, `test_teams_copy_sending.py`, `test_teams_dm.py`, `test_teams_followups.py`, `test_teams_hold.py`, `test_teams_intake.py`, `test_teams_mailbox.py`, `test_ticket_emails.py`, `test_wiring_3f.py`, `test_withdraw.py`
 
