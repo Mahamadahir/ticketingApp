@@ -12,8 +12,6 @@ VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "met
 
 # (template file name, href) -> reason. Keep empty unless a link deliberately inherits a target.
 ALLOWED: dict[tuple[str, str], str] = {
-    # Temporary: PR #501 adds hx-target="body" to this link. Remove this entry once #501 is merged.
-    ("portal_approvals.html", "/portal/{{ ticket.number }}"): "fixed by #501; remove after it merges",
 }
 
 
