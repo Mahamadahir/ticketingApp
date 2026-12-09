@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/a491c7e5b3d2_training_would_help.py",
+        "revision": "a491c7e5b3d2"
+      },
+      {
         "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
         "revision": "d7e2a9b4c615"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/c4d8e1f5a926_service_requests_no_priority.py",
         "revision": "c4d8e1f5a926"
-      },
-      {
-        "file": "migrations/versions/a7e2c4b9d153_approval_pauses_sla.py",
-        "revision": "a7e2c4b9d153"
       }
     ],
-    "count": 101,
+    "count": 102,
     "heads": [
       {
-        "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
-        "revision": "d7e2a9b4c615"
+        "file": "migrations/versions/a491c7e5b3d2_training_would_help.py",
+        "revision": "a491c7e5b3d2"
       }
     ]
   },
@@ -336,6 +336,7 @@
         "step_outbound_to",
         "step_thread_ids",
         "step_ticket_requester",
+        "step_training_flag",
         "step_vote_comment"
       ],
       "imported_by": [
@@ -1362,6 +1363,7 @@
         "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_time_zones.py",
+        "tests/test_training_tick.py",
         "tests/test_visibility.py",
         "tests/test_wiring_3f.py",
         "tests/test_worker.py"
@@ -2435,6 +2437,7 @@
         "default_note",
         "match_category",
         "read",
+        "training_words",
         "trigger_words"
       ],
       "imported_by": [
@@ -3063,7 +3066,8 @@
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py",
-        "tests/test_ticket_types.py"
+        "tests/test_ticket_types.py",
+        "tests/test_training_tick.py"
       ]
     },
     {
@@ -3692,6 +3696,7 @@
         "tests/test_tickets_rbac.py",
         "tests/test_time_zones.py",
         "tests/test_tp_cards.py",
+        "tests/test_training_tick.py",
         "tests/test_treat_as_empty.py",
         "tests/test_triage.py",
         "tests/test_visibility.py",
@@ -4272,6 +4277,7 @@
         "tests/test_split_before_triage.py",
         "tests/test_teams_approvals.py",
         "tests/test_ticket_emails.py",
+        "tests/test_training_tick.py",
         "tests/test_withdraw.py"
       ]
     },
@@ -4377,7 +4383,8 @@
         "tests/test_reports.py",
         "tests/test_reports_more.py",
         "tests/test_reports_requesters.py",
-        "tests/test_subject_access.py"
+        "tests/test_subject_access.py",
+        "tests/test_training_tick.py"
       ]
     },
     {
@@ -4936,6 +4943,7 @@
         "sla_compliance",
         "times",
         "top_requesters",
+        "training_needs",
         "volume"
       ],
       "imported_by": [
@@ -5204,7 +5212,8 @@
         "is_mailbox_request",
         "preview_resolution",
         "resolution_email_body",
-        "resolve_ticket"
+        "resolve_ticket",
+        "set_training_flag"
       ],
       "imported_by": [
         "app.auto_close_chase",
@@ -5244,7 +5253,8 @@
         "tests/test_msp_actions.py",
         "tests/test_reopening.py",
         "tests/test_resolution.py",
-        "tests/test_sla_reopen.py"
+        "tests/test_sla_reopen.py",
+        "tests/test_training_tick.py"
       ]
     },
     {
@@ -6851,6 +6861,7 @@
         "change_priority",
         "change_required_by",
         "change_status",
+        "change_training",
         "close",
         "discard_email_draft",
         "dismiss_negative_reaction",
@@ -7266,6 +7277,11 @@
           "handler": "preview_take_back",
           "method": "POST",
           "path": "/tickets/{number}/take-back-from-msp/preview"
+        },
+        {
+          "handler": "change_training",
+          "method": "POST",
+          "path": "/tickets/{number}/training"
         },
         {
           "handler": "triage",
@@ -9231,6 +9247,7 @@
         "may_self_assign",
         "may_set_due",
         "may_set_required_by",
+        "may_set_training",
         "may_triage",
         "may_view_attachment",
         "require_access",
@@ -9298,6 +9315,7 @@
         "tests/test_ticket_deletion.py",
         "tests/test_ticket_page_queries.py",
         "tests/test_ticket_thread.py",
+        "tests/test_training_tick.py",
         "tests/test_visibility.py"
       ]
     },
@@ -10103,6 +10121,7 @@
     "tests/test_tickets_rbac.py",
     "tests/test_time_zones.py",
     "tests/test_tp_cards.py",
+    "tests/test_training_tick.py",
     "tests/test_treat_as_empty.py",
     "tests/test_triage.py",
     "tests/test_unused_template_classes.py",
