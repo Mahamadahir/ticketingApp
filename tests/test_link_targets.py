@@ -20,7 +20,7 @@ ALLOWED: dict[tuple[str, str], str] = {
 class Scan(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.stack: list[tuple[str, bool]] = []  # (tag, has hx-target)
+        self.stack: list[tuple[str, bool]] = []  # (tag, has an hx-target other than body)
         self.bad: list[tuple[int, str]] = []
 
     def handle_starttag(self, tag, attrs):
@@ -30,7 +30,7 @@ class Scan(HTMLParser):
             if not own and any(t for _, t in self.stack):
                 self.bad.append((self.getpos()[0], a["href"] or ""))
         if tag not in VOID:
-            self.stack.append((tag, "hx-target" in a))
+            self.stack.append((tag, a.get("hx-target") not in (None, "body")))
 
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, -1, -1):
@@ -59,6 +59,7 @@ def test_no_template_has_a_link_that_inherits_an_hx_target():
     ('<form hx-target="main"><div><a href="/x">x</a></div></form>', 1),
     ('<form hx-target="main"><input name="q"><a href="/x">x</a></form>', 1),
     ('<form hx-target="main"><a href="/x" hx-target="body">x</a></form>', 0),
+    ('<form hx-target="body"><a href="/x">x</a></form>', 0),
     ('<form hx-target="main"><a href="/x" hx-boost="false">x</a></form>', 0),
     ('<form hx-target="main"><a href="/x" hx-get="/y">x</a></form>', 0),
     ('<form hx-target="main"></form><a href="/x">x</a>', 0),
