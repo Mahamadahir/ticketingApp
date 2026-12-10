@@ -21,6 +21,7 @@ from app.auth import get_current_user_passively, require_roles
 from app.database import get_session
 from app.feedback import feedback_for_ticket
 from app.forms import MAX_MESSAGE_LENGTH, answers_from_pairs, form_answers, optional_int
+from app.picked_address import PickRefused, address_for_pick
 from app.followers import (
     MAX_EXTERNAL_FOLLOWERS,
     InvalidEmail,
@@ -2725,15 +2726,19 @@ def split(
 def add_ticket_follower(
     number: int,
     request: Request,
-    email: str = Form(..., max_length=254),
+    email: str = Form("", max_length=254),
+    follower_object_id: str = Form("", max_length=100),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
     """Copy someone on this ticket's emails. They see it under Following in the
-    portal if they have an account."""
+    portal if they have an account. The person chosen in the directory picker comes as an object id, fetched again here (#498);
+    with none, the typed address is used as before."""
     ticket = _get_ticket(session, number, user)
     try:
-        follower = add_follower(session, ticket, email, user.email)
+        follower = add_follower(session, ticket, address_for_pick(session, user, follower_object_id, email), user.email)
+    except PickRefused as refused:
+        raise HTTPException(status_code=400, detail=str(refused))
     except InvalidEmail:
         raise HTTPException(status_code=400, detail="That is not a valid email address")
     except NeverFollowListed as listed:

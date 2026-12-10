@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_people_picker.html" import people_picker %}
 {% block title %}{{ ticket.subject }}{% endblock %}
 {% block content %}
 <div class="rq">
@@ -199,11 +200,10 @@
       {% endfor %}
     </ul>
     <form hx-post="/portal/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML" class="rq-form rq-copy">
-      <label class="field">Copy someone on updates
-        <input type="email" name="email" placeholder="colleague@example.org" required />
-      </label>
+      {{ people_picker("pp-copy", "directory_or_address", "email", "Copy someone on updates", oid_name="follower_object_id", required=True, search_url="/portal/people?outside_address=1") }}
       <div class="rq-actions"><button type="submit" class="btn">Copy this person on updates</button></div>
     </form>
+    <script src="{{ static_url('people-picker.js') }}"></script>
   </div>
   {% endif %}
 
