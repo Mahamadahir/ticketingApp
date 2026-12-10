@@ -28,7 +28,7 @@ Nothing here commits.
 from dataclasses import dataclass
 from typing import Optional
 
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app import people_directory
 from app.approvals import PENDING, current_approval
@@ -89,6 +89,29 @@ def resolve_address(text: str) -> str:
     return address
 
 
+def _adopt_directory_person(session: Session, chosen, actor: User) -> str:
+    """A person picked from the directory who already has an account that never signed in (made from a typed address, or by email
+    intake) gets the directory's object id and name on it (#515), so the account is the person: the id is the one the server just
+    fetched, never the form's. Nothing happens for a `local-` stand-in id, for an account that has an id already, for an account that
+    holds this address only as a linked one, or when another account already holds this object id (the sentence says so). Returns a
+    note for the agent, or "" when nothing was said."""
+    if chosen.object_id.startswith(people_directory.LOCAL_PREFIX):
+        return ""
+    account = person_for_address(session, chosen.mail)
+    if account is None or account.email.strip().lower() != chosen.mail.lower() or account.entra_object_id:
+        return ""
+    holder = session.exec(select(User).where(func.lower(User.entra_object_id) == chosen.object_id.lower())).first()
+    if holder is not None:
+        return f"{chosen.mail} was not linked to the directory person: another account ({holder.email}) already holds that directory id. Settle it on Admin > Users"
+    account.entra_object_id = chosen.object_id.lower()
+    placeholder = {"", account.email.strip().lower(), account.email.split("@")[0].strip().lower()}
+    if (account.display_name or "").strip().lower() in placeholder and chosen.name:
+        account.display_name = chosen.name
+    session.add(account)
+    log_action(session, actor.email, "user", account.id, "directory_id_stored", f"{chosen.mail}: Entra object id stored from the End user pick")
+    return ""
+
+
 def _refuse_if_unfit(session: Session, ticket: Ticket, new: str) -> None:
     old = ticket.requester_email.strip().lower()
     if new == old or new in addresses_of(session, old):
@@ -126,6 +149,7 @@ def change_requester(
     RequesterChangeError (a reason worded for the agent). The caller locks the ticket row first and commits after."""
     if not may_change_requester(actor, ticket, access_context(session, actor)):
         raise NotAllowed("You cannot change the end user of this ticket")
+    chosen = None
     if (object_id or "").strip():
         try:
             chosen = people_directory.resolve(session, actor, object_id, exclude_self=False, use_blocklist=False)
@@ -138,6 +162,11 @@ def change_requester(
         new = resolve_address(raw_new)
     _refuse_if_unfit(session, ticket, new)
     old = ticket.requester_email.strip()
+    notes: list[str] = []
+    if chosen is not None:
+        adopted = _adopt_directory_person(session, chosen, actor)
+        if adopted:
+            notes.append(adopted)
 
     ticket.requester_email = new
     ticket.last_requester_channel = EMAIL
@@ -151,7 +180,6 @@ def change_requester(
             remove_follower(session, ticket, follower.id, actor.email)
 
     outcome = Outcome(old=old, new=new)
-    notes: list[str] = []
     if keep_old_as_follower and not is_placeholder_address(old):
         try:
             added = add_follower(session, ticket, old, actor.email) is not None

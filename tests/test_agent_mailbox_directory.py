@@ -79,3 +79,17 @@ def test_the_block_list_still_applies_to_a_requester_found_in_the_directory(clie
     db_session.commit()
     assert agent_mailbox.NO_MAILBOX in client.get(CARD.format(world.ticket.number)).text
     assert setup(client, world, target_object_id="j1").status_code == 400 and nothing_made(db_session, world.ticket)
+
+
+def test_a_directory_failure_gives_the_same_message_for_an_account_that_has_an_object_id(client, db_session, world, directory, monkeypatch):
+    graph_world(directory, world)
+    world.alex.entra_object_id = "a1"
+    db_session.add(world.alex)
+    db_session.commit()
+
+    def broken(oid):
+        raise RuntimeError("graph down")
+
+    monkeypatch.setattr("app.graph_client.graph_client.get_user", broken)
+    card = client.get(CARD.format(world.ticket.number)).text
+    assert agent_mailbox.DIRECTORY_DOWN in card and "no mailbox in the directory" not in card
