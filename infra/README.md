@@ -300,6 +300,8 @@ condition cannot give out that role; the subscription's Owner has to.
 
 ## Teams and out-of-office (phase 2)
 
+Step by step setup and a testing checklist for all of Teams: `docs/teams-setup.md`.
+
 Four switches, all off unless set to `true` (environment variables in your shell,
 or GitHub Environment variables for the workflow; `infra/*.bicepparam` reads them):
 
@@ -343,6 +345,8 @@ read, docs/plan.md security item 4), so decide the scoping first. Without the co
 (403): requesters keep the default zone and, when every lookup in a run is refused, the job logs `status=failed`.
 
 ## Teams bot (phase 8)
+
+Step by step setup, the app package and a testing checklist: `docs/teams-setup.md`.
 
 Switch: `TEAMS_BOT_ENABLED=true` (off by default; with it off nothing about the bot is created and the route answers 404).
 It needs the public app (`DEPLOY_PUBLIC_APP=true`), which serves `POST /api/teams/messages`, and the worker for messages to
