@@ -1,4 +1,5 @@
 {# The Followers box. #}
+{% from "_people_picker.html" import people_picker %}
   {# 4. Followers (with Add follower), then Linked. #}
   <section class="card tp-card tp-box" id="box-followers" aria-labelledby="followers-heading">
     <h2 id="followers-heading">Followers</h2>
@@ -27,7 +28,7 @@
     </ul>
     {% if can_edit_followers %}
     <form class="tp-form tp-inline-add" hx-post="/tickets/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML">
-      <input type="email" name="email" placeholder="person@example.org" aria-label="Follower's email address" required />
+      {{ people_picker("pp-follower", "directory_or_address", "email", "Follower's email address", oid_name="follower_object_id", hint="Search the directory, or type an address outside it.") }}
       <button type="submit" class="btn">Add follower</button>
     </form>
     {% endif %}

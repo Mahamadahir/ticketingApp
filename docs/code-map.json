@@ -1349,6 +1349,7 @@
         "tests/test_outage_mode.py",
         "tests/test_outbound_mail.py",
         "tests/test_people_picker.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -1815,6 +1816,7 @@
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_never_follow.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_reactions.py",
@@ -3227,6 +3229,7 @@
         "app.people_directory",
         "app.permissions",
         "app.person_data",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.presence",
         "app.problem_reviews",
@@ -3637,6 +3640,7 @@
         "tests/test_pagination_and_limits.py",
         "tests/test_people_picker.py",
         "tests/test_permissions.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_portal.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
@@ -3948,6 +3952,7 @@
       "tests": [
         "tests/test_msp_mail.py",
         "tests/test_never_follow.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_requester_bell.py",
         "tests/test_teams_intake.py"
       ]
@@ -4353,6 +4358,7 @@
         "app.agent_mailbox",
         "app.approval_groups",
         "app.forwards",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.requester_change",
         "app.routers.people",
@@ -4461,6 +4467,29 @@
         "tests/test_teams_followups.py",
         "tests/test_ticket_redesign.py"
       ]
+    },
+    {
+      "classes": [
+        "PickRefused"
+      ],
+      "file": "app/picked_address.py",
+      "functions": [
+        "address_for_pick"
+      ],
+      "imported_by": [
+        "app.raising",
+        "app.routers.portal",
+        "app.routers.tickets"
+      ],
+      "imports": [
+        "app.models",
+        "app.people_directory"
+      ],
+      "module": "app.picked_address",
+      "routes": [],
+      "summary": "The address behind a choice made in the shared people picker (#498).",
+      "tables": [],
+      "tests": []
     },
     {
       "classes": [
@@ -4642,6 +4671,7 @@
         "app.models",
         "app.notification_settings",
         "app.outbox",
+        "app.picked_address",
         "app.reply_channel",
         "app.request_questions",
         "app.request_types",
@@ -5156,6 +5186,7 @@
       ],
       "imported_by": [
         "app.routers.people",
+        "app.routers.portal",
         "app.routers.tickets"
       ],
       "imports": [
@@ -6681,6 +6712,7 @@
         "app.models",
         "app.pagination",
         "app.people_directory",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.raising",
         "app.rate_limit",
@@ -6689,6 +6721,7 @@
         "app.reply_files",
         "app.request_questions",
         "app.request_types",
+        "app.requester_change",
         "app.required_by",
         "app.settings_store",
         "app.sla",
@@ -7008,6 +7041,7 @@
         "app.notifications",
         "app.pagination",
         "app.people_directory",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.presence",
         "app.problem_reviews",
@@ -10105,6 +10139,7 @@
     "tests/test_pagination_and_limits.py",
     "tests/test_people_picker.py",
     "tests/test_permissions.py",
+    "tests/test_picker_followers_raise.py",
     "tests/test_portal.py",
     "tests/test_portal_home.py",
     "tests/test_portal_mailbox.py",

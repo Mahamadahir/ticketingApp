@@ -4,6 +4,8 @@
    {{ people_picker("pp-member", "directory", "email", "Add a member", oid_name="member_object_id") }}
    <script src="{{ static_url('people-picker.js') }}" defer></script>
 
+   search_url a different search for the box (the portal's own, `/portal/people?outside_address=1`, for a requester); the default
+              is GET /people/search?mode=<mode>.
    id         unique on the page: it names the search box and its results list (`<id>-q`, `<id>-results`). Nothing else is fixed.
    mode       "directory" (Microsoft Entra ID), "directory_or_address" (Entra plus "Use {address}" for an outside address) or
               "local" (people who already have an account in this app). The search is GET /people/search?mode=...&q=..., for
@@ -15,13 +17,13 @@
               when the form takes only the address (Link two accounts: the chosen person's address goes into the field).
    The script fills the text field with the chosen address and the hidden field with the id; editing the field again clears the
    id, so the two never disagree. It listens on the document by `data-pp*` attributes, so a swapped-in picker works too. #}
-{% macro people_picker(id, mode, name, label, oid_name=None, value="", required=False, max_length=254, hint="") %}
+{% macro people_picker(id, mode, name, label, oid_name=None, value="", required=False, max_length=254, hint="", search_url="") %}
 <div class="people-picker" data-pp data-pp-mode="{{ mode }}">
   {% if oid_name %}<input type="hidden" name="{{ oid_name }}" value="" data-pp-oid />{% endif %}
   <label class="field" for="{{ id }}-q">{{ label }}
     <input type="email" id="{{ id }}-q" name="{{ name }}" value="{{ value }}" maxlength="{{ max_length }}" autocomplete="off"
            {% if required %}required{% endif %} data-pp-q aria-controls="{{ id }}-results"
-           hx-get="/people/search?mode={{ mode }}" hx-params="none" hx-trigger="input changed delay:300ms, search"
+           hx-get="{{ search_url or ('/people/search?mode=' ~ mode) }}" hx-params="none" hx-trigger="input changed delay:300ms, search"
            hx-target="#{{ id }}-results" hx-swap="innerHTML" hx-sync="this:replace" />
     {% if hint %}<span class="field-hint">{{ hint }}</span>{% endif %}
   </label>
