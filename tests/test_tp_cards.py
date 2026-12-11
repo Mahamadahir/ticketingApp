@@ -9,6 +9,7 @@ from app.ticket_actions import CARDS
 from app.settings_store import MSP_ADDRESS, set_setting
 from tests.conftest import create_team, escalatable, login_as, set_role
 from tests.test_agent_mailbox import fake_exchange, world  # noqa: F401  (fixtures)
+from tests.test_agent_mailbox_stop import make, turn_on
 from tests.test_mailbox_changes import failed_start
 from tests.test_resolution import dev_mail  # noqa: F401  (a fixture)
 from tests.test_sla import triaged_ticket
@@ -89,6 +90,18 @@ def mailbox_request(client, db_session, request):
     return request.getfixturevalue("world").ticket  # the fixture makes its own team, so only this state asks for it
 
 
+def mailbox_change_on(client, db_session, request):
+    world = request.getfixturevalue("world")
+    turn_on(db_session, make(db_session, world.ticket))
+    return world.ticket
+
+
+def mailbox_change_scheduled(client, db_session, request):
+    world = request.getfixturevalue("world")
+    make(db_session, world.ticket)
+    return world.ticket
+
+
 # card -> (a state that offers it, text its form carries). The mailbox card is drawn with its kind chosen (`&kind=forwarding`).
 STATES = {
     "email": (triaged, "/email/preview"),
@@ -110,6 +123,8 @@ STATES = {
     "mbx_retry": (failed_mailbox_change, 'action="/tickets/{n}/mailbox/try-again"'),
     "mbx_done": (failed_mailbox_change, 'action="/tickets/{n}/mailbox/done-by-hand"'),
     "mbx_cancel": (failed_mailbox_change, 'action="/tickets/{n}/mailbox/cancel"'),
+    "mbx_stop": (mailbox_change_on, 'action="/tickets/{n}/mailbox/stop"'),
+    "mbx_drop": (mailbox_change_scheduled, 'action="/tickets/{n}/mailbox/drop"'),
     "mailbox": (mailbox_request, 'action="/tickets/{n}/mailbox/set-up"'),
     "review": (problem, 'action="/tickets/{n}/review"'),
 }

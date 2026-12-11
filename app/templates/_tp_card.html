@@ -52,6 +52,7 @@
   {% elif card == "msp" %}{% include "_tp_cards/msp.html" %}
   {% elif card == "takeback" %}{% include "_tp_cards/takeback.html" %}
   {% elif card in ("mbx_retry", "mbx_done", "mbx_cancel") %}{% include "_tp_cards/mbx.html" %}
+  {% elif card in ("mbx_stop", "mbx_drop") %}{% include "_tp_cards/mbx_end.html" %}
   {% elif card == "mailbox" %}{% include "_tp_cards/mailbox.html" %}
   {% elif card == "review" %}{% include "_tp_cards/review.html" %}
   {% elif card == "link" %}{% include "_tp_cards/link.html" %}

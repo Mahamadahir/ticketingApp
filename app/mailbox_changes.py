@@ -1057,24 +1057,36 @@ def cancel(session: Session, change: MailboxChange, actor: User, now: Optional[d
     record_event(session, ticket, EVENT_CANCELLED, actor.email, to_value=change.kind, detail="by an agent")
     others = _others(session, ticket, change)
     if others:  # one of several changes on the request: say which was dropped; the others carry on and settle the request
-        word = KIND_WORDS.get(change.kind, change.kind)
         _resolve(session, ticket, _cancelled_part_note(session, change, others), actor, others)
-        body = render_template(
-            session, "mailbox_part_cancelled_requester", {**ticket_values(ticket), "kind": word}
-        ).body
     else:
         _resolve(session, ticket, "This request was cancelled by IT Support. Nothing was changed on the mailbox.", actor)
-        body = render_template(session, "mailbox_cancelled_requester", ticket_values(ticket)).body
-    record_notice(session, ticket, body)
+    _tell_cancelled(session, ticket, change, others)
 
 
 # ---- What the requester can do (the portal, #309) -------------------------------------------------------------------
 
 
-def cancel_by_requester(session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None) -> None:
+def _by(reason: Optional[str], requester_wording: str) -> str:
+    """The audit and event wording: the requester's own, or, when an agent acts on the ticket page (#517, `reason` given), that and why."""
+    return requester_wording if reason is None else f"by an agent: {reason}"
+
+
+def _tell_cancelled(session: Session, ticket: Ticket, change: MailboxChange, others: list[MailboxChange]) -> None:
+    """Emails the requester that an agent dropped a change before it started (the requester's own cancel needs none, they did it)."""
+    if others:
+        body = render_template(session, "mailbox_part_cancelled_requester", {**ticket_values(ticket), "kind": KIND_WORDS.get(change.kind, change.kind)}).body
+    else:
+        body = render_template(session, "mailbox_cancelled_requester", ticket_values(ticket)).body
+    record_notice(session, ticket, body)
+
+
+def cancel_by_requester(
+    session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None,
+) -> None:
     """The requester cancels before the start: the change is dropped and the request resolved with a note. Refused once the start
     time has come (the job may be making it right now: stop it after it starts instead). The caller has checked that the actor is
-    the requester. Does not commit."""
+    the requester. With a `reason` an agent does it from the ticket page (#517): the same effect, the reason on the event and the
+    audit entry, and the requester is emailed (they did not do it). Does not commit."""
     now = now or utcnow()
     change = _locked(session, change)
     if change.state != MAILBOX_SCHEDULED or _aware(change.starts_at) <= now:
@@ -1084,16 +1096,22 @@ def cancel_by_requester(session: Session, change: MailboxChange, actor_email: st
         raise MailboxChangeError("This request is waiting for approval: withdraw the request instead (#311)")
     change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
     session.add(change)
-    _audit(session, actor_email, change, "cancelled", "by the requester before the start")
-    record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail="by the requester")
+    _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start"))
+    record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail=_by(reason, "by the requester"))
     others = _others(session, ticket, change)
-    note = _cancelled_part_note(session, change, others) if others else "You cancelled this request before it started, so nothing was changed."
+    mine = "You cancelled this request before it started, so nothing was changed." if reason is None else (
+        "This request was cancelled by IT Support before it started, so nothing was changed."
+    )
+    note = _cancelled_part_note(session, change, others) if others else mine
     _resolve(session, ticket, note, None, others)
+    if reason is not None:
+        _tell_cancelled(session, ticket, change, others)
 
 
-def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None) -> None:
+def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None) -> None:
     """The requester stops a change that is on: its end becomes now, and the worker's next run removes it (and tells both people).
-    Refused unless it is active. Does not commit."""
+    Refused unless it is active. With a `reason` an agent does it from the ticket page (#517): the reason goes on the event and the
+    audit entry. Does not commit."""
     now = now or utcnow()
     change = _locked(session, change)
     if change.state != MAILBOX_ACTIVE:
@@ -1101,18 +1119,21 @@ def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Opt
     ticket = session.get(Ticket, change.ticket_id)
     change.ends_at, change.next_attempt_at, change.updated_at = min(_aware(change.ends_at), now), None, now
     session.add(change)
-    _audit(session, actor_email, change, "stop_now", "the end time was brought forward to now")
-    record_event(session, ticket, EVENT_STOPPED_EARLY, actor_email, to_value=change.kind)
+    _audit(session, actor_email, change, "stop_now", "the end time was brought forward to now" + ("" if reason is None else f", by an agent: {reason}"))
+    record_event(session, ticket, EVENT_STOPPED_EARLY, actor_email, to_value=change.kind, detail=None if reason is None else _by(reason, ""))
 
 
 # ---- The requester acts on the whole request (#397) ----------------------------------------------------------------------
 
 
-def cancel_request_by_requester(session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None) -> int:
+def cancel_request_by_requester(
+    session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None,
+) -> int:
     """The requester cancels the request before it starts (#397): every change on it that has not started is dropped as one action,
     and the request is resolved with one note. Refused (nothing changed) when no change can be cancelled, or when the request is
     waiting for approval (withdraw it instead). Returns how many were cancelled. A change that is already on is left for Stop now.
-    The caller has checked that the actor is the requester. Does not commit."""
+    The caller has checked that the actor is the requester. With a `reason` an agent does it (#517), as `cancel_by_requester`.
+    Does not commit."""
     now = now or utcnow()
     changes = [_locked(session, c) for c in changes_for_ticket(session, ticket)]
     waiting = [c for c in changes if c.state == MAILBOX_SCHEDULED and _aware(c.starts_at) > now]
@@ -1123,24 +1144,57 @@ def cancel_request_by_requester(session: Session, ticket: Ticket, actor_email: s
     for change in waiting:
         change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
         session.add(change)
-        _audit(session, actor_email, change, "cancelled", "by the requester before the start")
-        record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail="by the requester")
+        _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start"))
+        record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail=_by(reason, "by the requester"))
     session.flush()
     remaining = [c for c in changes if c.state != MAILBOX_CANCELLED]
-    note = "You cancelled this request before it started, so nothing was changed."
+    note = "You cancelled this request before it started, so nothing was changed." if reason is None else (
+        "This request was cancelled by IT Support before it started, so nothing was changed."
+    )
     made = [c for c in remaining if c.applied_at is not None]
     if made:
         note = "The part of this request that had not started was cancelled. " + _applied_note(session, made[0], made[1:]) + "."
     _resolve(session, ticket, note, None, remaining)
+    if reason is not None:
+        if remaining:  # some part carries on: say which parts were dropped, one email each
+            for change in waiting:
+                _tell_cancelled(session, ticket, change, remaining)
+        else:
+            _tell_cancelled(session, ticket, waiting[0], [])
     return len(waiting)
 
 
-def stop_request_now(session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None) -> int:
+def stop_request_now(session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None) -> int:
     """The requester stops the request while it is on (#397): every change on it that is on has its end brought forward to now, as one
     action (`stop_now` for each), and the worker's next run removes them. Refused when none is on. Returns how many. Does not commit."""
     active = [c for c in changes_for_ticket(session, ticket) if c.state == MAILBOX_ACTIVE]
     if not active:
         raise MailboxChangeError("This change is not on, so there is nothing to stop")
     for change in active:
-        stop_now(session, change, actor_email, now)
+        stop_now(session, change, actor_email, now, reason)
     return len(active)
+
+
+# ---- What an agent can do on the ticket page (#517) -----------------------------------------------------------------
+
+
+def stoppable(session: Session, ticket: Ticket) -> list[MailboxChange]:
+    """The changes on this ticket an agent can Stop now: the ones that are on."""
+    return [c for c in changes_for_ticket(session, ticket) if c.state == MAILBOX_ACTIVE]
+
+
+def cancellable(session: Session, ticket: Ticket, now: Optional[datetime] = None) -> list[MailboxChange]:
+    """The changes on this ticket an agent can Cancel: scheduled and not yet started, and not while the request waits for approval
+    (that is withdrawn or declined instead). The same rule as `cancel_request_by_requester`, which decides again under the lock."""
+    now = now or utcnow()
+    if ticket.status == TicketStatus.AWAITING_APPROVAL:
+        return []
+    return [c for c in changes_for_ticket(session, ticket) if c.state == MAILBOX_SCHEDULED and _aware(c.starts_at) > now]
+
+
+def describe_change(session: Session, change: MailboxChange) -> str:
+    """One change in words for the agent's confirm question: "forwarding of Sam Lee's mail to Mia Katib"."""
+    target, owner = _name(session, change.target_address), _name(session, change.owner_address)
+    if change.kind == "forwarding":
+        return f"forwarding of {owner}'s mail to {target}"
+    return f"{KIND_WORDS.get(change.kind, change.kind)} for {target} on {owner}'s mailbox"
