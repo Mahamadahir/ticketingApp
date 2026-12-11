@@ -1057,15 +1057,10 @@ def cancel(session: Session, change: MailboxChange, actor: User, now: Optional[d
     record_event(session, ticket, EVENT_CANCELLED, actor.email, to_value=change.kind, detail="by an agent")
     others = _others(session, ticket, change)
     if others:  # one of several changes on the request: say which was dropped; the others carry on and settle the request
-        word = KIND_WORDS.get(change.kind, change.kind)
         _resolve(session, ticket, _cancelled_part_note(session, change, others), actor, others)
-        body = render_template(
-            session, "mailbox_part_cancelled_requester", {**ticket_values(ticket), "kind": word}
-        ).body
     else:
         _resolve(session, ticket, "This request was cancelled by IT Support. Nothing was changed on the mailbox.", actor)
-        body = render_template(session, "mailbox_cancelled_requester", ticket_values(ticket)).body
-    record_notice(session, ticket, body)
+    _tell_cancelled(session, ticket, change, others)
 
 
 # ---- What the requester can do (the portal, #309) -------------------------------------------------------------------
@@ -1161,7 +1156,11 @@ def cancel_request_by_requester(
         note = "The part of this request that had not started was cancelled. " + _applied_note(session, made[0], made[1:]) + "."
     _resolve(session, ticket, note, None, remaining)
     if reason is not None:
-        _tell_cancelled(session, ticket, waiting[0], remaining)
+        if remaining:  # some part carries on: say which parts were dropped, one email each
+            for change in waiting:
+                _tell_cancelled(session, ticket, change, remaining)
+        else:
+            _tell_cancelled(session, ticket, waiting[0], [])
     return len(waiting)
 
 

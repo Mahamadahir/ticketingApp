@@ -4,6 +4,9 @@
 {% set mbx_path = "stop" if mbx_stopping else "drop" %}
 <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/{{ mbx_path }}" hx-post="/tickets/{{ ticket.number }}/mailbox/{{ mbx_path }}" hx-target="main" hx-swap="innerHTML">
   {% if card_error %}<p class="error" role="alert">{{ card_error }}</p>{% endif %}
+  {% if not mbx_list %}
+  <p class="note">{{ "Nothing is on now, so there is nothing to stop." if mbx_stopping else "Nothing is waiting to start, so there is nothing to cancel." }}</p>
+  {% else %}
   {% if mbx_list|length == 1 %}
   <p><strong>{{ "Stop" if mbx_stopping else "Cancel" }} {{ mbx_list[0] }}{{ " now" if mbx_stopping }}?</strong></p>
   {% else %}
@@ -19,4 +22,5 @@
     <textarea name="reason" rows="2" required>{{ card_values.get('reason', '') }}</textarea>
   </label>
   <button type="submit" class="btn btn-primary">{{ "Yes, stop it now" if mbx_stopping else "Yes, cancel it" }}</button>
+  {% endif %}
 </form>

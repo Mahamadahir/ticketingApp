@@ -151,6 +151,20 @@ def test_cancel_drops_every_change_that_has_not_started(client, db_session, worl
     assert len(events_of(db_session, world.ticket, "mailbox_change_cancelled")) == 2
 
 
+def test_a_resolved_ticket_with_a_change_still_on_can_be_stopped_and_one_not_started_cancelled(client, db_session, world, dev_mail):
+    on = turn_on(db_session, make(db_session, world.ticket))
+    world.ticket.status = TicketStatus.RESOLVED  # as after a start: the request is resolved, the change still runs
+    db_session.add(world.ticket)
+    db_session.commit()
+    assert post(client, world, "stop").status_code == 200
+    assert reload(db_session, on).ends_at <= now()
+    later_change = make(db_session, world.ticket, starts_in=timedelta(days=1), target="bee@example.com")
+    assert post(client, world, "drop").status_code == 200
+    assert reload(db_session, later_change).state == "cancelled"
+    db_session.refresh(world.ticket)
+    assert world.ticket.status == TicketStatus.RESOLVED
+
+
 # ---- Who may ----------------------------------------------------------------------------------------------------------------
 
 
