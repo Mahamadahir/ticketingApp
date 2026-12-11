@@ -2663,9 +2663,11 @@
         "cancel",
         "cancel_by_requester",
         "cancel_request_by_requester",
+        "cancellable",
         "change_for_ticket",
         "changes_for_ticket",
         "create_mailbox_change",
+        "describe_change",
         "done_by_hand",
         "drop_unstarted",
         "failed_change_for_ticket",
@@ -2682,6 +2684,7 @@
         "schedule_ticket",
         "stop_now",
         "stop_request_now",
+        "stoppable",
         "tell_owners_set_up",
         "try_again",
         "utcnow",
@@ -2724,6 +2727,7 @@
       "tables": [],
       "tests": [
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_stop.py",
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
@@ -3562,6 +3566,7 @@
         "tests/test_agent_mailbox.py",
         "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
+        "tests/test_agent_mailbox_stop.py",
         "tests/test_agent_signature.py",
         "tests/test_anonymisation.py",
         "tests/test_approval_bell.py",
@@ -4277,6 +4282,7 @@
         "tests/test_action_links.py",
         "tests/test_agent_mailbox.py",
         "tests/test_agent_mailbox_multi.py",
+        "tests/test_agent_mailbox_stop.py",
         "tests/test_agent_signature.py",
         "tests/test_approval_reminders.py",
         "tests/test_auto_close_chase.py",
@@ -6973,8 +6979,10 @@
         "link",
         "list_tickets",
         "mailbox_cancel",
+        "mailbox_cancel_scheduled",
         "mailbox_done_by_hand",
         "mailbox_set_up",
+        "mailbox_stop_now",
         "mailbox_try_again",
         "mention_candidates",
         "msp_forward",
@@ -7224,9 +7232,19 @@
           "path": "/tickets/{number}/mailbox/done-by-hand"
         },
         {
+          "handler": "mailbox_cancel_scheduled",
+          "method": "POST",
+          "path": "/tickets/{number}/mailbox/drop"
+        },
+        {
           "handler": "mailbox_set_up",
           "method": "POST",
           "path": "/tickets/{number}/mailbox/set-up"
+        },
+        {
+          "handler": "mailbox_stop_now",
+          "method": "POST",
+          "path": "/tickets/{number}/mailbox/stop"
         },
         {
           "handler": "mailbox_try_again",
@@ -10055,6 +10073,7 @@
     "tests/test_agent_mailbox.py",
     "tests/test_agent_mailbox_directory.py",
     "tests/test_agent_mailbox_multi.py",
+    "tests/test_agent_mailbox_stop.py",
     "tests/test_agent_signature.py",
     "tests/test_anonymisation.py",
     "tests/test_approval_bell.py",

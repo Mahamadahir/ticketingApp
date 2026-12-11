@@ -1,0 +1,22 @@
+{# Stop now / Cancel a mailbox change (#517): the question is the confirm step; the reason is required and goes on the ticket and in the audit log. #}
+{% set mbx_stopping = card == "mbx_stop" %}
+{% set mbx_list = mbx_stop if mbx_stopping else mbx_drop %}
+{% set mbx_path = "stop" if mbx_stopping else "drop" %}
+<form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/{{ mbx_path }}" hx-post="/tickets/{{ ticket.number }}/mailbox/{{ mbx_path }}" hx-target="main" hx-swap="innerHTML">
+  {% if card_error %}<p class="error" role="alert">{{ card_error }}</p>{% endif %}
+  {% if mbx_list|length == 1 %}
+  <p><strong>{{ "Stop" if mbx_stopping else "Cancel" }} {{ mbx_list[0] }}{{ " now" if mbx_stopping }}?</strong></p>
+  {% else %}
+  <p><strong>{{ "Stop these changes now?" if mbx_stopping else "Cancel these changes?" }}</strong></p>
+  <ul>{% for line in mbx_list %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if mbx_stopping %}
+  <p class="note">The end becomes now. The worker removes it within a minute or so and tells both people that it has stopped.</p>
+  {% else %}
+  <p class="note">It has not started, so nothing was changed in Exchange. The request is resolved as cancelled and the requester is emailed that nothing was changed.</p>
+  {% endif %}
+  <label>Why <span class="field-hint">(required; it goes on the ticket and in the audit log, the requester does not see it)</span>
+    <textarea name="reason" rows="2" required>{{ card_values.get('reason', '') }}</textarea>
+  </label>
+  <button type="submit" class="btn btn-primary">{{ "Yes, stop it now" if mbx_stopping else "Yes, cancel it" }}</button>
+</form>

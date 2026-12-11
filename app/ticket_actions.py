@@ -68,6 +68,9 @@ CARDS: dict[str, tuple[str, str]] = {
     "mbx_retry": ("Try the mailbox change again", "retrying the mailbox change"),
     "mbx_done": ("Mailbox change done by hand", "settling the mailbox change by hand"),
     "mbx_cancel": ("Cancel the mailbox change", "cancelling the mailbox change"),
+    # An agent ends a change that is on, or drops one that has not started (#517)
+    "mbx_stop": ("Stop the mailbox change now", "stopping the mailbox change"),
+    "mbx_drop": ("Cancel the scheduled mailbox change", "cancelling the scheduled mailbox change"),
     # Setting one up for a request that arrived by email or Teams (app/agent_mailbox.py, #364)
     "mailbox": ("Set up mailbox change", "setting up a mailbox change"),
     # A problem's Next review (app/problem_reviews.py, #424)
@@ -99,6 +102,8 @@ def action_chips(
     mailbox_phase: Optional[str] = None,  # "start" or "removal" when a scheduled mailbox change on this ticket failed for good
     can_mailbox: bool = False,  # a triaged Service Request with no live mailbox change (app/agent_mailbox.py card_offered)
     can_review: bool = False,  # a triaged, unfinished problem (app/problem_reviews.py review_offered)
+    mailbox_can_stop: bool = False,  # a mailbox change on this ticket is on (#517)
+    mailbox_can_drop: bool = False,  # a mailbox change on this ticket is scheduled and has not started (#517)
 ) -> Chips:
     chips = Chips()
     if can_work and triaged:  # email to the requester is unavailable before triage (app/messages.py)
@@ -112,6 +117,10 @@ def action_chips(
         chips.row.append(Chip("mbx_done", "Done by hand"))
         if mailbox_phase == "start":
             chips.row.append(Chip("mbx_cancel", "Cancel change"))
+    if can_work and mailbox_can_stop:
+        chips.row.append(Chip("mbx_stop", "Stop mailbox change"))
+    if can_work and mailbox_can_drop:
+        chips.row.append(Chip("mbx_drop", "Cancel mailbox change"))
     if not can_work:
         if can_triage:
             # Any agent can triage an untriaged ticket they can see (visibility.may_triage), without working it.
