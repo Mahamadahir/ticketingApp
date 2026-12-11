@@ -2603,7 +2603,11 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     picker and script are the portal's (`_mailbox_rows.html`, static/mailbox-form.js). `check` is the check page's content: the requests
     the rows would make, with the warnings."""
     form = agent_mailbox.AgentMailboxForm()
-    requester = agent_mailbox.requester_person(session, user, ticket)
+    no_mailbox = agent_mailbox.NO_MAILBOX
+    try:
+        requester = agent_mailbox.requester_person(session, user, ticket)
+    except people_directory.DirectoryUnavailable:  # the directory could not be asked: not the same as "no mailbox"
+        requester, no_mailbox = None, agent_mailbox.DIRECTORY_DOWN
     if values:  # a refusal or the check page: keep what was typed, row by row
         rows = agent_mailbox.read_rows(values)
         first, form.more = rows[0], rows[1:]
@@ -2622,7 +2626,7 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     return {
         "form": form, "rows": form.rows(), "blank": blank, "family": family, "requester": requester, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
         "quarter_times": portal_mailbox.QUARTER_TIMES, "max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
-        "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": agent_mailbox.NO_MAILBOX, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
+        "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": no_mailbox, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
     }
 
 

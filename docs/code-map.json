@@ -294,6 +294,7 @@
       "tables": [],
       "tests": [
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
         "tests/test_sla_targets.py"
       ]
@@ -3559,6 +3560,7 @@
         "tests/test_admin_system_log_pages.py",
         "tests/test_admin_users_page.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
         "tests/test_agent_signature.py",
         "tests/test_anonymisation.py",
@@ -3666,6 +3668,7 @@
         "tests/test_request_types.py",
         "tests/test_requester_bell.py",
         "tests/test_requester_change.py",
+        "tests/test_requester_change_adopts_id.py",
         "tests/test_required_by.py",
         "tests/test_resolution.py",
         "tests/test_return_state.py",
@@ -4339,6 +4342,7 @@
     {
       "classes": [
         "DirectoryError",
+        "DirectoryUnavailable",
         "Person"
       ],
       "file": "app/people_directory.py",
@@ -7704,6 +7708,7 @@
         "tests/test_admin_request_types_page.py",
         "tests/test_admin_settings.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
         "tests/test_approval_inactive.py",
         "tests/test_approval_reminders.py",
@@ -10048,6 +10053,7 @@
     "tests/test_admin_system_log_pages.py",
     "tests/test_admin_users_page.py",
     "tests/test_agent_mailbox.py",
+    "tests/test_agent_mailbox_directory.py",
     "tests/test_agent_mailbox_multi.py",
     "tests/test_agent_signature.py",
     "tests/test_anonymisation.py",
@@ -10164,6 +10170,7 @@
     "tests/test_request_types.py",
     "tests/test_requester_bell.py",
     "tests/test_requester_change.py",
+    "tests/test_requester_change_adopts_id.py",
     "tests/test_required_by.py",
     "tests/test_resolution.py",
     "tests/test_return_state.py",
