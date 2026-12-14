@@ -16,9 +16,11 @@
           <p class="tp-file-meta muted small">{{ f.attachment.size|file_size }} &middot; {% if f.attachment.display_name %}Arrived as {{ f.attachment.filename }} &middot; {% endif %}{{ f.who }} &middot; {{ f.attachment.created_at|local_time }}{% if f.copies > 1 %} &middot; sent {{ f.copies }} times{% endif %}</p>
         </div>
         <span class="tp-factions">
+            {% if opens_in_browser(f.attachment) %}
             <a class="icon-btn tp-pencil" href="/attachments/{{ f.attachment.id }}" hx-boost="false" target="_blank" rel="noopener" aria-label="View {{ f.name }}" title="View">
               <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
             </a>
+            {% endif %}
             <a class="icon-btn tp-pencil" href="/attachments/{{ f.attachment.id }}?download=1" hx-boost="false" aria-label="Download {{ f.name }}" title="Download">
               <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>
             </a>
@@ -28,7 +30,7 @@
       </li>
   {% endmacro %}
 
-  {# 5. Attachments: every file on the ticket, newest first. View shows a picture in the browser (anything else downloads);
+  {# 5. Attachments: every file on the ticket, newest first. View (the eye) shows only for a picture or a PDF, which the browser can show (anything else has only Download);
      Rename changes only the shown name and records it; nothing is ever deleted here. #}
   <section class="card tp-card tp-box" id="box-files" aria-labelledby="files-heading">
     <h2 id="files-heading">Attachments</h2>
