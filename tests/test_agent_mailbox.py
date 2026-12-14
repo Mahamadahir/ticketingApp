@@ -133,7 +133,7 @@ def test_the_card_has_a_one_line_intro_the_rest_in_a_details_and_one_label_style
         card = client.get(f"/tickets/{world.ticket.number}?action=mailbox&kind={kind}").text
         assert len(re.findall(r'<details class="page-help"', card)) == 1 and "How this card works" in card
         intro, _, rest = card.partition("How this card works")
-        assert "Set up for the requester without an approval: say below how you confirmed it." in intro
+        assert "Set up without an approval: say below how you confirmed it." in intro
         assert "Add a change for each person or time" in rest and "Add a change for each person or time" not in intro
         assert "class=\"mb-label\"" not in card and "mb-field" not in card and "mb-agent" not in card
         assert '<div class="form-grid mb-grid">' in card and 'class="field field-wide mb-picker"' in card
@@ -219,8 +219,8 @@ def test_the_sla_clock_starts_at_a_later_start_time(client, db_session, world):
     assert ticket.due_on == change.starts_at.date()
 
 
-def test_the_mailbox_is_always_the_requesters_whatever_is_posted(client, db_session, world):
-    assert setup(client, world, owner_object_id=oid(world.bee), owner_name="Bee Owner").status_code == 200  # a posted owner is ignored
+def test_the_mailbox_is_the_requesters_unless_an_owner_is_picked(client, db_session, world):
+    assert setup(client, world, owner_name="Bee Owner").status_code == 200  # a name alone means nothing: only a picked id counts (#517)
     (mine,) = changes_of(db_session, world.ticket)
     assert mine.owner_address == REQUESTER
     other = request_ticket(db_session, world.team, requester=BEE)  # another ticket: its requester's mailbox

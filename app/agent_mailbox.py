@@ -67,9 +67,14 @@ class ConfirmAccess(MailboxFormError):
     """Everything else is fine but the access has not been confirmed: the warning is shown in the card."""
 
 
+_CARD_FIELDS = ("whose", "owner_object_id", "owner_name")  # the portal form's owner fields: on the card, not on a row
+
+
 @dataclass
 class AgentRow(ForwardingForm):
-    """One row of the card, as typed (strings), so a refusal can show it again. `whose` is unused: the owner is always picked."""
+    """One row of the card, as typed (strings), so a refusal can show it again. A row has no owner of its own: the mailbox is one for the
+    whole card, `AgentMailboxForm.owner_object_id`. The inherited `whose`, `owner_object_id` and `owner_name` of the portal's form are
+    never read from a row (`AgentMailboxForm.rows` leaves them blank)."""
 
     kind: str = FORWARDING
 
@@ -77,7 +82,8 @@ class AgentRow(ForwardingForm):
 @dataclass
 class AgentMailboxForm(AgentRow):
     """What the card holds: the first row (this object's own fields, which is all a one-row form is), `more` rows after it (#397), and the
-    note, which applies to every request the rows make."""
+    note, which applies to every request the rows make. `owner_object_id` (inherited) is whose mailbox, picked with the people picker
+    (#517): blank means the requester. It is only an id, fetched again by `_owner` (the block list applies) and never trusted."""
 
     note: str = ""  # how the agent confirmed the request: required
     confirmed: bool = False  # the red confirmation of access was given
@@ -85,7 +91,7 @@ class AgentMailboxForm(AgentRow):
     more: list = field(default_factory=list)
 
     def rows(self) -> list[AgentRow]:
-        first = AgentRow(**{f.name: getattr(self, f.name) for f in fields(AgentRow)})
+        first = AgentRow(**{f.name: getattr(self, f.name) for f in fields(AgentRow) if f.name not in _CARD_FIELDS})
         return [first, *self.more]
 
 
@@ -93,7 +99,7 @@ def fingerprint(form: AgentMailboxForm) -> str:
     """What the warning was shown for: for every row, the kind, the two people and the times. The confirm button posts it
     back, and the server accepts `confirmed` only when the form still has the same values, so changing a row after the warning asks
     again."""
-    parts = []
+    parts = [(form.owner_object_id or "").strip().lower(), "|"]  # whose mailbox: changing the owner after the warning asks again
     for row in form.rows():
         parts.extend((
             row.kind, row.target_object_id.strip().lower(),
@@ -164,9 +170,20 @@ NO_MAILBOX = "The requester has no mailbox in the directory, so there is nothing
 DIRECTORY_DOWN = "The directory could not be asked just now. Try again."
 
 
-def _owner(session: Session, agent: User, ticket: Ticket) -> Person:
-    """Whose mailbox: always the ticket's requester's (#397), never anything posted. Raises OwnerRefused when the requester does not
-    resolve to a person with a mailbox."""
+def _owner(session: Session, agent: User, ticket: Ticket, form: Optional[AgentMailboxForm] = None) -> Person:
+    """Whose mailbox: the requester's, or (#517) the person the agent picked, as an object id fetched again now (the block list applies,
+    and a person with no mailbox or outside the organisation is refused, as for every picked person). Nothing but the id is read from
+    the form. Raises OwnerRefused."""
+    picked = (form.owner_object_id if form is not None else "").strip()
+    if not picked and form is not None and form.owner_name.strip():  # something typed in the picker's box, but nobody chosen from the list
+        raise OwnerRefused("Choose the mailbox owner from the search results, or clear the box to use the requester")
+    if picked:
+        try:
+            return resolve(session, agent, picked, exclude_self=False)
+        except DirectoryUnavailable:
+            raise OwnerRefused(DIRECTORY_DOWN)
+        except DirectoryError as error:
+            raise OwnerRefused(_owner_words(str(error)))
     try:
         requester = requester_person(session, agent, ticket)
     except DirectoryUnavailable:
@@ -248,7 +265,7 @@ def prepare(session: Session, agent: User, ticket: Ticket, form: AgentMailboxFor
     fixed = ticket_family(session, ticket)
     if fixed is not None and families != {fixed}:
         raise MailboxFormError(f"This request is for {'forwarding' if fixed == 'forwarding' else 'mailbox access'}: set up that kind on it")
-    requester = _owner(session, agent, ticket)  # the one mailbox of the card: the requester's, whatever was posted
+    requester = _owner(session, agent, ticket, form)  # the one mailbox of the card: the requester's, or the person picked (fetched again)
     people = []
     for number, row in enumerate(rows, 1):
         try:
@@ -429,19 +446,26 @@ def form_from_lists(values: dict, note: str = "", confirmed: bool = False, confi
     """The card's form from what it posted: the first row is the form itself, the rest are `more`."""
     rows = read_rows(values)
     first = rows[0]
+    typed = values.get("owner_email") or ""
+    picked = values.get("owner_object_id") or ""
+    if isinstance(picked, list):
+        picked = next((str(v) for v in picked if str(v).strip()), "")
     return AgentMailboxForm(
-        **{f.name: getattr(first, f.name) for f in fields(AgentRow)}, note=note, confirmed=confirmed, confirm_token=confirm_token, more=rows[1:],
+        **{f.name: getattr(first, f.name) for f in fields(AgentRow) if f.name not in _CARD_FIELDS}, note=note, confirmed=confirmed,
+        confirm_token=confirm_token, more=rows[1:], owner_object_id=str(picked)[:MAX_FIELD].strip(),
+        owner_name=str(typed)[:MAX_FIELD].strip() if not str(picked).strip() else "",
     )
 
 
-def check_view(prepared: Prepared) -> dict:
+def check_view(prepared: Prepared, requester_addresses: set[str]) -> dict:
     """What the check shows in the card: for each request the rows make (a part of the ticket, when there are several), whose mailbox
     and when, and who gets what; and the confirmations to give."""
     zone = prepared.zone
     return {
         "groups": [
             {
-                "owner": g.owner, "start": "now" if g.times.starts_now else format_moment(g.times.starts_at, zone),
+                "owner": g.owner, "owner_is_other": g.owner.mail.strip().lower() not in requester_addresses,
+                "start": "now" if g.times.starts_now else format_moment(g.times.starts_at, zone),
                 "end": format_moment(g.times.ends_at, zone),
                 "rows": [
                     {"number": r.number, "person": r.person, "what": " and ".join(ACCESS_LABELS.get(k, "Forward mail") for k in r.kinds)}
