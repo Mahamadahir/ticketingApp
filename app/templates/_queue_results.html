@@ -19,7 +19,7 @@
       <table class="table queue-table">
         <thead>
           <tr>
-            <th scope="col"><span class="sr-only">Select</span></th>
+            <th scope="col"><input type="checkbox" data-tick-all aria-label="Select all tickets on this page" /></th>
             {{ sort_header("Ticket", "number", sort, direction, header_link, results_id, sorts["number"][1]) }}
             {{ sort_header("Priority", "priority", sort, direction, header_link, results_id, sorts["priority"][1]) }}
             {{ sort_header("Status", "updated", sort, direction, header_link, results_id, sorts["updated"][1]) }}
