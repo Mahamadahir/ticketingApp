@@ -157,3 +157,68 @@ def test_the_line_goes_once_every_such_type_has_a_team_or_is_on(db_session):
     assert len(attention(db_session)) == 1  # the other still waits
     update_request_type(db_session, second, second.name, second.description, None, 51, False, defaults=TypeDefaults(team.id, category.id))
     assert attention(db_session) == []
+
+
+# ---- The rename (#526) ----------------------------------------------------------------------------------------------
+
+RENAME_PATH = Path(__file__).resolve().parent.parent / "migrations" / "versions" / "d7b2e4a9c316_rename_mailbox_request_types.py"
+rename_spec = importlib.util.spec_from_file_location("rename_mailbox_types", RENAME_PATH)
+rename = importlib.util.module_from_spec(rename_spec)
+rename_spec.loader.exec_module(rename)
+
+
+def run_rename(db_session, direction):
+    with Operations.context(MigrationContext.configure(db_session.connection())):
+        getattr(rename, direction)()
+    db_session.expire_all()
+
+
+def names(db_session):
+    return [r.name for r in mailbox_types(db_session)]
+
+
+def test_the_rename_changes_the_default_names_and_the_downgrade_restores_them(db_session):
+    run(db_session, "upgrade")
+    run_rename(db_session, "upgrade")
+    assert names(db_session) == ["Forward mail", "Mailbox access"]
+    run_rename(db_session, "downgrade")
+    assert names(db_session) == ["Forward my mail", "Give someone access to my mailbox"]
+
+
+def test_the_rename_ignores_case_and_surrounding_spaces(db_session):
+    run(db_session, "upgrade")
+    forwarding, access = mailbox_types(db_session)
+    forwarding.name = "  Forward my Mail "
+    access.name = "GIVE SOMEONE ACCESS TO MY MAILBOX"
+    db_session.add(forwarding)
+    db_session.add(access)
+    db_session.commit()
+    run_rename(db_session, "upgrade")
+    assert names(db_session) == ["Forward mail", "Mailbox access"]
+
+
+def test_the_rename_leaves_a_name_an_admin_chose_and_needs_the_right_action(db_session):
+    run(db_session, "upgrade")
+    forwarding, access = mailbox_types(db_session)
+    forwarding.name = "Mail forwarding (ours)"
+    db_session.add(forwarding)
+    # the old default name on a type with no mailbox action is not one of the seeded types
+    plain = RequestType(name="Forward my mail", description="plain", is_active=True, pass_percent=51)
+    db_session.add(plain)
+    db_session.commit()
+    run_rename(db_session, "upgrade")
+    assert names(db_session) == ["Mail forwarding (ours)", "Mailbox access"]
+    db_session.refresh(plain)
+    assert plain.name == "Forward my mail"
+    run_rename(db_session, "downgrade")
+    assert names(db_session) == ["Mail forwarding (ours)", "Give someone access to my mailbox"]
+
+
+def test_nothing_looks_a_mailbox_type_up_by_its_old_name():
+    import re
+
+    app = Path(__file__).resolve().parent.parent / "app"
+    for path in list(app.rglob("*.py")) + list(app.rglob("*.html")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if re.search(r"name\s*(==|in|\.ilike|\.like)[^#]*['\"](Forward my mail|Give someone access to my mailbox)['\"]", line, re.I):
+                pytest.fail(f"{path.name}: {line.strip()}")
