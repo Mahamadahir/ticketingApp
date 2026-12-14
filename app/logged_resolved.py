@@ -122,7 +122,7 @@ def match_category(session: Session, text: str) -> tuple[Optional[Category], lis
     return None, sorted(entry[2] for entry in winners), 0
 
 
-def _is_agent(user: Optional[User]) -> bool:
+def is_agent(user: Optional[User]) -> bool:
     return user is not None and user.is_active and user.role in ASSIGNEE_ROLES and not user.is_break_glass
 
 
@@ -139,7 +139,7 @@ def read(session: Session, agent: Optional[User], written: str, sent_text: str) 
     rules (`judge_above(...).text`); `sent_text` is the block's Sent line."""
     from app.forwards import read_sent  # imported here: app.forwards imports this module
 
-    if not _is_agent(agent) or not get_flag(session, FORWARD_RESOLVED_ENABLED):
+    if not is_agent(agent) or not get_flag(session, FORWARD_RESOLVED_ENABLED):
         return None
     lines = [line for line in written.splitlines() if line.strip()]
     words = trigger_words(session)
