@@ -40,5 +40,6 @@
   });
 
   document.addEventListener("htmx:afterSwap", syncAll);
+  document.addEventListener("htmx:historyRestore", syncAll);
   window.addEventListener("pageshow", syncAll);
 })();

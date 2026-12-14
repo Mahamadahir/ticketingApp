@@ -212,3 +212,5 @@ def test_the_header_has_a_tick_all_box_inside_the_bulk_form_and_only_with_ticket
     header = re.search(r"<thead>(.*?)</thead>", form, re.S).group(1)
     assert 'data-tick-all aria-label="Select all tickets on this page"' in header
     assert 'name="number"' in form and "tick-all.js" in page
+    script = client.get(re.search(r'src="(/static/tick-all\.js[^"]*)"', page).group(1))
+    assert script.status_code == 200 and "data-tick-all" in script.text
