@@ -151,6 +151,13 @@ def test_an_inline_picture_link_asks_the_browser_to_show_it(blob):
     assert unquote(parse_qs(urlparse(url).query)["rscd"][0]).startswith("inline;")
 
 
+def test_an_inline_pdf_link_asks_for_inline_with_the_pdf_type(blob):
+    storage, _, _ = blob
+    query = parse_qs(urlparse(storage.download_url(KEY, filename="a.pdf", content_type="application/pdf", inline=True)).query)
+    assert unquote(query["rscd"][0]).startswith("inline;")
+    assert query["rsct"] == ["application/pdf"]  # the SAS cannot set a CSP; the type is forced so it is never HTML
+
+
 def test_the_delegation_key_is_reused_and_then_renewed(blob):
     storage, service, clock = blob
     storage.download_url(KEY, filename="a", content_type="x/y", inline=False)
