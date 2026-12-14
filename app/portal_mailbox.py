@@ -824,7 +824,7 @@ def owner_changes(session: Session, ticket: Ticket, user: User) -> list[MailboxC
 def owner_request_count(session: Session, user: User) -> int:
     """How many requests from other people have changes that are still to start, on or stopping on this person's own mailbox: one
     query, for the portal home's link (the page itself builds `owner_requests`)."""
-    mine = identity.requester_emails(user, session)
+    mine = identity.requester_emails(user)
     object_id = (user.entra_object_id or "").strip().lower()
     owned = MailboxChange.owner_address.in_(sorted(mine))
     if object_id:
