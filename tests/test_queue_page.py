@@ -197,3 +197,18 @@ def test_a_super_admins_name_shows_as_assignee_and_a_missing_category_is_not_cal
     page = client.get("/tickets").text
     assert page.count('<span class="muted">Unassigned</span>') == 1  # only "No cat"
     assert "Desk &middot; No category" in page and "Not triaged" not in page
+
+
+def test_the_header_has_a_tick_all_box_inside_the_bulk_form_and_only_with_tickets(client, db_session):
+    desk = create_team(db_session, "Desk")
+    category = create_category(db_session, desk, "Hardware")
+    agent(client, db_session, member_of=[desk])
+    assert "data-tick-all" not in client.get("/tickets").text
+
+    triaged(db_session, desk, category, "Router down")
+    page = client.get("/tickets").text
+    assert page.count("data-tick-all") == 1
+    form = re.search(r'<form method="get" action="/bulk-resolve">(.*?)</form>', page, re.S).group(1)
+    header = re.search(r"<thead>(.*?)</thead>", form, re.S).group(1)
+    assert 'data-tick-all aria-label="Select all tickets on this page"' in header
+    assert 'name="number"' in form and "tick-all.js" in page
