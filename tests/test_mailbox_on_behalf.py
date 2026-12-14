@@ -716,3 +716,4 @@ def test_the_script_switches_the_help_text_with_the_radio_buttons():
 
     script = (Path(__file__).resolve().parent.parent / "app" / "static" / "mailbox-form.js").read_text(encoding="utf-8")
     assert "mb-help-mine" in script and "mb-help-other" in script
+    assert "helpMine.hidden = other" in script and "helpOther.hidden = !other" in script
