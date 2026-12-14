@@ -22,7 +22,7 @@ from typing import Optional
 import logging
 
 from sqlalchemy import and_, or_
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app import identity
 from app.approvals import mailbox_owner_address, mailbox_owner_voter
@@ -785,6 +785,85 @@ def _view_of(session: Session, change: MailboxChange, user: User, now: datetime,
     result.can_cancel = change.state == MAILBOX_SCHEDULED and _aware(change.starts_at) > now and not waiting_for_approval
     result.can_stop = change.state == MAILBOX_ACTIVE
     return result
+
+
+@dataclass
+class OwnerRequest:
+    """One request's changes on the signed-in person's own mailbox that SOMEONE ELSE asked for (#517), for the owner's page."""
+
+    ticket_number: int
+    asked_by: str
+    changes: list[ChangeView]
+    can_cancel: bool
+    can_stop: bool
+
+
+def _owner_wording(view: ChangeView) -> ChangeView:
+    """The owner is not emailed when a stop has been done (only the people given access are), so the Stop step promises no email. The
+    Cancel text (`cancel_text`) promises none already."""
+    for tail in (" IT Support will confirm by email when it has stopped.", " IT Support will confirm by email when it has been removed."):
+        view.stop_text = view.stop_text.replace(tail, " It is removed at the system's next check, usually within a few minutes.")
+    return view
+
+
+def owner_changes(session: Session, ticket: Ticket, user: User) -> list[MailboxChange]:
+    """The changes on this request that are on the signed-in person's own mailbox (any of their addresses, or their object id): empty
+    unless every change on the request is, so a person can never act on a request that is partly someone else's mailbox. A request
+    waiting for approval has nothing to stop or cancel yet (the approvers decide it), so it is empty too."""
+    changes = changes_for_ticket(session, ticket)
+    mine = identity.requester_emails(user, session)
+    object_id = (user.entra_object_id or "").strip().lower()
+    if not changes or ticket.status == TicketStatus.AWAITING_APPROVAL:
+        return []
+    for change in changes:
+        if change.owner_address.strip().lower() not in mine and not (object_id and (change.owner_object_id or "").strip().lower() == object_id):
+            return []
+    return changes
+
+
+def owner_request_count(session: Session, user: User) -> int:
+    """How many requests from other people have changes that are still to start, on or stopping on this person's own mailbox: one
+    query, for the portal home's link (the page itself builds `owner_requests`)."""
+    mine = identity.requester_emails(user)
+    object_id = (user.entra_object_id or "").strip().lower()
+    owned = MailboxChange.owner_address.in_(sorted(mine))
+    if object_id:
+        owned = or_(owned, MailboxChange.owner_object_id == object_id)
+    return session.exec(
+        select(func.count(MailboxChange.ticket_id.distinct())).select_from(MailboxChange).join(Ticket, Ticket.id == MailboxChange.ticket_id).where(
+            owned, Ticket.requester_email.notin_(sorted(mine)), Ticket.status != TicketStatus.AWAITING_APPROVAL,
+            MailboxChange.state.in_((MAILBOX_SCHEDULED, MAILBOX_APPLYING, MAILBOX_ACTIVE, MAILBOX_REMOVING, MAILBOX_FAILED)),
+        )
+    ).one()
+
+
+def owner_requests(session: Session, user: User, now: Optional[datetime] = None) -> list[OwnerRequest]:
+    """The requests, from other people, whose changes are on this person's own mailbox and are still going to start, on or stopping (#517):
+    what they see of each is the change itself (who gets what, and when) and who asked, never the ticket, its messages or its notes.
+    A request they raised themselves is their request page's, not here. Oldest first."""
+    now = now or datetime.now(timezone.utc)
+    mine = identity.requester_emails(user, session)
+    object_id = (user.entra_object_id or "").strip().lower()
+    owned = MailboxChange.owner_address.in_(sorted(mine))
+    if object_id:
+        owned = or_(owned, MailboxChange.owner_object_id == object_id)
+    ticket_ids = session.exec(
+        select(MailboxChange.ticket_id).where(owned, MailboxChange.state.in_((MAILBOX_SCHEDULED, MAILBOX_APPLYING, MAILBOX_ACTIVE, MAILBOX_REMOVING, MAILBOX_FAILED))).distinct()
+    ).all()
+    found = []
+    for ticket in session.exec(select(Ticket).where(Ticket.id.in_(ticket_ids)).order_by(Ticket.id)).all() if ticket_ids else []:
+        if identity.is_requester(ticket, user):
+            continue  # their own request: its page has the buttons
+        changes = owner_changes(session, ticket, user)
+        views_ = [_owner_wording(_view_of(session, c, user, now, ticket)) for c in changes]
+        if not views_ or all(v.state in ("Stopped", "Cancelled", "Declined") for v in views_):
+            continue
+        asker = identity.person_for_address(session, ticket.requester_email)
+        found.append(OwnerRequest(
+            ticket_number=ticket.number, asked_by=asker.display_name if asker is not None and asker.display_name else ticket.requester_email,
+            changes=views_, can_cancel=any(v.can_cancel for v in views_), can_stop=any(v.can_stop for v in views_),
+        ))
+    return found
 
 
 def filled_again(session: Session, user: User, ticket: Ticket) -> Optional[ForwardingForm]:
