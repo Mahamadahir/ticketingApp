@@ -2597,6 +2597,63 @@ def mailbox_cancel(
     return _render_ticket_detail(request, ticket, user, session)
 
 
+def _end_mailbox_change(session: Session, number: int, user: User, reason: str, action) -> Ticket:
+    """An agent who works the ticket stops a change that is on, or cancels one that has not started (#517): a reason is required, the
+    effect is the requester's own (app/mailbox_changes.py, decided again under the row lock), and a refusal shows in the card."""
+    ticket = _get_ticket(session, number, user)
+    reason = reason.strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Say why: the reason goes on the ticket and in the audit log")
+    if len(reason) > MAX_APPROVAL_COMMENT:
+        raise HTTPException(status_code=400, detail=f"The reason is too long (at most {MAX_APPROVAL_COMMENT} characters)")
+    try:
+        if not mailbox_changes.changes_for_ticket(session, ticket):
+            raise HTTPException(status_code=400, detail="This ticket has no mailbox change")
+        action(session, ticket, user.email, reason)
+    except mailbox_changes.MailboxChangeError as error:
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+    ticket.updated_at = datetime.now(timezone.utc)
+    session.add(ticket)
+    session.commit()
+    session.refresh(ticket)
+    return ticket
+
+
+@router.post("/{number}/mailbox/stop", response_class=HTMLResponse)
+@card_errors("mbx_stop")
+def mailbox_stop_now(
+    number: int,
+    request: Request,
+    reason: str = Form("", max_length=MAX_APPROVAL_COMMENT + 500),
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """Stop now, for a change that is on: its end becomes now and the worker's next run removes it and tells both people (the same as
+    the requester's Stop on the portal; every change on the request, #397)."""
+    ticket = _end_mailbox_change(
+        session, number, user, reason, lambda s, t, email, why: mailbox_changes.stop_request_now(s, t, email, reason=why)
+    )
+    return _render_ticket_detail(request, ticket, user, session)
+
+
+@router.post("/{number}/mailbox/drop", response_class=HTMLResponse)
+@card_errors("mbx_drop")
+def mailbox_cancel_scheduled(
+    number: int,
+    request: Request,
+    reason: str = Form("", max_length=MAX_APPROVAL_COMMENT + 500),
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """Cancel, for a change that has not started: the same as the requester's Cancel on the portal (refused once the start has come,
+    and while the request waits for approval). The requester is emailed that it was cancelled."""
+    ticket = _end_mailbox_change(
+        session, number, user, reason, lambda s, t, email, why: mailbox_changes.cancel_request_by_requester(s, t, email, reason=why)
+    )
+    return _render_ticket_detail(request, ticket, user, session)
+
+
 def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional[dict], check: Optional[dict] = None, chosen_family: str = "") -> dict:
     """What the Set up mailbox change card draws (#364, #397): the rows (what was typed when a refusal or the check page brings it back,
     else one row with the requester as the mailbox owner when they resolve to a person), the agent's zone and the choices. The table,
@@ -2872,6 +2929,9 @@ def _fill_facts(
     can_merge = can_work and unfinished and ticket.merged_into_id is None
     mailbox_change = mailbox_changes.failed_change_for_ticket(session, ticket)
     mailbox_phase = mailbox_changes.failed_phase(mailbox_change) if mailbox_change is not None else None
+    # What an agent can end or drop on this ticket (#517): the confirm question names each change.
+    mbx_stop = [mailbox_changes.describe_change(session, c) for c in mailbox_changes.stoppable(session, ticket)] if can_work else []
+    mbx_drop = [mailbox_changes.describe_change(session, c) for c in mailbox_changes.cancellable(session, ticket)] if can_work else []
     chips = action_chips(
         can_work=can_work, can_note=may_add_note(user, ticket, levels), triaged=triaged, triaged_actions=triaged_actions,
         can_triage=can_triage, is_super_admin=user.role == UserRole.SUPER_ADMIN, can_self_assign=can_self_assign,
@@ -2879,6 +2939,7 @@ def _fill_facts(
         can_take_back=can_take_back, can_link=can_link, can_split=can_split, can_resolve=can_resolve, can_reopen=can_reopen,
         can_reclose=can_reclose, can_close=can_close, can_backdate=can_backdate, can_merge=can_merge, mailbox_phase=mailbox_phase,
         can_mailbox=can_work and agent_mailbox.card_offered(session, ticket), can_review=can_work and review_offered(ticket),
+        mailbox_can_stop=bool(mbx_stop), mailbox_can_drop=bool(mbx_drop),
     )
     if compose:
         card = compose["mode"]  # a held-back send reopens its own composer with the text kept
@@ -2892,7 +2953,7 @@ def _fill_facts(
         can_resolve=can_resolve, can_close=can_close, can_reopen=can_reopen, can_reclose=can_reclose, can_link=can_link,
         can_split=can_split, can_backdate=can_backdate, can_take_back_from_msp=can_take_back, chips=chips, card=card,
         mailbox_change=mailbox_change if mailbox_phase else None, mailbox_phase=mailbox_phase, can_edit_answers=may_edit_answers(user, ticket, levels),
-        _triaged=triaged, _unfinished=unfinished,
+        mbx_stop=mbx_stop, mbx_drop=mbx_drop, _triaged=triaged, _unfinished=unfinished,
     )
 
 
