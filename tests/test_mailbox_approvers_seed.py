@@ -134,3 +134,23 @@ def test_the_portal_offers_someone_elses_on_both_forms(client, db_session, direc
     for row in (forwarding, access):
         page = client.get(f"/portal/new?request_type_id={row.id}").text
         assert 'name="whose"' in page and 'value="other"' in page
+
+
+def test_an_active_type_gets_the_group_only_when_it_has_an_active_member(db_session):
+    forwarding, access = seeded(db_session)
+    for row in (forwarding, access):
+        row.is_active = True  # an admin switched them on with no group
+        db_session.add(row)
+    db_session.commit()
+    run(db_session, migration)
+    [group] = groups(db_session)
+    db_session.refresh(forwarding)
+    assert forwarding.approval_group_id is None  # an empty group would leave "Someone else's" with nobody to ask
+    db_session.add(User(email="it1@example.com", display_name="IT One"))
+    db_session.flush()
+    add_member(db_session, group, "it1@example.com")
+    db_session.commit()
+    run(db_session, migration)
+    db_session.refresh(forwarding)
+    db_session.refresh(access)
+    assert forwarding.approval_group_id == group.id and access.approval_group_id == group.id

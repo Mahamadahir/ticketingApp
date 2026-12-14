@@ -9,7 +9,9 @@ approval group (`offers_someone_elses`, #311), and the two types seeded by `c3f8
   editor will not switch a type on while its group has no active member).
 - The group is set on each request type whose `mailbox_action` is `forwarding` or `full_access` and that has NO approval group yet
   (matched by action, not by name, so a type an admin renamed is still covered). A type that already has a group is never touched,
-  and no other column of any row is changed.
+  and no other column of any row is changed. A type that is already ON (an admin switched it on with no group) gets the group only
+  when the group already has an active member: the editor will not switch a type on over an empty group, and an active type with an
+  empty group would offer "Someone else's" with nobody to ask.
 
 Running it again changes nothing. The downgrade is a no-op, like the seed migration's: afterwards nobody can tell which types this
 migration linked and which an admin linked to the same group, and an approval group is never deleted (an approval keeps its group).
@@ -55,7 +57,9 @@ def upgrade() -> None:
         sa.text(
             "UPDATE requesttype SET approval_group_id = "
             "(SELECT id FROM approvalgroup WHERE lower(name) = lower(:name) ORDER BY id LIMIT 1) "
-            "WHERE mailbox_action IN ('forwarding', 'full_access') AND approval_group_id IS NULL"
+            "WHERE mailbox_action IN ('forwarding', 'full_access') AND approval_group_id IS NULL "
+            "AND (NOT is_active OR EXISTS (SELECT 1 FROM approvalgroupmember m JOIN \"user\" u ON u.id = m.user_id "
+            "WHERE m.group_id = (SELECT id FROM approvalgroup WHERE lower(name) = lower(:name) ORDER BY id LIMIT 1) AND u.is_active))"
         ),
         {"name": GROUP_NAME},
     )
