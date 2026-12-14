@@ -175,6 +175,8 @@ def _owner(session: Session, agent: User, ticket: Ticket, form: Optional[AgentMa
     and a person with no mailbox or outside the organisation is refused, as for every picked person). Nothing but the id is read from
     the form. Raises OwnerRefused."""
     picked = (form.owner_object_id if form is not None else "").strip()
+    if not picked and form is not None and form.owner_name.strip():  # something typed in the picker's box, but nobody chosen from the list
+        raise OwnerRefused("Choose the mailbox owner from the search results, or clear the box to use the requester")
     if picked:
         try:
             return resolve(session, agent, picked, exclude_self=False)
@@ -444,16 +446,18 @@ def form_from_lists(values: dict, note: str = "", confirmed: bool = False, confi
     """The card's form from what it posted: the first row is the form itself, the rest are `more`."""
     rows = read_rows(values)
     first = rows[0]
+    typed = values.get("owner_email") or ""
     picked = values.get("owner_object_id") or ""
     if isinstance(picked, list):
         picked = next((str(v) for v in picked if str(v).strip()), "")
     return AgentMailboxForm(
         **{f.name: getattr(first, f.name) for f in fields(AgentRow) if f.name not in _CARD_FIELDS}, note=note, confirmed=confirmed,
         confirm_token=confirm_token, more=rows[1:], owner_object_id=str(picked)[:MAX_FIELD].strip(),
+        owner_name=str(typed)[:MAX_FIELD].strip() if not str(picked).strip() else "",
     )
 
 
-def check_view(prepared: Prepared, requester_addresses: frozenset = frozenset()) -> dict:
+def check_view(prepared: Prepared, requester_addresses: set[str]) -> dict:
     """What the check shows in the card: for each request the rows make (a part of the ticket, when there are several), whose mailbox
     and when, and who gets what; and the confirmations to give."""
     zone = prepared.zone

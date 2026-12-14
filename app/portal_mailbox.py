@@ -22,7 +22,7 @@ from typing import Optional
 import logging
 
 from sqlalchemy import and_, or_
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app import identity
 from app.approvals import mailbox_owner_address, mailbox_owner_voter
@@ -799,12 +799,10 @@ class OwnerRequest:
 
 
 def _owner_wording(view: ChangeView) -> ChangeView:
-    """The owner is not emailed when a stop has been done (only the people given access are), so their steps promise no email."""
-    for name in ("stop_text", "cancel_text"):
-        text = getattr(view, name)
-        for tail in (" IT Support will confirm by email when it has stopped.", " IT Support will confirm by email when it has been removed."):
-            text = text.replace(tail, " It is removed at the system's next check, usually within a few minutes.") if name == "stop_text" else text
-        setattr(view, name, text)
+    """The owner is not emailed when a stop has been done (only the people given access are), so the Stop step promises no email. The
+    Cancel text (`cancel_text`) promises none already."""
+    for tail in (" IT Support will confirm by email when it has stopped.", " IT Support will confirm by email when it has been removed."):
+        view.stop_text = view.stop_text.replace(tail, " It is removed at the system's next check, usually within a few minutes.")
     return view
 
 
@@ -821,6 +819,22 @@ def owner_changes(session: Session, ticket: Ticket, user: User) -> list[MailboxC
         if change.owner_address.strip().lower() not in mine and not (object_id and (change.owner_object_id or "").strip().lower() == object_id):
             return []
     return changes
+
+
+def owner_request_count(session: Session, user: User) -> int:
+    """How many requests from other people have changes that are still to start, on or stopping on this person's own mailbox: one
+    query, for the portal home's link (the page itself builds `owner_requests`)."""
+    mine = identity.requester_emails(user, session)
+    object_id = (user.entra_object_id or "").strip().lower()
+    owned = MailboxChange.owner_address.in_(sorted(mine))
+    if object_id:
+        owned = or_(owned, MailboxChange.owner_object_id == object_id)
+    return session.exec(
+        select(func.count(MailboxChange.ticket_id.distinct())).select_from(MailboxChange).join(Ticket, Ticket.id == MailboxChange.ticket_id).where(
+            owned, Ticket.requester_email.notin_(sorted(mine)), Ticket.status != TicketStatus.AWAITING_APPROVAL,
+            MailboxChange.state.in_((MAILBOX_SCHEDULED, MAILBOX_APPLYING, MAILBOX_ACTIVE, MAILBOX_REMOVING, MAILBOX_FAILED)),
+        )
+    ).one()
 
 
 def owner_requests(session: Session, user: User, now: Optional[datetime] = None) -> list[OwnerRequest]:

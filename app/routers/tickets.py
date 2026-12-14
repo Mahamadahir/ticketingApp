@@ -2703,6 +2703,7 @@ def mailbox_set_up(
     request: Request,
     kind: list[str] = Form([]),
     owner_object_id: str = Form("", max_length=100),
+    owner_email: str = Form("", max_length=254),
     target_object_id: list[str] = Form([]),
     target_name: list[str] = Form([]),
     start_mode: list[str] = Form([]),
@@ -2722,7 +2723,7 @@ def mailbox_set_up(
     Confirm is sent with its token. Several requests split the ticket. Only an agent who works the ticket."""
     ticket = _get_ticket(session, number, user)
     form = agent_mailbox.form_from_lists({
-        "kind": kind, "owner_object_id": owner_object_id, "target_object_id": target_object_id,
+        "kind": kind, "owner_object_id": owner_object_id, "owner_email": owner_email, "target_object_id": target_object_id,
         "target_name": target_name, "start_mode": start_mode, "start_date": start_date, "start_time": start_time,
         "end_date": end_date, "end_time": end_time,
     }, note=note, confirmed=confirmed == "1", confirm_token=confirm_token)

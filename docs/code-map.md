@@ -1272,7 +1272,7 @@ The portal's mailbox forms (#309; tracker #305): ask for your own mail to be for
 File: `app/portal_mailbox.py`
 
 - Classes: `AccessForm`, `ChangeView`, `ConfirmAccess`, `ForwardingForm`, `MailboxFormError`, `OwnerRefused`, `OwnerRequest`, `Prepared`, `RequestGroup`, `RowSpec`, `TargetRefused`, `Times`
-- Functions: `access_warning`, `approval_note`, `approval_summary`, `check_rows_together`, `ended_line`, `filled_again`, `forget_person`, `group_rows`, `in_row`, `lock_rows`, `owner_changes`, `owner_requests`, `prepare`, `read_times`, `rows_for`, `submit_access`, `submit_forwarding`, `submit_rows`, `view`, `views`, `warning_error`, `warnings_for`
+- Functions: `access_warning`, `approval_note`, `approval_summary`, `check_rows_together`, `ended_line`, `filled_again`, `forget_person`, `group_rows`, `in_row`, `lock_rows`, `owner_changes`, `owner_request_count`, `owner_requests`, `prepare`, `read_times`, `rows_for`, `submit_access`, `submit_forwarding`, `submit_rows`, `view`, `views`, `warning_error`, `warnings_for`
 - Imports: `app.approvals`, `app.identity`, `app.mailbox_changes`, `app.mailbox_executor`, `app.models`, `app.people_directory`, `app.raising`, `app.reply_channel`, `app.request_types`, `app.settings_store`, `app.time_zones`
 - Imported by: `app.agent_mailbox`, `app.bot_mailbox_cards`, `app.routers.approvals`, `app.routers.portal`, `app.routers.tickets`, `app.teams_mailbox`
 - Tests: `test_mailbox_access.py`, `test_mailbox_people.py`, `test_mailbox_third_person.py`, `test_portal_mailbox.py`, `test_teams_mailbox.py`

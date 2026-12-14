@@ -98,6 +98,12 @@ def test_a_picked_owner_is_fetched_again_and_the_block_list_applies(client, db_s
     assert changes_of(db_session, world.ticket) == []
 
 
+def test_a_name_typed_in_the_picker_but_not_chosen_is_refused_not_ignored(client, db_session, world):
+    response = setup(client, world, owner_email="bee@example.com")  # typed, no id: the mailbox must not silently stay the requester's
+    assert response.status_code == 400 and "Choose the mailbox owner from the search results" in response.text
+    assert changes_of(db_session, world.ticket) == []
+
+
 def test_a_picked_owner_does_not_resolve_for_a_person_who_is_gone(client, db_session, world):
     world.bee.is_active = False
     db_session.add(world.bee)
@@ -205,6 +211,21 @@ def test_a_person_who_is_not_the_owner_cannot_stop_or_cancel(client, db_session,
         login_as(client, who)
         assert client.post(f"/portal/mailbox-access/{world.ticket.number}/cancel", follow_redirects=False).status_code == 404
         assert client.post(f"/portal/mailbox-access/{world.ticket.number}/stop", follow_redirects=False).status_code == 404
+    assert reload(db_session, change).state == "scheduled"
+
+
+def test_the_page_shows_nothing_of_the_request_beyond_the_change_and_who_asked(client, db_session, world):
+    make(db_session, world.ticket)
+    login_as(client, BEE)
+    page = client.get("/portal/mailbox-access").text
+    assert "Forwarding" in page and world.ticket.subject not in page and f'href="/portal/{world.ticket.number}"' not in page
+
+
+def test_a_requester_cannot_use_the_owner_routes_for_their_own_request(client, db_session, world):
+    own = request_ticket(db_session, world.team, requester=BEE)
+    change = make(db_session, own, owner=BEE)
+    login_as(client, BEE)  # asked for it on their own mailbox: the request page has the buttons
+    assert client.post(f"/portal/mailbox-access/{own.number}/cancel", follow_redirects=False).status_code == 404
     assert reload(db_session, change).state == "scheduled"
 
 

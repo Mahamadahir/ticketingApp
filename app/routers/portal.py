@@ -402,7 +402,7 @@ def list_my_tickets(
             "first_name": (user.display_name.split() or [user.email])[0],
             "teams_bot_on": settings.teams_bot_configured,
             "waiting_on_me": count_pending_for(session, user),
-            "owner_requests": len(portal_mailbox.owner_requests(session, user)),
+            "owner_requests": portal_mailbox.owner_request_count(session, user),
             "user": user,
         },
     )
@@ -649,8 +649,8 @@ def my_mailbox_access(
 def _owner_request(session: Session, number: int, user: User) -> Ticket:
     """The ticket for an owner's Stop or Cancel: 404 unless every change on it is on the signed-in person's own mailbox."""
     ticket = get_by_number(session, number)
-    if ticket is None or not portal_mailbox.owner_changes(session, ticket, user):
-        raise HTTPException(status_code=404, detail="Request not found")
+    if ticket is None or identity.is_requester(ticket, user) or not portal_mailbox.owner_changes(session, ticket, user):
+        raise HTTPException(status_code=404, detail="Request not found")  # a request they raised themselves is the request page's
     return ticket
 
 

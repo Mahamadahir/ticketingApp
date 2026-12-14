@@ -30,7 +30,7 @@
     <p class="mb-mailbox"><strong>Mailbox:</strong> {{ mb_owner.name }} ({{ mb_owner.mail }}){% if mb_owner.job_title or mb_owner.department %}, {{ [mb_owner.job_title, mb_owner.department]|select|join(", ") }}{% endif %}{% if mb_owner.mail != mailbox_card.requester.mail %} <span class="note">(not the requester)</span>{% endif %}</p>
     <div class="mb-owner-pick">
       {# Whose mailbox (#517): the requester unless the agent picks someone else. Only an id is posted; the server fetches the person again. #}
-      {{ people_picker("pp-mbowner", "directory", "owner_email", "Whose mailbox is it? (leave as it is for the requester)", oid_name="owner_object_id",
+      {{ people_picker("pp-mbowner", "directory", "owner_email", "Whose mailbox is it? (leave as it is for the requester)", oid_name="owner_object_id", value=mb_owner.mail if mailbox_card.form.owner_object_id else "",
          oid_value=mailbox_card.form.owner_object_id, chosen=(mb_owner.name ~ " (" ~ mb_owner.mail ~ ")") if mailbox_card.form.owner_object_id else "",
          hint="Only needed when the request is about someone else's mailbox, for example a manager asking about a team member. The owner is emailed when it is set up.") }}
     </div>

@@ -4532,6 +4532,7 @@
         "in_row",
         "lock_rows",
         "owner_changes",
+        "owner_request_count",
         "owner_requests",
         "prepare",
         "read_times",
