@@ -1,4 +1,5 @@
 {% from "_page_macros.html" import page_help %}
+{% from "_people_picker.html" import people_picker %}
   {% if mailbox_card and not mailbox_card.requester %}
   {# Set up mailbox change (#397): the mailbox is always the requester's, so a requester with no mailbox in the directory gets nothing to fill in. #}
   <div class="tp-form">
@@ -25,8 +26,15 @@
   {% set mailbox_zone = mailbox_card.zone %}{% set quarter_times = mailbox_card.quarter_times %}{% set mailbox_max_days = mailbox_card.max_days %}{% set mailbox_max_rows = mailbox_card.max_rows %}
   <form class="tp-form mb-form" id="mb-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/set-up" hx-post="/tickets/{{ ticket.number }}/mailbox/set-up" hx-target="main" hx-swap="innerHTML" data-zone="{{ mailbox_zone }}">
     <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Check</button>
-    <p class="mb-mailbox"><strong>Mailbox:</strong> {{ mailbox_card.requester.name }} ({{ mailbox_card.requester.mail }})</p>
-    <p class="note">Set up for the requester without an approval: say below how you confirmed it. More than one request splits this ticket into a part for each.</p>
+    {% set mb_owner = mailbox_card.owner %}
+    <p class="mb-mailbox"><strong>Mailbox:</strong> {{ mb_owner.name }} ({{ mb_owner.mail }}){% if mb_owner.job_title or mb_owner.department %}, {{ [mb_owner.job_title, mb_owner.department]|select|join(", ") }}{% endif %}{% if mb_owner.mail != mailbox_card.requester.mail %} <span class="note">(not the requester)</span>{% endif %}</p>
+    <div class="mb-owner-pick">
+      {# Whose mailbox (#517): the requester unless the agent picks someone else. Only an id is posted; the server fetches the person again. #}
+      {{ people_picker("pp-mbowner", "directory", "owner_email", "Whose mailbox is it? (leave as it is for the requester)", oid_name="owner_object_id",
+         oid_value=mailbox_card.form.owner_object_id, chosen=(mb_owner.name ~ " (" ~ mb_owner.mail ~ ")") if mailbox_card.form.owner_object_id else "",
+         hint="Only needed when the request is about someone else's mailbox, for example a manager asking about a team member. The owner is emailed when it is set up.") }}
+    </div>
+    <p class="note">Set up without an approval: say below how you confirmed it. More than one request splits this ticket into a part for each.</p>
     {% call page_help("How this card works") %}
     <p>For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same From and To are one request, and more than one request splits this ticket into a part for each.</p>
     {% endcall %}
@@ -50,7 +58,7 @@
         <ol class="mb-groups">
           {% for g in check.groups %}
           <li>
-            <strong>{{ g.owner.name }}'s mailbox</strong>, from {{ g.start }} until {{ g.end }}
+            <strong>{{ g.owner.name }}'s mailbox</strong>{% if g.owner.job_title or g.owner.department %} ({{ [g.owner.job_title, g.owner.department]|select|join(", ") }}){% endif %}{% if g.owner_is_other %}, not the requester: the owner will be emailed about this{% endif %}, from {{ g.start }} until {{ g.end }}
             <ul>{% for r in g.rows %}<li>{{ r.person.name }}: {{ r.what }} <span class="note">(change {{ r.number }})</span></li>{% endfor %}</ul>
           </li>
           {% endfor %}
@@ -71,4 +79,5 @@
     {% endif %}
   </form>
   <script src="{{ static_url('mailbox-rows.js') }}" defer></script>
+  <script src="{{ static_url('people-picker.js') }}" defer></script>
 {% endif %}

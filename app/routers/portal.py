@@ -402,6 +402,7 @@ def list_my_tickets(
             "first_name": (user.display_name.split() or [user.email])[0],
             "teams_bot_on": settings.teams_bot_configured,
             "waiting_on_me": count_pending_for(session, user),
+            "owner_requests": len(portal_mailbox.owner_requests(session, user)),
             "user": user,
         },
     )
@@ -629,6 +630,63 @@ def raise_new_ticket(
     if is_htmx(request):
         return Response(status_code=204, headers={"HX-Redirect": destination})
     return RedirectResponse(destination, status_code=303)
+
+
+@router.get("/mailbox-access", response_class=HTMLResponse)
+def my_mailbox_access(
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Changes someone else asked for on the signed-in person's own mailbox (#517): forwarding, Full access or Send As that IT Support
+    set up for another person. The owner sees who gets what and when, and can Stop now or Cancel, with the same effect as the person
+    who asked. Nothing else of the request is shown: they are not its requester, so they have no request page."""
+    return templates.TemplateResponse(
+        request, "portal_mailbox_access.html", {"requests": portal_mailbox.owner_requests(session, user), "user": user},
+    )
+
+
+def _owner_request(session: Session, number: int, user: User) -> Ticket:
+    """The ticket for an owner's Stop or Cancel: 404 unless every change on it is on the signed-in person's own mailbox."""
+    ticket = get_by_number(session, number)
+    if ticket is None or not portal_mailbox.owner_changes(session, ticket, user):
+        raise HTTPException(status_code=404, detail="Request not found")
+    return ticket
+
+
+@router.post("/mailbox-access/{number}/cancel")
+def owner_cancel_mailbox_change(
+    number: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """The owner cancels what someone asked for on their mailbox before it starts (#517): `cancel_request_by_requester` for the whole
+    request, worded as the owner's, and the person who asked is emailed. Refused with the page redrawn once it has started."""
+    ticket = _owner_request(session, number, user)
+    try:
+        mailbox_changes.cancel_request_by_requester(session, ticket, user.email, by_owner=True)
+    except MailboxChangeError:
+        session.rollback()
+        return RedirectResponse("/portal/mailbox-access", status_code=303)
+    session.commit()
+    return RedirectResponse("/portal/mailbox-access", status_code=303)
+
+
+@router.post("/mailbox-access/{number}/stop")
+def owner_stop_mailbox_change(
+    number: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """The owner stops what someone asked for on their mailbox while it is on (#517): `stop_request_now`, worded as the owner's."""
+    ticket = _owner_request(session, number, user)
+    try:
+        mailbox_changes.stop_request_now(session, ticket, user.email, by_owner=True)
+    except MailboxChangeError:
+        session.rollback()
+        return RedirectResponse("/portal/mailbox-access", status_code=303)
+    session.commit()
+    return RedirectResponse("/portal/mailbox-access", status_code=303)
 
 
 @router.get("/approvals", response_class=HTMLResponse)

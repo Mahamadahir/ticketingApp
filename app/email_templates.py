@@ -828,29 +828,51 @@ REGISTRY: dict[str, TemplateDef] = {
             sample={**_COMMON_SAMPLE, "kind": "Send As"},
         ),
         TemplateDef(
+            key="mailbox_cancelled_by_owner_requester",
+            label="Mailbox change: cancelled by the mailbox owner (to the requester)",
+            description=(
+                "Sent to the requester of a change to someone else's mailbox when the OWNER of that mailbox cancels it before it "
+                "starts, from their page in the portal. {what} says what was cancelled: the whole request, or one part of it. It goes "
+                "under the request's own subject."
+            ),
+            summary="Sent to the requester when the mailbox owner cancels a change before it starts.",
+            body_default="{owner}, the owner of the mailbox, has cancelled {what} before it started. Nothing was changed on the mailbox.",
+            body_placeholders={
+                **_COMMON, "owner": "the name of the mailbox owner",
+                "what": "what was cancelled, for example 'your request INC-1042' or 'the Send As part of your request INC-1042'",
+            },
+            sample={**_COMMON_SAMPLE, "owner": "Sam Lee", "what": "your request INC-1042"},
+        ),
+        TemplateDef(
             key="mailbox_setup_owner",
             label="Mailbox changes: set up, asked for by another person (to the mailbox owner)",
             description=(
                 "Sent ONCE to the owner of a mailbox when changes that SOMEONE ELSE asked for on their mailbox (forwarding, Full access "
                 "or Send As) are set up: after an approval, or when an agent sets them up from a ticket. {changes} lists every change "
-                "(the person, what they get and when it starts and ends); {approved_by} says who approved it. The owner gets no email "
-                "when each change starts or ends; the people given access do. Never sent for a request about the person's own mailbox."
+                "(the person, what they get and when it starts and ends); {approved_by} says who approved it; {stop_link} is the owner's page "
+                "in the portal where they can Stop now or Cancel a change (or they can ask IT Support). The owner gets no email "
+                "when each change starts or ends; the people given access do. Never sent for a request about the person's own mailbox: "
+                "that person asked for it themselves and was told by the acknowledgement."
             ),
             subject_default="Changes have been set up on your mailbox",
             subject_placeholders={},
             summary="Sent once to a mailbox owner when changes someone else asked for are made.",
             body_default=(
                 "These changes have been set up on your mailbox:\n\n{changes}\n\n{requested_by} asked for this and {approved_by}.\n\n"
-                "Each person is told by email when their change starts and ends. If you were not expecting this, tell IT Support."
+                "Each person is told by email when their change starts and ends.\n\n"
+                "To stop a change before it ends, open {stop_link} and choose Stop now (or Cancel, if it has not started yet), or ask IT "
+                "Support to stop it. If you were not expecting this, tell IT Support."
             ),
             body_placeholders={
                 "changes": "one line for each change: the person, what they get, and when it starts and ends, in the owner's time zone",
                 "requested_by": "the name of the person who asked", "approved_by": "who approved it, for example 'it was approved by Sam Lee (IT Support)'",
+                "stop_link": "the owner's page in the portal where they can stop or cancel a change on their own mailbox",
             },
             required=("changes",),
             sample={
                 "changes": "- Hodhan Ali: Full access, from 7 Dec 2026 09:00 until 8 Dec 2026 17:00 GMT\n- Andy Lee: Full access, from 9 Dec 2026 09:00 until 9 Dec 2026 17:00 GMT",
                 "requested_by": "Jane Smith", "approved_by": "it was approved by Sam Lee (IT Support)",
+                "stop_link": "https://tickets.example.com/portal/mailbox-access",
             },
         ),
         TemplateDef(
@@ -912,7 +934,7 @@ AUDIENCE_OF: dict[str, str] = {
     "mailbox_started_requester": "requester", "mailbox_started_target": "requester", "mailbox_stopped_requester": "requester",
     "mailbox_stopped_target": "requester", "mailbox_could_not_start_requester": "requester", "mailbox_cancelled_requester": "requester",
     "mailbox_full_access_started_target": "requester", "mailbox_part_could_not_start_requester": "requester",
-    "mailbox_part_cancelled_requester": "requester", "mailbox_setup_owner": "requester",
+    "mailbox_part_cancelled_requester": "requester", "mailbox_setup_owner": "requester", "mailbox_cancelled_by_owner_requester": "requester",
     "mailbox_expired_requester": "requester",
     "header_agent": "requester", "header_automatic": "requester", "header_reply": "requester",
     "agent_signature": "agent",

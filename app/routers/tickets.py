@@ -86,7 +86,7 @@ from app.notifications import AWAITING_YOU, mentionable_agents, notify_agent_ema
 from app.identity import person_for_address, requester_emails
 from app.presence import agent_label
 from app.ticket_actions import CARDS, action_chips
-from app import agent_mailbox, mailbox_changes, people_directory, portal_mailbox
+from app import agent_mailbox, identity, mailbox_changes, people_directory, portal_mailbox
 from app.search import normalise, search_condition
 from app.splitting import (
     MAX_DETAILS,
@@ -2680,8 +2680,17 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     if family == "access" and form.kind == agent_mailbox.FORWARDING:
         form.kind = agent_mailbox.FULL_ACCESS
     blank = agent_mailbox.AgentRow(kind=agent_mailbox.FULL_ACCESS if family == "access" else agent_mailbox.FORWARDING)
+    # Whose mailbox (#517): the requester, or the person the agent picked, fetched again to draw their name, title and department. One that
+    # no longer resolves is forgotten (the form asks again); `prepare` refuses it with its words when the form is sent.
+    owner = requester
+    if values and (values.get("owner_object_id") or "").strip():
+        form.owner_object_id = str(values["owner_object_id"]).strip()[:100]
+        try:
+            owner = people_directory.resolve(session, user, form.owner_object_id, exclude_self=False)
+        except people_directory.DirectoryError:
+            form.owner_object_id = ""
     return {
-        "form": form, "rows": form.rows(), "blank": blank, "family": family, "requester": requester, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
+        "form": form, "rows": form.rows(), "blank": blank, "family": family, "requester": requester, "owner": owner, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
         "quarter_times": portal_mailbox.QUARTER_TIMES, "max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
         "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": no_mailbox, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
     }
@@ -2693,8 +2702,7 @@ def mailbox_set_up(
     number: int,
     request: Request,
     kind: list[str] = Form([]),
-    owner_object_id: list[str] = Form([]),
-    owner_name: list[str] = Form([]),
+    owner_object_id: str = Form("", max_length=100),
     target_object_id: list[str] = Form([]),
     target_name: list[str] = Form([]),
     start_mode: list[str] = Form([]),
@@ -2714,7 +2722,7 @@ def mailbox_set_up(
     Confirm is sent with its token. Several requests split the ticket. Only an agent who works the ticket."""
     ticket = _get_ticket(session, number, user)
     form = agent_mailbox.form_from_lists({
-        "kind": kind, "owner_object_id": owner_object_id, "owner_name": owner_name, "target_object_id": target_object_id,
+        "kind": kind, "owner_object_id": owner_object_id, "target_object_id": target_object_id,
         "target_name": target_name, "start_mode": start_mode, "start_date": start_date, "start_time": start_time,
         "end_date": end_date, "end_time": end_time,
     }, note=note, confirmed=confirmed == "1", confirm_token=confirm_token)
@@ -2723,7 +2731,7 @@ def mailbox_set_up(
             prepared = agent_mailbox.prepare(session, user, ticket, form)
             refusal = HTTPException(status_code=400, detail="Check the requests below, then confirm.")
             refusal.render_status = 200  # the check is an answer, not a refusal
-            refusal.mailbox_check = {**agent_mailbox.check_view(prepared), "token": agent_mailbox.fingerprint(form)}
+            refusal.mailbox_check = {**agent_mailbox.check_view(prepared, identity.addresses_of(session, ticket.requester_email)), "token": agent_mailbox.fingerprint(form)}
             raise refusal
         agent_mailbox.submit(session, user, ticket, form)
     except portal_mailbox.MailboxFormError as error:
