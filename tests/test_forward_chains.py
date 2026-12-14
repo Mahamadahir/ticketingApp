@@ -79,10 +79,10 @@ def nest(*links, above_first="", style=outlook):
     if style is gmail:
         sent = ["Wed, 2 Dec 2026 at 09:%02d" % (10 + i) for i in range(len(links))]
     text = links[-1][1] or "The printer is jammed."
-    body = style(links[-1][0], sent[-1], text, above=links[-2][1] if len(links) > 1 else above_first)
+    body = style(links[-1][0], sent[-1], text, above=links[-2][1] if len(links) > 1 else above_first)  # the innermost block is the original mail
     for i in range(len(links) - 2, -1, -1):
         above = links[i - 1][1] if i > 0 else above_first
-        body = style(links[i][0], sent[i], body, above=above)
+        body = style(links[i][0], sent[i], body, above=above, subject="FW: Printer jam")  # every outer block was itself forwarded
     return body
 
 
@@ -106,7 +106,7 @@ def notes(db_session, ticket):
     rows = db_session.exec(
         select(Message).where(Message.ticket_id == ticket.id, Message.direction == MessageDirection.INTERNAL).order_by(Message.id)
     ).all()
-    return [(m.sender, m.body) for m in rows]
+    return [(m.body.split(" wrote this")[0], m.body) for m in rows]
 
 
 def event_text(db_session, ticket):
@@ -146,6 +146,25 @@ def test_a_reply_quote_below_a_forward_ends_the_chain(db_session):
     body = outlook(named(HANNAH), "Wednesday, 2 December 2026 09:10", "Thanks\n\nOn Tue, 1 Dec 2026 at 10:00, Zed <z@x.example> wrote:\n> old")
     chain, truncated = forwards.read_chain("FW: x", body)
     assert len(chain) == 1 and not truncated
+
+
+def test_a_quoted_history_inside_the_original_mail_is_not_a_hop(db_session):
+    # Hannah's own mail (Subject: Printer jam, not forwarded) quotes an older Outlook-style message from someone else.
+    older = outlook(named(SUPPLIER), "Monday, 30 November 2026 08:00", "Earlier thread.", subject="RE: Printer jam")
+    body = nest((named(AGENT_A), ""), (named(HANNAH), "The printer is jammed again.\n\n" + older))
+    chain, truncated = forwards.read_chain("FW: x", body)
+    assert [forwards.original_address(db_session, c.from_text)[0] for c in chain] == [AGENT_A, HANNAH] and not truncated
+
+
+def test_a_wrapped_recipient_line_is_part_of_the_header_not_words(db_session, world):
+    wrapped = outlook(named(SUPPLIER), "Wednesday, 2 December 2026 09:11", "Your invoice is overdue.").replace(
+        "To: Someone <someone@corp.example>\n", "To: Someone <someone@corp.example>; Other <other@corp.example>;\n    Third <third@corp.example>\n"
+    )
+    body = outlook(named(MANAGER), "Wednesday, 2 December 2026 09:10", wrapped, subject="FW: Printer jam").replace(
+        "To: Someone <someone@corp.example>\n", "To: Someone <someone@corp.example>; Other <other@corp.example>;\n    Third <third@corp.example>\n", 1
+    )
+    ticket = send(db_session, body)
+    assert ticket.requester_email == SUPPLIER and followers(db_session, ticket) == sorted([MANAGER, AGENT_B])
 
 
 def test_only_five_blocks_are_read_and_the_rest_reported(db_session):

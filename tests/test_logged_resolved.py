@@ -360,7 +360,7 @@ def test_the_trigger_words_the_type_and_the_impact_are_settings(db_session, worl
     assert refreshed(db_session, log(db_session, "closed off Email Forwarding", message_id="f3")).status == TicketStatus.RESOLVED
 
 
-def test_the_switch_off_gives_todays_behaviour(db_session, world):
+def test_the_switch_off_logs_no_job_and_the_chain_rule_still_applies(db_session, world):
     set_setting(db_session, FORWARD_RESOLVED_ENABLED, "off")
     db_session.commit()
     ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding"))

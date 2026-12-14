@@ -98,9 +98,8 @@ from app.models import (
     Ticket,
     TicketSource,
     TicketStatus,
-    User,
 )
-from app.messages import add_note
+from app.messages import record_system_note
 from app.msp import (
     forward_if_out_of_hours,
     is_msp_sender,
@@ -816,11 +815,10 @@ def ingest_mail(
         channel=EMAIL, graph_message_id=mail.graph_message_id,
     )
     if forward is not None:
-        # What agents in a forwarded chain wrote above it (#523): an internal note each, naming the agent, never emailed.
+        # What agents in a forwarded chain wrote above it (#523): an internal note each, naming the agent, never emailed. A system note
+        # (no author): the agent never wrote it in the app, so it is not their work in the activity feed.
         for item in forward.notes:
-            author = session.get(User, item.agent_id)
-            if author is not None:
-                add_note(session, new, author, f"{item.agent_name} wrote this above the forwarded email:\n\n{item.text}")
+            record_system_note(session, new, f"{item.agent_name} wrote this above the forwarded email:\n\n{item.text}")
     mailbox = settings.graph_shared_mailbox.strip().lower()
     # Everyone else on the opening mail, To first then Cc, up to one shared limit.
     skip = {sender.strip().lower(), mailbox}

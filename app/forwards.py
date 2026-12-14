@@ -14,7 +14,8 @@ rules (27 Nov 2026) and returns who is the requester and who follows; app/inboun
 - An agent whose first line is a trigger word and a category (`Resolved - Email Forwarding`) logs a finished job instead
   (app/logged_resolved.py, #415): a ticket for the original sender, triaged, assigned to the agent and resolved, with no email.
 - A forward passed from agent to agent ("look through agents", #523): the chain of forwarded blocks is read from the outside in
-  (`read_chain`, at most `MAX_CHAIN` blocks, the event says when more were left). An agent (`logged_resolved.is_agent`; a linked
+  (`read_chain`, at most `MAX_CHAIN` blocks, the event says when more were left; a block is looked inside only when its own Subject
+  starts FW: or Fwd:, so a quoted reply history in the original mail is not read as more hops). An agent (`logged_resolved.is_agent`; a linked
   address counts) is never the requester: their words above a block are kept as an internal note naming them and the next
   sender is looked at. The requester is the first sender who is not an agent; a non-agent who wrote words above the next block is
   the requester and the next sender follows (as above), one who wrote nothing is passed through and follows. When every sender is
@@ -121,6 +122,7 @@ def fingerprint_of(address: Optional[str], parts: ForwardParts) -> Optional[str]
 
 
 MAX_CHAIN = 5  # how many nested forwarded blocks are read (#523); deeper ones are left unread and the event says so
+_WRAPPED_ADDRESSES = re.compile(r"[;<@]")  # a To:/Cc: list that wrapped onto the next line is still the header, not words
 _RULE_LINE = re.compile(r"^\s*_{10,}\s*$")
 
 
@@ -142,7 +144,7 @@ def _block_at(lines: list[str], offset: int) -> Optional[tuple[ForwardParts, int
                     sent = m.group(1)
                 elif not subject and (m := _SUBJECT_LINE.match(tail)):
                     subject = m.group(1)
-                elif tail.strip() and not _HEADER_LINE.match(tail):
+                elif tail.strip() and not _HEADER_LINE.match(tail) and not (k > at + 1 and _WRAPPED_ADDRESSES.search(tail) and lines[k - 1].strip()):
                     end = k  # the block ended: its first line of text
                     break
             above = "\n".join(line for line in lines[offset:cut] if not _RULE_LINE.match(line)).strip()
@@ -167,6 +169,10 @@ def read_chain(subject: str, body: str) -> tuple[list[ForwardParts], bool]:
             return chain, True
         chain.append(found[0])
         offset = found[1]
+        if not _FORWARD_SUBJECT.match(found[0].subject):
+            # Only a block that was itself forwarded (its Subject starts FW: or Fwd:) holds a forwarded block below it: any other
+            # "From:" lines further down are that mail's own quoted history, not hops (#523).
+            return chain, False
 
 
 def read_forward(subject: str, body: str) -> Optional[ForwardParts]:
@@ -197,7 +203,6 @@ def is_forward_message(session: Session, ticket, message) -> bool:
 class ForwardNote:
     """What an agent in a forwarded chain wrote above a block (#523): kept on the ticket as an internal note, never emailed."""
 
-    agent_id: int
     agent_name: str
     text: str
 
@@ -326,7 +331,7 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
             return ForwardDecision(
                 requester=forwarder, never_reply=True,
                 detail=f"Forwarded by {forwarder}. The original sender could not be read ({why}), so the forwarder is the requester."
-                + _chain_note(chain, truncated),
+                + _chain_note(truncated),
             )
         if j == 0 and address in identity.addresses_of(session, forwarder):
             return ForwardDecision(requester=forwarder, never_reply=True)  # their own mail to themselves: nothing to change, but still no reply
@@ -373,10 +378,10 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
     logged = logged_resolved.read(session, agents[0], first_words, parts.sent) if 0 in agents and first_words else None
     # The outermost agent's own words become the logged job's notes when it is one; every other agent's are an internal note.
     notes = [
-        ForwardNote(agent_id=agents[k].id, agent_name=agents[k].display_name or agents[k].email, text=text)
+        ForwardNote(agent_name=agents[k].display_name or agents[k].email, text=text)
         for k, text in notes_for if not (k == 0 and logged is not None)
     ]
-    chain_note = _chain_note(chain, truncated)
+    chain_note = _chain_note(truncated)
     if logged is not None:
         # An agent logging a finished job: the requester is found by the chain rule and the agent follows, but unlike an empty forward it
         # never joins an open ticket (the same email forwarded twice makes two tickets). The event is written by `logged_resolved.apply`.
@@ -407,7 +412,7 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
     )
 
 
-def _chain_note(chain: list[ForwardParts], truncated: bool) -> str:
+def _chain_note(truncated: bool) -> str:
     if not truncated:
         return ""
     return f" Only the first {MAX_CHAIN} forwarded messages in the chain were read; any deeper ones were not."
