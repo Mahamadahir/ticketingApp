@@ -147,9 +147,9 @@ def test_the_mailbox_is_the_requesters_so_the_card_sends_no_owner_summary_and_ea
         assert reload(db_session, part).status == TicketStatus.RESOLVED
 
 
-def test_a_posted_owner_is_ignored_and_the_person_is_required(client, db_session, world):
+def test_a_posted_owner_name_alone_is_ignored(client, db_session, world):
     give_the_ticket_a_category(db_session, world)
-    first = row(None, world.jane, 2, 3, owner_object_id=oid(world.bee), owner_name="Bee Owner")
+    first = row(None, world.jane, 2, 3, owner_name="Bee Owner")  # only a picked id counts (#517)
     assert confirm_rows(client, world, [first]).status_code == 200
     assert {c.owner_address for c in changes_of(db_session, world.ticket)} == {REQUESTER}
 
