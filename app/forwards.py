@@ -10,7 +10,7 @@ rules (27 Nov 2026) and returns who is the requester and who follows; app/inboun
   authenticated is the same, with an event saying the rules were not applied.
 - Nothing written above the forwarded block ("Treat as empty" rules and the forwarder's own signature lines do not count as
   writing, app/treat_as_empty.py, #359): the original sender is the requester, even an outside one, and the forwarder
-  follows. Words above it: the forwarder is the requester and the original sender follows (an agent forwarder never is the requester: see below).
+  follows. Words above it: the forwarder is the requester and the original sender follows (an agent forwarder is not, unless the original sender is outside the organisation: see below).
 - An agent whose first line is a trigger word and a category (`Resolved - Email Forwarding`) logs a finished job instead
   (app/logged_resolved.py, #415): a ticket for the original sender, triaged, assigned to the agent and resolved, with no email.
 - A forward passed from agent to agent ("look through agents", #523): the chain of forwarded blocks is read from the outside in
@@ -143,15 +143,21 @@ def _block_at(lines: list[str], offset: int) -> Optional[tuple[ForwardParts, int
         if found:
             sent = subject = ""
             end = min(at + 1 + _BLOCK_TAIL, len(lines))
+            recipients = False  # the last header line was a To: or Cc: line, which may wrap onto the next line
             for k in range(at + 1, end):
                 tail = lines[k]
+                header = _HEADER_LINE.match(tail)
+                if header:
+                    recipients = header.group(1).lower() in ("to", "cc")
                 if not sent and (m := _SENT_LINE.match(tail)):
                     sent = m.group(1)
                 elif not subject and (m := _SUBJECT_LINE.match(tail)):
                     subject = m.group(1)
-                elif tail.strip() and not _HEADER_LINE.match(tail) and not (k > at + 1 and _WRAPPED_ADDRESSES.search(tail) and lines[k - 1].strip()):
+                elif tail.strip() and not header and not (recipients and _WRAPPED_ADDRESSES.search(tail)):
                     end = k  # the block ended: its first line of text
                     break
+                elif not tail.strip():
+                    recipients = False
             above = "\n".join(line for line in lines[offset:cut] if not _RULE_LINE.match(line)).strip()
             return ForwardParts(above=above, from_text=found.group(1), sent=sent, subject=subject), end
     return None
