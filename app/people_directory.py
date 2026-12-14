@@ -36,6 +36,10 @@ class DirectoryError(ValueError):
     """The chosen person cannot be used, worded for the person filling in the form."""
 
 
+class DirectoryUnavailable(DirectoryError):
+    """The directory could not be asked (Graph down, throttled, a missing permission), as opposed to answering no."""
+
+
 @dataclass(frozen=True)
 class Person:
     object_id: str
@@ -119,7 +123,7 @@ def search(
             rows = graph_client.search_users(text)
         except Exception as error:  # the network, a throttle, a missing permission: the picker says so, the log has the detail
             log.warning("people search failed: %s", error)
-            raise DirectoryError("The directory could not be searched just now. Try again in a minute.")
+            raise DirectoryUnavailable("The directory could not be searched just now. Try again in a minute.")
     else:
         rows = _local_search(session, text)
     blocked = blocklist(session) if use_blocklist else set()
@@ -149,7 +153,7 @@ def resolve(session: Session, user: User, object_id: str, *, exclude_self: bool 
             raw = graph_client.get_user(object_id)
         except Exception as error:
             log.warning("people lookup failed: %s", error)
-            raise DirectoryError("We could not check that person just now. Try again in a minute.")
+            raise DirectoryUnavailable("We could not check that person just now. Try again in a minute.")
     elif object_id.startswith(LOCAL_PREFIX) and object_id[len(LOCAL_PREFIX):].isdigit():
         found = session.get(User, int(object_id[len(LOCAL_PREFIX):]))
         raw = _raw_from_user(found) if found is not None and not found.is_break_glass else None
@@ -178,7 +182,7 @@ def _rows_for(session: Session, text: str) -> list[dict]:
             return list(graph_client.search_users(text))
         except Exception as error:
             log.warning("people lookup failed: %s", error)
-            raise DirectoryError("The directory could not be searched just now.")
+            raise DirectoryUnavailable("The directory could not be searched just now.")
     return _local_search(session, text)
 
 

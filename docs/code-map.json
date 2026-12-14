@@ -294,6 +294,7 @@
       "tables": [],
       "tests": [
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
         "tests/test_sla_targets.py"
       ]
@@ -1350,6 +1351,7 @@
         "tests/test_outage_mode.py",
         "tests/test_outbound_mail.py",
         "tests/test_people_picker.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -1816,6 +1818,7 @@
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_never_follow.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_reactions.py",
@@ -2662,9 +2665,11 @@
         "cancel",
         "cancel_by_requester",
         "cancel_request_by_requester",
+        "cancellable",
         "change_for_ticket",
         "changes_for_ticket",
         "create_mailbox_change",
+        "describe_change",
         "done_by_hand",
         "drop_unstarted",
         "failed_change_for_ticket",
@@ -2681,6 +2686,7 @@
         "schedule_ticket",
         "stop_now",
         "stop_request_now",
+        "stoppable",
         "tell_owners_set_up",
         "try_again",
         "utcnow",
@@ -2723,6 +2729,7 @@
       "tables": [],
       "tests": [
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_stop.py",
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
@@ -3228,6 +3235,7 @@
         "app.people_directory",
         "app.permissions",
         "app.person_data",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.presence",
         "app.problem_reviews",
@@ -3558,7 +3566,9 @@
         "tests/test_admin_system_log_pages.py",
         "tests/test_admin_users_page.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
+        "tests/test_agent_mailbox_stop.py",
         "tests/test_agent_signature.py",
         "tests/test_anonymisation.py",
         "tests/test_approval_bell.py",
@@ -3637,6 +3647,7 @@
         "tests/test_pagination_and_limits.py",
         "tests/test_people_picker.py",
         "tests/test_permissions.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_portal.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
@@ -3664,6 +3675,7 @@
         "tests/test_request_types.py",
         "tests/test_requester_bell.py",
         "tests/test_requester_change.py",
+        "tests/test_requester_change_adopts_id.py",
         "tests/test_required_by.py",
         "tests/test_resolution.py",
         "tests/test_return_state.py",
@@ -3948,6 +3960,7 @@
       "tests": [
         "tests/test_msp_mail.py",
         "tests/test_never_follow.py",
+        "tests/test_picker_followers_raise.py",
         "tests/test_requester_bell.py",
         "tests/test_teams_intake.py"
       ]
@@ -4271,6 +4284,7 @@
         "tests/test_action_links.py",
         "tests/test_agent_mailbox.py",
         "tests/test_agent_mailbox_multi.py",
+        "tests/test_agent_mailbox_stop.py",
         "tests/test_agent_signature.py",
         "tests/test_approval_reminders.py",
         "tests/test_auto_close_chase.py",
@@ -4336,6 +4350,7 @@
     {
       "classes": [
         "DirectoryError",
+        "DirectoryUnavailable",
         "Person"
       ],
       "file": "app/people_directory.py",
@@ -4352,6 +4367,7 @@
         "app.agent_mailbox",
         "app.approval_groups",
         "app.forwards",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.requester_change",
         "app.routers.people",
@@ -4460,6 +4476,29 @@
         "tests/test_teams_followups.py",
         "tests/test_ticket_redesign.py"
       ]
+    },
+    {
+      "classes": [
+        "PickRefused"
+      ],
+      "file": "app/picked_address.py",
+      "functions": [
+        "address_for_pick"
+      ],
+      "imported_by": [
+        "app.raising",
+        "app.routers.portal",
+        "app.routers.tickets"
+      ],
+      "imports": [
+        "app.models",
+        "app.people_directory"
+      ],
+      "module": "app.picked_address",
+      "routes": [],
+      "summary": "The address behind a choice made in the shared people picker (#498).",
+      "tables": [],
+      "tests": []
     },
     {
       "classes": [
@@ -4641,6 +4680,7 @@
         "app.models",
         "app.notification_settings",
         "app.outbox",
+        "app.picked_address",
         "app.reply_channel",
         "app.request_questions",
         "app.request_types",
@@ -5155,6 +5195,7 @@
       ],
       "imported_by": [
         "app.routers.people",
+        "app.routers.portal",
         "app.routers.tickets"
       ],
       "imports": [
@@ -6680,6 +6721,7 @@
         "app.models",
         "app.pagination",
         "app.people_directory",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.raising",
         "app.rate_limit",
@@ -6688,6 +6730,7 @@
         "app.reply_files",
         "app.request_questions",
         "app.request_types",
+        "app.requester_change",
         "app.required_by",
         "app.settings_store",
         "app.sla",
@@ -6938,8 +6981,10 @@
         "link",
         "list_tickets",
         "mailbox_cancel",
+        "mailbox_cancel_scheduled",
         "mailbox_done_by_hand",
         "mailbox_set_up",
+        "mailbox_stop_now",
         "mailbox_try_again",
         "mention_candidates",
         "msp_forward",
@@ -7007,6 +7052,7 @@
         "app.notifications",
         "app.pagination",
         "app.people_directory",
+        "app.picked_address",
         "app.portal_mailbox",
         "app.presence",
         "app.problem_reviews",
@@ -7188,9 +7234,19 @@
           "path": "/tickets/{number}/mailbox/done-by-hand"
         },
         {
+          "handler": "mailbox_cancel_scheduled",
+          "method": "POST",
+          "path": "/tickets/{number}/mailbox/drop"
+        },
+        {
           "handler": "mailbox_set_up",
           "method": "POST",
           "path": "/tickets/{number}/mailbox/set-up"
+        },
+        {
+          "handler": "mailbox_stop_now",
+          "method": "POST",
+          "path": "/tickets/{number}/mailbox/stop"
         },
         {
           "handler": "mailbox_try_again",
@@ -7672,6 +7728,7 @@
         "tests/test_admin_request_types_page.py",
         "tests/test_admin_settings.py",
         "tests/test_agent_mailbox.py",
+        "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
         "tests/test_approval_inactive.py",
         "tests/test_approval_reminders.py",
@@ -10017,7 +10074,9 @@
     "tests/test_admin_system_log_pages.py",
     "tests/test_admin_users_page.py",
     "tests/test_agent_mailbox.py",
+    "tests/test_agent_mailbox_directory.py",
     "tests/test_agent_mailbox_multi.py",
+    "tests/test_agent_mailbox_stop.py",
     "tests/test_agent_signature.py",
     "tests/test_anonymisation.py",
     "tests/test_approval_bell.py",
@@ -10103,6 +10162,7 @@
     "tests/test_pagination_and_limits.py",
     "tests/test_people_picker.py",
     "tests/test_permissions.py",
+    "tests/test_picker_followers_raise.py",
     "tests/test_portal.py",
     "tests/test_portal_home.py",
     "tests/test_portal_mailbox.py",
@@ -10132,6 +10192,7 @@
     "tests/test_request_types.py",
     "tests/test_requester_bell.py",
     "tests/test_requester_change.py",
+    "tests/test_requester_change_adopts_id.py",
     "tests/test_required_by.py",
     "tests/test_resolution.py",
     "tests/test_return_state.py",
