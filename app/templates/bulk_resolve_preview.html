@@ -35,7 +35,7 @@
   <input type="hidden" name="msp_offered" value="1" />
   {% for item in plan.ready %}<input type="hidden" name="number" value="{{ item.number }}" />{% endfor %}
   <button type="submit">Resolve {{ plan.ready | length }} and send emails</button>
-  <a href="/tickets">Cancel</a>
+  <a href="/tickets" hx-target="body">Cancel</a>
 </form>
 {% else %}
 <p>Nothing can be resolved. <a href="/tickets">Back to tickets</a></p>
