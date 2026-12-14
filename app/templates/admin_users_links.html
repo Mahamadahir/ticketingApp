@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Admin: Link requests{% endblock %}
 {% block content %}
+{% from "_people_picker.html" import people_picker %}
 {# Admin > Users > Link requests (#322): the link review that used to sit under the list. Forms post to the existing /admin/links routes. #}
 {% set tab = "links" %}
 {% include "_users_head.html" %}
@@ -72,10 +73,11 @@
   <h3>Link two accounts</h3>
   <form method="get" action="/admin/links/preview">
     <div class="form-grid">
-      <label class="field">Main account email <input type="email" name="main_email" required /></label>
-      <label class="field">Account to link into it <input type="email" name="other_email" required /></label>
+      {{ people_picker("pp-link-main", "local", "main_email", "Main account (name or email address)", required=True) }}
+      {{ people_picker("pp-link-other", "local", "other_email", "Account to link into it (name or email address)", required=True) }}
     </div>
     <div class="form-actions"><button type="submit" class="btn btn-primary">Review the link</button></div>
   </form>
+  <script src="{{ static_url('people-picker.js') }}" defer></script>
 </section>
 {% endblock %}

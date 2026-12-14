@@ -841,7 +841,8 @@ def test_view_shows_a_picture_and_download_saves_it(client, db_session, storage)
 
     assert client.get(f"/attachments/{picture.id}").headers["content-disposition"].startswith("inline")
     assert client.get(f"/attachments/{picture.id}?download=1").headers["content-disposition"].startswith("attachment")
-    assert client.get(f"/attachments/{pdf.id}").headers["content-disposition"].startswith("attachment")
+    assert client.get(f"/attachments/{pdf.id}").headers["content-disposition"].startswith("inline")  # a PDF opens in the browser (#511)
+    assert client.get(f"/attachments/{pdf.id}?download=1").headers["content-disposition"].startswith("attachment")
 
 
 def test_rename_changes_only_the_shown_name_and_records_event_and_audit(client, db_session, storage):

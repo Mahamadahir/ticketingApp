@@ -378,7 +378,7 @@ def test_the_requester_sees_and_downloads_the_files_of_an_email_in_the_portal(cl
 
     login_as(client, "walkin@example.com", "Walk In")
     page = client.get(f"/portal/{ticket.number}").text
-    assert f'<a href="/attachments/{file.id}" hx-boost="false">quote.pdf</a>' in page
+    assert f'<a href="/attachments/{file.id}" hx-boost="false" target="_blank" rel="noopener">quote.pdf</a>' in page  # a PDF opens in a tab (#511)
     assert client.get(f"/attachments/{file.id}", follow_redirects=False).status_code == 200
 
 
@@ -390,7 +390,7 @@ def test_the_agent_page_lists_the_files_of_an_email(client, db_session, storage)
     confirm(client, ticket, preview_with(client, ticket, ("quote.pdf", PDF)).text)
     page = client.get(f"/tickets/{ticket.number}").text
     file = db_session.exec(select(Attachment)).one()
-    assert f'href="/attachments/{file.id}" hx-boost="false">quote.pdf' in page
+    assert f'href="/attachments/{file.id}" hx-boost="false" target="_blank" rel="noopener">quote.pdf' in page
 
 
 # ---- Teams replies ------------------------------------------------------------------------------------------

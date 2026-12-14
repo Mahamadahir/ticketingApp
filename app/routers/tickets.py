@@ -21,6 +21,7 @@ from app.auth import get_current_user_passively, require_roles
 from app.database import get_session
 from app.feedback import feedback_for_ticket
 from app.forms import MAX_MESSAGE_LENGTH, answers_from_pairs, form_answers, optional_int
+from app.picked_address import PickRefused, address_for_pick
 from app.followers import (
     MAX_EXTERNAL_FOLLOWERS,
     InvalidEmail,
@@ -1684,6 +1685,7 @@ def preview_email_user(
     due_reason: Optional[str] = Form(None, max_length=600),
     seen: Optional[str] = Form(None, max_length=20),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -1706,7 +1708,7 @@ def preview_email_user(
         raise HTTPException(status_code=400, detail=str(error))
     _check_scheduled_date_given(ticket, preview.status_after, due_on)
     try:
-        new_files = reply_files.read_uploads(session, files, email=True)
+        new_files = reply_files.read_uploads(session, files, file_names, email=True)
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     draft = reply_files.hold(session, storage, ticket, user, new_files)
@@ -1837,6 +1839,7 @@ def add_ticket_note(
     confirm: Optional[str] = Form(None, max_length=5),
     visible_to_requester: Optional[str] = Form(None, max_length=5),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -1865,7 +1868,7 @@ def add_ticket_note(
         require_access(user, ticket, levels, Access.WORK)  # changing status needs more than reading
 
     try:
-        new_files = reply_files.read_uploads(session, files)
+        new_files = reply_files.read_uploads(session, files, file_names)
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     held_rows = reply_files.held(session, ticket, user, draft, lock=True)
@@ -2594,13 +2597,74 @@ def mailbox_cancel(
     return _render_ticket_detail(request, ticket, user, session)
 
 
+def _end_mailbox_change(session: Session, number: int, user: User, reason: str, action) -> Ticket:
+    """An agent who works the ticket stops a change that is on, or cancels one that has not started (#517): a reason is required, the
+    effect is the requester's own (app/mailbox_changes.py, decided again under the row lock), and a refusal shows in the card."""
+    ticket = _get_ticket(session, number, user)
+    reason = reason.strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Say why: the reason goes on the ticket and in the audit log")
+    if len(reason) > MAX_APPROVAL_COMMENT:
+        raise HTTPException(status_code=400, detail=f"The reason is too long (at most {MAX_APPROVAL_COMMENT} characters)")
+    try:
+        if not mailbox_changes.changes_for_ticket(session, ticket):
+            raise HTTPException(status_code=400, detail="This ticket has no mailbox change")
+        action(session, ticket, user.email, reason)
+    except mailbox_changes.MailboxChangeError as error:
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+    ticket.updated_at = datetime.now(timezone.utc)
+    session.add(ticket)
+    session.commit()
+    session.refresh(ticket)
+    return ticket
+
+
+@router.post("/{number}/mailbox/stop", response_class=HTMLResponse)
+@card_errors("mbx_stop")
+def mailbox_stop_now(
+    number: int,
+    request: Request,
+    reason: str = Form("", max_length=MAX_APPROVAL_COMMENT + 500),
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """Stop now, for a change that is on: its end becomes now and the worker's next run removes it and tells both people (the same as
+    the requester's Stop on the portal; every change on the request, #397)."""
+    ticket = _end_mailbox_change(
+        session, number, user, reason, lambda s, t, email, why: mailbox_changes.stop_request_now(s, t, email, reason=why)
+    )
+    return _render_ticket_detail(request, ticket, user, session)
+
+
+@router.post("/{number}/mailbox/drop", response_class=HTMLResponse)
+@card_errors("mbx_drop")
+def mailbox_cancel_scheduled(
+    number: int,
+    request: Request,
+    reason: str = Form("", max_length=MAX_APPROVAL_COMMENT + 500),
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """Cancel, for a change that has not started: the same as the requester's Cancel on the portal (refused once the start has come,
+    and while the request waits for approval). The requester is emailed that it was cancelled."""
+    ticket = _end_mailbox_change(
+        session, number, user, reason, lambda s, t, email, why: mailbox_changes.cancel_request_by_requester(s, t, email, reason=why)
+    )
+    return _render_ticket_detail(request, ticket, user, session)
+
+
 def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional[dict], check: Optional[dict] = None, chosen_family: str = "") -> dict:
     """What the Set up mailbox change card draws (#364, #397): the rows (what was typed when a refusal or the check page brings it back,
     else one row with the requester as the mailbox owner when they resolve to a person), the agent's zone and the choices. The table,
     picker and script are the portal's (`_mailbox_rows.html`, static/mailbox-form.js). `check` is the check page's content: the requests
     the rows would make, with the warnings."""
     form = agent_mailbox.AgentMailboxForm()
-    requester = agent_mailbox.requester_person(session, user, ticket)
+    no_mailbox = agent_mailbox.NO_MAILBOX
+    try:
+        requester = agent_mailbox.requester_person(session, user, ticket)
+    except people_directory.DirectoryUnavailable:  # the directory could not be asked: not the same as "no mailbox"
+        requester, no_mailbox = None, agent_mailbox.DIRECTORY_DOWN
     if values:  # a refusal or the check page: keep what was typed, row by row
         rows = agent_mailbox.read_rows(values)
         first, form.more = rows[0], rows[1:]
@@ -2619,7 +2683,7 @@ def _mailbox_card(session: Session, user: User, ticket: Ticket, values: Optional
     return {
         "form": form, "rows": form.rows(), "blank": blank, "family": family, "requester": requester, "kinds": agent_mailbox.ACCESS_CHOICES, "zone": zone_for_user(session, user),
         "quarter_times": portal_mailbox.QUARTER_TIMES, "max_days": count_setting(session, MAILBOX_CHANGE_MAX_DAYS),
-        "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": agent_mailbox.NO_MAILBOX, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
+        "max_rows": portal_mailbox.MAX_ROWS, "no_mailbox": no_mailbox, "max_note": MAX_APPROVAL_COMMENT, "token": agent_mailbox.fingerprint(form), "check": check,
     }
 
 
@@ -2723,15 +2787,19 @@ def split(
 def add_ticket_follower(
     number: int,
     request: Request,
-    email: str = Form(..., max_length=254),
+    email: str = Form("", max_length=254),
+    follower_object_id: str = Form("", max_length=100),
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
 ):
     """Copy someone on this ticket's emails. They see it under Following in the
-    portal if they have an account."""
+    portal if they have an account. The person chosen in the directory picker comes as an object id, fetched again here (#498);
+    with none, the typed address is used as before."""
     ticket = _get_ticket(session, number, user)
     try:
-        follower = add_follower(session, ticket, email, user.email)
+        follower = add_follower(session, ticket, address_for_pick(session, user, follower_object_id, email), user.email)
+    except PickRefused as refused:
+        raise HTTPException(status_code=400, detail=str(refused))
     except InvalidEmail:
         raise HTTPException(status_code=400, detail="That is not a valid email address")
     except NeverFollowListed as listed:
@@ -2861,6 +2929,9 @@ def _fill_facts(
     can_merge = can_work and unfinished and ticket.merged_into_id is None
     mailbox_change = mailbox_changes.failed_change_for_ticket(session, ticket)
     mailbox_phase = mailbox_changes.failed_phase(mailbox_change) if mailbox_change is not None else None
+    # What an agent can end or drop on this ticket (#517): the confirm question names each change.
+    mbx_stop = [mailbox_changes.describe_change(session, c) for c in mailbox_changes.stoppable(session, ticket)] if can_work else []
+    mbx_drop = [mailbox_changes.describe_change(session, c) for c in mailbox_changes.cancellable(session, ticket)] if can_work else []
     chips = action_chips(
         can_work=can_work, can_note=may_add_note(user, ticket, levels), triaged=triaged, triaged_actions=triaged_actions,
         can_triage=can_triage, is_super_admin=user.role == UserRole.SUPER_ADMIN, can_self_assign=can_self_assign,
@@ -2868,6 +2939,7 @@ def _fill_facts(
         can_take_back=can_take_back, can_link=can_link, can_split=can_split, can_resolve=can_resolve, can_reopen=can_reopen,
         can_reclose=can_reclose, can_close=can_close, can_backdate=can_backdate, can_merge=can_merge, mailbox_phase=mailbox_phase,
         can_mailbox=can_work and agent_mailbox.card_offered(session, ticket), can_review=can_work and review_offered(ticket),
+        mailbox_can_stop=bool(mbx_stop), mailbox_can_drop=bool(mbx_drop),
     )
     if compose:
         card = compose["mode"]  # a held-back send reopens its own composer with the text kept
@@ -2881,7 +2953,7 @@ def _fill_facts(
         can_resolve=can_resolve, can_close=can_close, can_reopen=can_reopen, can_reclose=can_reclose, can_link=can_link,
         can_split=can_split, can_backdate=can_backdate, can_take_back_from_msp=can_take_back, chips=chips, card=card,
         mailbox_change=mailbox_change if mailbox_phase else None, mailbox_phase=mailbox_phase, can_edit_answers=may_edit_answers(user, ticket, levels),
-        _triaged=triaged, _unfinished=unfinished,
+        mbx_stop=mbx_stop, mbx_drop=mbx_drop, _triaged=triaged, _unfinished=unfinished,
     )
 
 
