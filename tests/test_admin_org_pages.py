@@ -75,7 +75,7 @@ def test_approval_groups_page_has_header_table_and_a_panel_per_group(client, db_
         f"/admin/approval-groups/{group.id}/notice": ["request_notice"],
         f"/admin/approval-groups/{group.id}/pauses-sla": ["pauses_sla"],
         f"/admin/approval-groups/{group.id}/members/{boss_id}/remove": [],
-        f"/admin/approval-groups/{group.id}/members": ["email"],
+        f"/admin/approval-groups/{group.id}/members": ["email", "member_object_id"],
     }
     assert "Members (1)" in opened
 

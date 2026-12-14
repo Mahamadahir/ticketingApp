@@ -33,7 +33,7 @@ from app.mailbox_executor import is_enabled
 from app.models import (
     FINISHED_STATUSES, MAILBOX_CANCELLED, MAILBOX_ENDED, MailboxChange, RequestType, Ticket, TicketStatus, TicketType, User,
 )
-from app.people_directory import DirectoryError, Person, resolve
+from app.people_directory import DirectoryError, DirectoryUnavailable, Person, internal_person, resolve
 from app.portal_mailbox import (
     ACCESS_ACTIONS, ACCESS_LABELS, LATER, MAX_FIELD, MAX_ROWS, NOW, ForwardingForm, MailboxFormError, OwnerRefused, RequestGroup, RowSpec,
     TargetRefused, Times, _forwards_back, _overlapping, _owner_words, check_rows_together, group_rows, in_row, lock_rows, read_times,
@@ -135,30 +135,42 @@ def card_offered(session: Session, ticket: Ticket) -> bool:
 
 def requester_person(session: Session, agent: User, ticket: Ticket) -> Optional[Person]:
     """The requester as a person of the directory, or None when they do not resolve (an outside address, a guest, no mailbox, on
-    the block list). The picker starts with them as the mailbox owner."""
-    person = identity.person_for_address(session, ticket.requester_email)
-    if person is None:
-        return None
-    if person.entra_object_id:
-        object_id = person.entra_object_id
-    elif not settings.graph_configured:
-        object_id = f"local-{person.id}"  # the local directory's stand-in id (app/people_directory.py)
-    else:
-        return None
+    the block list). The picker starts with them as the mailbox owner. Raises DirectoryUnavailable when the directory could not be
+    asked (not the same as "no mailbox"). An account that never signed in has no object id (one made by "Change the end user" or by
+    email intake), so with Graph on the person is found in the directory by address (#515); nothing is stored on the account here
+    (sign-in does that)."""
+    account = identity.person_for_address(session, ticket.requester_email)
+    object_id = account.entra_object_id if account is not None else None
+    if not object_id:
+        if settings.graph_configured:
+            found = internal_person(session, ticket.requester_email)  # every address of the person counts; guests, disabled, outside refused
+            if found is None:
+                return None
+            object_id = found.object_id
+        elif account is not None:
+            object_id = f"local-{account.id}"  # the local directory's stand-in id (app/people_directory.py)
+        else:
+            return None
     try:
         return resolve(session, agent, object_id, exclude_self=False)
+    except DirectoryUnavailable:
+        raise
     except DirectoryError:
         return None
 
 
 TOO_MANY_CHANGES = f"A card can have at most {MAX_ROWS} changes. Put the rest in another ticket"
 NO_MAILBOX = "The requester has no mailbox in the directory, so there is nothing to set up. Change the end user first."
+DIRECTORY_DOWN = "The directory could not be asked just now. Try again."
 
 
 def _owner(session: Session, agent: User, ticket: Ticket) -> Person:
     """Whose mailbox: always the ticket's requester's (#397), never anything posted. Raises OwnerRefused when the requester does not
     resolve to a person with a mailbox."""
-    requester = requester_person(session, agent, ticket)
+    try:
+        requester = requester_person(session, agent, ticket)
+    except DirectoryUnavailable:
+        raise OwnerRefused(DIRECTORY_DOWN)
     if requester is None:
         raise OwnerRefused(NO_MAILBOX)
     return requester
