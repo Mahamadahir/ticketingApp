@@ -186,7 +186,7 @@ def test_an_inactive_category_is_not_matched(db_session, world):
 @pytest.mark.parametrize("line", ["Resolvedness - Email Forwarding", "Unresolved - Email Forwarding", "Resolve - Email Forwarding", "Please resolve Email Forwarding"])
 def test_only_a_whole_trigger_word_at_the_start_counts(db_session, world, line):
     ticket = refreshed(db_session, log(db_session, line))
-    assert ticket.requester_email == AGENT and followers(db_session, ticket) == ["sam@outside.example"]  # today's forward rules
+    assert ticket.requester_email == "sam@outside.example" and followers(db_session, ticket) == [AGENT]  # #523: an agent never becomes the requester, their words are a note
     assert ticket.status == TicketStatus.NEW and not events_of(db_session, ticket, "triaged")
 
 
@@ -364,7 +364,7 @@ def test_the_switch_off_gives_todays_behaviour(db_session, world):
     set_setting(db_session, FORWARD_RESOLVED_ENABLED, "off")
     db_session.commit()
     ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding"))
-    assert ticket.requester_email == AGENT and ticket.status == TicketStatus.NEW and followers(db_session, ticket) == ["sam@outside.example"]
+    assert ticket.requester_email == "sam@outside.example" and ticket.status == TicketStatus.NEW and followers(db_session, ticket) == [AGENT]  # #523
 
 
 def test_the_same_email_forwarded_twice_with_resolved_makes_two_tickets(db_session, world):

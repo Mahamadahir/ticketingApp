@@ -98,7 +98,9 @@ from app.models import (
     Ticket,
     TicketSource,
     TicketStatus,
+    User,
 )
+from app.messages import add_note
 from app.msp import (
     forward_if_out_of_hours,
     is_msp_sender,
@@ -799,12 +801,12 @@ def ingest_mail(
     logged_note = ""
     if forward is not None:
         detail = forward.detail
-        if forward.follower:
+        for follower in forward.followers:
             try:
-                if add_follower(session, new, forward.follower, sender) is not None:
-                    opening_followers.append(forward.follower.strip().lower())
+                if add_follower(session, new, follower, sender) is not None:
+                    opening_followers.append(follower.strip().lower())
             except (InvalidEmail, NeverFollowListed, TooManyFollowers):
-                detail += f" {forward.follower} could not be added as a follower."
+                detail += f" {follower} could not be added as a follower."
         if forward.logged is not None:
             logged_note = detail.strip()  # `forward.detail` is only the lines treated as empty, then what went wrong adding the follower
         elif detail:
@@ -813,6 +815,12 @@ def ingest_mail(
         session, new, sender=sender, body=_body_of(mail, opening=True), author_id=author_id, action="created_by_email",
         channel=EMAIL, graph_message_id=mail.graph_message_id,
     )
+    if forward is not None:
+        # What agents in a forwarded chain wrote above it (#523): an internal note each, naming the agent, never emailed.
+        for item in forward.notes:
+            author = session.get(User, item.agent_id)
+            if author is not None:
+                add_note(session, new, author, f"{item.agent_name} wrote this above the forwarded email:\n\n{item.text}")
     mailbox = settings.graph_shared_mailbox.strip().lower()
     # Everyone else on the opening mail, To first then Cc, up to one shared limit.
     skip = {sender.strip().lower(), mailbox}
