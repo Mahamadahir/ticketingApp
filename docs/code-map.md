@@ -1229,7 +1229,7 @@ File: `app/people_directory.py`
 - Functions: `blocklist`, `internal_person`, `is_internal`, `local_search`, `people_named`, `resolve`, `search`
 - Imports: `app.config`, `app.followers`, `app.graph_client`, `app.identity`, `app.models`, `app.settings_store`
 - Imported by: `app.agent_mailbox`, `app.approval_groups`, `app.forwards`, `app.picked_address`, `app.portal_mailbox`, `app.requester_change`, `app.routers.people`, `app.routers.portal`, `app.routers.tickets`, `app.teams_mailbox`
-- Tests: `test_forward_mail.py`, `test_people_picker.py`, `test_requester_change.py`, `test_treat_as_empty.py`
+- Tests: `test_forward_chains.py`, `test_forward_mail.py`, `test_people_picker.py`, `test_requester_change.py`, `test_treat_as_empty.py`
 
 ### `app.permissions`
 

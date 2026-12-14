@@ -6,7 +6,7 @@ The real nested bodies Graph gives are not proved: the staging checklist."""
 import pytest
 from sqlmodel import select
 
-from app import forwards
+from app import forwards, people_directory
 from app.config import settings
 from app.inbound import TICKET_CREATED, process_message
 from app.models import Message, MessageDirection, NeverFollowAddress, OutboundEmail, Ticket, TicketFollower, TicketStatus, TreatAsEmptyRule, User, UserRole
@@ -22,6 +22,7 @@ AGENT_C = "cath@corp.example"
 HANNAH = "hannah@outside.example"
 MANAGER = "mia@corp.example"
 SUPPLIER = "sue@supplier.example"
+INSIDER = "ivan@corp.example"  # inside the organisation, not an agent
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +37,7 @@ def world(db_session):
     users = {}
     for address, name, role in (
         (AGENT_B, "Bea Agent", UserRole.AGENT), (AGENT_A, "Alan Agent", UserRole.AGENT), (AGENT_C, "Cath Agent", UserRole.SUPER_ADMIN),
-        (MANAGER, "Mia Manager", UserRole.END_USER),
+        (MANAGER, "Mia Manager", UserRole.END_USER), (INSIDER, "Ivan Insider", UserRole.END_USER),
     ):
         users[address] = User(email=address, display_name=name, role=role)
         db_session.add(users[address])
@@ -186,24 +187,63 @@ def test_user_to_agent_a_to_agent_b_with_nothing_written_makes_the_user_the_requ
 
 
 def test_see_below_by_both_agents_is_kept_as_two_internal_notes(db_session, world):
-    ticket = send(db_session, nest((named(AGENT_A), "see below"), (named(HANNAH), "The printer is jammed."), above_first="see below"))
-    assert ticket.requester_email == HANNAH and followers(db_session, ticket) == [AGENT_B]
+    ticket = send(db_session, nest((named(AGENT_A), "see below"), (named(INSIDER), "The printer is jammed."), above_first="see below"))
+    assert ticket.requester_email == INSIDER and followers(db_session, ticket) == [AGENT_B]
     assert [sender for sender, _ in notes(db_session, ticket)] == ["Bea Agent", "Alan Agent"]
     assert all(body.endswith("see below") for _, body in notes(db_session, ticket))
     assert "kept as an internal note" in event_text(db_session, ticket)
 
 
 def test_real_text_from_agent_b_is_still_an_internal_note_and_the_user_the_requester(db_session, world):
-    ticket = send(db_session, nest((named(AGENT_A), ""), (named(HANNAH), "The printer is jammed."), above_first="Hannah's printer keeps jamming, please look today."))
-    assert ticket.requester_email == HANNAH and followers(db_session, ticket) == [AGENT_B]
+    ticket = send(db_session, nest((named(AGENT_A), ""), (named(INSIDER), "The printer is jammed."), above_first="Hannah's printer keeps jamming, please look today."))
+    assert ticket.requester_email == INSIDER and followers(db_session, ticket) == [AGENT_B]
     [(sender, body)] = notes(db_session, ticket)
     assert sender == "Bea Agent" and "keeps jamming" in body
 
 
-def test_an_agent_with_one_forward_and_words_is_no_longer_the_requester(db_session, world):
-    ticket = send(db_session, nest((named(HANNAH), "The printer is jammed."), above_first="Please sort this out"))
-    assert ticket.requester_email == HANNAH and followers(db_session, ticket) == [AGENT_B]
+def test_an_agent_forwarding_an_insiders_mail_with_words_is_not_the_requester(db_session, world):
+    ticket = send(db_session, nest((named(INSIDER), "The printer is jammed."), above_first="Please sort this out"))
+    assert ticket.requester_email == INSIDER and followers(db_session, ticket) == [AGENT_B]
     assert [sender for sender, _ in notes(db_session, ticket)] == ["Bea Agent"]
+
+
+def test_an_agent_forwarding_an_outside_senders_mail_with_words_is_the_requester_and_the_outsider_follows(db_session, world):
+    ticket = send(db_session, nest((named(HANNAH), "The printer is jammed."), above_first="Please sort this out"))
+    assert ticket.requester_email == AGENT_B and followers(db_session, ticket) == [HANNAH]
+    assert notes(db_session, ticket) == []  # their words are their message, not a note
+    assert f"{AGENT_B} is the requester and {HANNAH} follows" in event_text(db_session, ticket)
+
+
+def test_an_outside_supplier_then_agent_a_with_words_then_agent_b_empty_makes_a_the_requester(db_session, world):
+    ticket = send(db_session, nest((named(AGENT_A), "Sue says the invoice is wrong, can you look"), (named(SUPPLIER), "Your invoice is overdue.")))
+    assert ticket.requester_email == AGENT_A
+    assert followers(db_session, ticket) == sorted([SUPPLIER, AGENT_B])
+    assert notes(db_session, ticket) == []
+
+
+def test_two_agents_with_words_before_an_outside_sender_stop_at_the_inner_one_and_the_other_stays_a_note(db_session, world):
+    ticket = send(db_session, nest((named(AGENT_A), "A's words"), (named(HANNAH), "Help"), above_first="B's words"))
+    assert ticket.requester_email == AGENT_A and followers(db_session, ticket) == sorted([HANNAH, AGENT_B])
+    assert [sender for sender, _ in notes(db_session, ticket)] == ["Bea Agent"]
+
+
+def test_an_outside_sender_with_no_agent_words_is_still_the_requester(db_session, world):
+    ticket = send(db_session, nest((named(AGENT_A), ""), (named(HANNAH), "Help")))
+    assert ticket.requester_email == HANNAH and followers(db_session, ticket) == [AGENT_B]
+
+
+def test_a_directory_failure_treats_the_sender_as_outside_and_says_so(db_session, world, monkeypatch):
+    real = people_directory.internal_person
+
+    def flaky(session, address):
+        if address == INSIDER:
+            raise people_directory.DirectoryError("down")
+        return real(session, address)
+
+    monkeypatch.setattr(people_directory, "internal_person", flaky)
+    ticket = send(db_session, nest((named(INSIDER), "The printer is jammed."), above_first="Please sort this out"))
+    assert ticket.requester_email == AGENT_B and followers(db_session, ticket) == [INSIDER]
+    assert "could not be asked whether" in event_text(db_session, ticket)
 
 
 def test_a_manager_forwarding_a_suppliers_mail_with_words_is_the_requester_and_the_supplier_and_the_agent_follow(db_session, world):

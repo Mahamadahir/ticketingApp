@@ -4395,6 +4395,7 @@
       "summary": "The people picker's directory (#309): who a person may choose as the other person of a mailbox change.",
       "tables": [],
       "tests": [
+        "tests/test_forward_chains.py",
         "tests/test_forward_mail.py",
         "tests/test_people_picker.py",
         "tests/test_requester_change.py",

@@ -20,6 +20,11 @@ rules (27 Nov 2026) and returns who is the requester and who follows; app/inboun
   sender is looked at. The requester is the first sender who is not an agent; a non-agent who wrote words above the next block is
   the requester and the next sender follows (as above), one who wrote nothing is passed through and follows. When every sender is
   an agent the innermost is the requester. The outermost forwarder always follows; other agents in the chain are not added.
+  Looking through agents reaches only people inside the organisation (`people_directory.internal_person`; when the directory
+  cannot be asked the sender is treated as outside and the event says so): when an agent wrote words and the first non-agent sender
+  after them is outside, the walk stops at that agent (the innermost one who wrote words), who is the requester with that message
+  (not a note) and the outside sender follows, as for a forward with words. With no agent words an outside original sender is the
+  requester as ever, and a `Resolved - <category>` forward always takes the original sender, inside or not.
 - The original sender is read from the block's "From:" line (`Name <address>`, `Name [mailto:address]` or a bare address). A
   line with only a name is looked up in the directory and used when exactly one enabled person has that name. When no single
   address can be found, or it is the shared mailbox, the MSP or a never-follow address, the forwarder stays the requester and
@@ -320,11 +325,37 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
     notes_for: list[tuple[int, str]] = []  # (the index of the agent in `senders`, their words)
     agents: dict[int, object] = {}
     requester_at = -1
-    rule_four = False  # the requester is a non-agent who wrote words above the next block: that sender follows
+    follower_at: Optional[int] = None
+    rule_four = False  # the requester wrote words above the next block, or stands in for an outside sender: `follower_at` follows
+    words_agent: Optional[int] = None  # the innermost agent who wrote words, until the first non-agent sender is reached (A1)
+    unsure: list[str] = []  # senders whose being inside could not be checked (the directory failed): treated as outside, the event says so
+
+    def stop_at_agent(at: int) -> Optional[int]:
+        """A1 (owner, 14 Dec 2026): the first non-agent sender, at `at`, is reached after an agent wrote words. Looking through agents
+        reaches only people inside the organisation, so when that sender is outside the walk stops at the agent who wrote the words
+        (today's forward-with-words rule) and this gives that agent's index; else None. Never for a `Resolved - <category>` forward:
+        its requester is the original sender, inside or not."""
+        nonlocal words_agent
+        agent_at, words_agent = words_agent, None
+        if agent_at is None:
+            return None
+        try:
+            if people_directory.internal_person(session, senders[at]) is not None:
+                return None
+        except people_directory.DirectoryError:
+            unsure.append(senders[at])
+        if 0 in agents and judged[0].text and logged_resolved.read(session, agents[0], judged[0].text, "") is not None:
+            return None
+        return agent_at
+
     j = 0
     while True:
         if j == len(chain):
             requester_at = j
+            if not logged_resolved.is_agent(identity.person_for_address(session, senders[j])):
+                stop = stop_at_agent(j)
+                if stop is not None:
+                    requester_at, follower_at, rule_four = stop, j, True
             break
         address, why = _usable_address(session, chain[j])
         if address is None:
@@ -349,14 +380,20 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
             agents[j] = agent
             if words.text:
                 notes_for.append((j, words.text))
+                words_agent = j
             j += 1
             continue
+        stop = stop_at_agent(j)
+        if stop is not None:
+            requester_at, follower_at, rule_four = stop, j, True
+            break
         if words.text:
             requester_at, rule_four = j, True
             break
         j += 1
 
-    follower_at = requester_at + 1 if rule_four else None
+    if rule_four and follower_at is None:
+        follower_at = requester_at + 1
     block_at = max(requester_at, follower_at or 0, 1)  # the block whose sender and Sent time name "the same email" (#380)
     address = senders[block_at]
     parts = chain[block_at - 1]
@@ -379,8 +416,8 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
     # The outermost agent's own words become the logged job's notes when it is one; every other agent's are an internal note.
     notes = [
         ForwardNote(agent_name=agents[k].display_name or agents[k].email, text=text)
-        for k, text in notes_for if not (k == 0 and logged is not None)
-    ]
+        for k, text in notes_for if not (k == 0 and logged is not None) and not (rule_four and k == requester_at)
+    ]  # an agent who is the requester wrote a message, not a note
     chain_note = _chain_note(truncated)
     if logged is not None:
         # An agent logging a finished job: the requester is found by the chain rule and the agent follows, but unlike an empty forward it
@@ -405,10 +442,11 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
     kept = ""
     if notes:
         kept = f" The words {', '.join(dict.fromkeys(n.agent_name for n in notes))} wrote above the forwarded mail are kept as an internal note."
+    doubt = f" The directory could not be asked whether {', '.join(unsure)} is inside the organisation, so they were treated as outside." if unsure else ""
     return ForwardDecision(
         requester=senders[requester_at], followers=followers, notes=notes, applied=True, never_reply=True,
         empty=not any(w.text for w in judged), fingerprint=fingerprint,
-        detail=f"{head}{clause}{ignored}.{kept}{chain_note}",
+        detail=f"{head}{clause}{ignored}.{kept}{doubt}{chain_note}",
     )
 
 
