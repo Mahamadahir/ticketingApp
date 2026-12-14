@@ -133,6 +133,10 @@
     if (otherHint) { otherHint.hidden = !other; }
     var mine = document.getElementById("mb-mine-line");
     if (mine) { mine.hidden = other; }
+    var helpMine = document.getElementById("mb-help-mine");
+    var helpOther = document.getElementById("mb-help-other");
+    if (helpMine) { helpMine.hidden = other; }
+    if (helpOther) { helpOther.hidden = !other; }
   }
   Array.prototype.forEach.call(whoseRadios, function (radio) { radio.addEventListener("change", showWhose); });
   showWhose();
