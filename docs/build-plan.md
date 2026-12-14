@@ -421,6 +421,7 @@ sleep, restart it and `docker start ticketingapp-db-1`.
   handlers into `#flash`.
 - Every state-changing action writes a ticket event and an audit entry, and nothing
   in the service functions commits; the route commits.
+- Mailbox access approvers group (#519; migration `d7b3e9a15c28`, data only, tested locally): after the migrate job runs on staging, (1) Admin > Approval groups lists "Mailbox access approvers" with no members and Admin > Request types shows it on "Forward my mail" and "Give someone access to my mailbox" (unless an admin had already set a group); (2) add the real approvers to the group with the people picker, then give each type its team and category and switch it on (the editor refuses to switch a type on while its group has no active member); (3) on the portal, both forms now offer "Someone else's" mailbox. Repeat on production when it is first migrated.
 
 ## Decisions log
 
