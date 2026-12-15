@@ -5,7 +5,7 @@ This decides only what to DRAW. Whether a person may really do an action is deci
 app/permissions.py and each service's own check, which the route runs again when the form is posted); the page passes the
 answers in as plain booleans so the rules for the row can be read, and tested, in one place:
 
-- Email user (only once triaged) and Add note come first.
+- Reply to user (only once triaged) and Add note come first.
 - An untriaged ticket offers Triage in place of Re-assign and Escalate; a triaged one offers Re-assign and Escalate.
 - A ticket at the MSP offers Take back in place of Send to MSP.
 - Link and Split only when the agent may do them.
@@ -33,7 +33,7 @@ class Chip:
 
 @dataclass
 class Chips:
-    row: list[Chip] = field(default_factory=list)  # left to right, Email user and Add note first
+    row: list[Chip] = field(default_factory=list)  # left to right, Reply to user and Add note first
     primary: Optional[Chip] = None  # Resolve, Reopen or Reclose (Triage is the primary chip of an untriaged ticket)
     more: list[Chip] = field(default_factory=list)  # under the small more button
 
@@ -48,7 +48,7 @@ class Chips:
 # The card's heading and the name the presence strip shows while it is open ("Bob is re-assigning"). The composers (email,
 # note) have no name: they only count once something is typed (app/static/ticket-presence.js).
 CARDS: dict[str, tuple[str, str]] = {
-    "email": ("Email the requester", ""),
+    "email": ("Reply to the requester", ""),
     "note": ("Add a note", ""),
     "triage": ("Triage", "triaging it"),
     "assign": ("Assign without triaging", "assigning"),
@@ -107,7 +107,7 @@ def action_chips(
 ) -> Chips:
     chips = Chips()
     if can_work and triaged:  # email to the requester is unavailable before triage (app/messages.py)
-        chips.row.append(Chip("email", "Email user"))
+        chips.row.append(Chip("email", "Reply to user"))
     if can_note:
         chips.row.append(Chip("note", "Add note"))
     if can_work and mailbox_phase:

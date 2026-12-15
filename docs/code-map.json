@@ -1829,6 +1829,7 @@
         "tests/test_requester_bell.py",
         "tests/test_requester_change.py",
         "tests/test_split_before_triage.py",
+        "tests/test_thread_channels.py",
         "tests/test_withdraw.py"
       ]
     },
@@ -3003,6 +3004,7 @@
         "record_split_notice",
         "record_system_note",
         "reopen_deadline",
+        "reply_hint",
         "requester_kind",
         "requester_last_update",
         "requester_status",

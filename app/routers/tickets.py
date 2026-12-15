@@ -113,6 +113,7 @@ from app.messages import (
     agent_timeline,
     delete_note,
     is_note,
+    reply_hint,
     set_note_visible,
     undo_delete_note,
     NoteError,
@@ -1548,7 +1549,7 @@ def _set_status_from_message(
     session: Session, ticket: Ticket, user: User, new_status: Optional[TicketStatus],
     due_on: Optional[str] = None, due_reason: Optional[str] = None,
 ) -> None:
-    """Applies the status the agent picked on the Email user or Add note form (None: no change).
+    """Applies the status the agent picked on the Reply to user or Add note form (None: no change).
     set_status still has the last word (an untriaged or waiting-for-approval ticket is refused)."""
     if new_status is None:
         return
@@ -3059,7 +3060,7 @@ def _fill_card(
         escalation_team=None, escalation_blocked=None, escalation_is_msp=False, msp_blocked=None, team_agents=[], teams=[],
         cc_candidates=[], can_email=False, canned=[], message_statuses=[], email_default_status=None, reassign_agents=[],
         mailbox_card=None, review_next=None, review_min=None, review_max=None, review_max_days=None, split_parts=[], split_shown=0, split_existing=0, split_room=0, request_types=[], triage_kept={},
-        can_create_category=False,
+        can_create_category=False, reply_hint="",
     )
     if card in ("escalate", "msp") and can_work:
         try:
@@ -3091,6 +3092,9 @@ def _fill_card(
         ctx["can_email"] = can_work and is_triaged(ticket)
         ctx["canned"] = active_canned(session) if ctx["can_email"] else []
         ctx["email_default_status"] = default_status_after_email(ticket)
+        if ctx["can_email"]:
+            person = _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
+            ctx["reply_hint"] = reply_hint(session, ticket, person.display_name if person else None, len(ctx["cc_candidates"]))
     if card == "note":
         _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
     if card == "merge" and "merge_refusal" not in ctx:  # the whole page has them already, from merge_context

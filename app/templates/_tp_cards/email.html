@@ -2,12 +2,12 @@
     {% if can_email %}
     <form class="tp-form" hx-post="/tickets/{{ ticket.number }}/email/preview" hx-target="#email-preview" hx-swap="innerHTML"
           hx-encoding="multipart/form-data" hx-on:input="document.getElementById('email-preview').innerHTML = ''">
-      <p class="tp-hint">Goes to {{ ticket.requester_email }} and is copied to {{ cc_candidates|length }} follower{{ "" if cc_candidates|length == 1 else "s" }}.</p>
+      <p class="tp-hint">{{ reply_hint }}</p>
       {% with body = compose.body if compose and compose.mode == "email" else card_values.get("body", "") %}{% include "_email_body.html" %}{% endwith %}
       <input type="hidden" name="seen" value="{{ latest_post_id }}" />
       {% if cc_candidates %}
       <fieldset>
-        <legend>Copy this email to</legend>
+        <legend>Copy to (by email)</legend>
         <input type="hidden" name="cc_form" value="1" />
         {% for f in cc_candidates %}
         <label>
@@ -36,6 +36,6 @@
     </form>
     <div id="email-preview"></div>
     {% else %}
-    <p class="note">Triage this ticket before emailing the requester. You can still add a note.</p>
+    <p class="note">Triage this ticket before replying to the requester. You can still add a note.</p>
     {% endif %}
   </div>

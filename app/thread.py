@@ -142,10 +142,21 @@ def teams_delivery(post: TeamsPost, email_took_over: bool) -> TeamsDelivery:
     )
 
 
-def reply_title(used_teams: bool, used_email: bool) -> str:
-    """The title of an agent's reply that went by Teams, from the channels it actually used."""
-    where = "in Teams and by email" if used_teams and used_email else ("in Teams" if used_teams else "by email")
-    return f"Replied to the requester {where}"
+# One mapping for the title of an agent's reply that went by Teams: (the Teams copy's state, whether an email went too) -> what
+# reached the requester (#530). A Teams copy that failed or is still trying does not say "in Teams".
+REPLY_TITLES = {
+    ("sent", True): "Replied to the requester in Teams and by email",
+    ("sent", False): "Replied to the requester in Teams",
+    ("failed", True): "Replied to the requester by email (Teams failed)",
+    ("failed", False): "Could not reply to the requester in Teams",  # nothing reached them: do not say it was sent
+    ("retrying", True): "Replied to the requester by email (Teams still trying)",
+    ("retrying", False): "Sending to the requester in Teams",
+}
+
+
+def reply_title(teams_state: str, used_email: bool) -> str:
+    """The title of an agent's reply that went by Teams, from the state of its Teams copy and whether an email carried it too."""
+    return REPLY_TITLES[(teams_state, used_email)]
 
 
 # ---- names -----------------------------------------------------------------------------------------------------
@@ -629,9 +640,7 @@ def _add_teams_copies(session: Session, ticket: Ticket, by_message: dict[int, "B
         used_email = post.message_id in emailed
         box.teams_delivery = teams_delivery(post, used_email)
         box.channels = [CHANNEL_CHIPS[TEAMS_CHANNEL]] + ([CHANNEL_CHIPS[EMAIL]] if used_email else [])
-        box.title = reply_title(True, used_email)
-        if box.teams_delivery.state == "failed" and not used_email:
-            box.title = "Could not reply to the requester in Teams"  # nothing reached them: do not say it was sent
+        box.title = reply_title(box.teams_delivery.state, used_email)
 
 
 def _add_reactions(session: Session, ticket: Ticket, boxes: list[Box]) -> None:
