@@ -16,10 +16,11 @@
               server fetches it again (`people_directory.resolve`) before using it, so a doctored value gets nowhere. Leave it out
               when the form takes only the address (Link two accounts: the chosen person's address goes into the field).
    The script fills the text field with the chosen address and the hidden field with the id; editing the field again clears the
-   id, so the two never disagree. It listens on the document by `data-pp*` attributes, so a swapped-in picker works too. #}
-{% macro people_picker(id, mode, name, label, oid_name=None, value="", required=False, max_length=254, hint="", search_url="") %}
-<div class="people-picker" data-pp data-pp-mode="{{ mode }}">
-  {% if oid_name %}<input type="hidden" name="{{ oid_name }}" value="" data-pp-oid />{% endif %}
+   id, so the two never disagree. oid_value and chosen start the picker already chosen (the agent's mailbox card, #517): the id
+   to post and the words after "Chosen:". It listens on the document by `data-pp*` attributes, so a swapped-in picker works too. #}
+{% macro people_picker(id, mode, name, label, oid_name=None, value="", required=False, max_length=254, hint="", search_url="", oid_value="", chosen="") %}
+<div class="people-picker" data-pp data-pp-mode="{{ mode }}"{% if oid_value %} data-pp-picked="1"{% endif %}>
+  {% if oid_name %}<input type="hidden" name="{{ oid_name }}" value="{{ oid_value }}" data-pp-oid />{% endif %}
   <label class="field" for="{{ id }}-q">{{ label }}
     <input type="email" id="{{ id }}-q" name="{{ name }}" value="{{ value }}" maxlength="{{ max_length }}" autocomplete="off"
            {% if required %}required{% endif %} data-pp-q aria-controls="{{ id }}-results"
@@ -27,7 +28,7 @@
            hx-target="#{{ id }}-results" hx-swap="innerHTML" hx-sync="this:replace" />
     {% if hint %}<span class="field-hint">{{ hint }}</span>{% endif %}
   </label>
-  <p class="note" data-pp-chosen hidden></p>
+  <p class="note" data-pp-chosen{% if not (oid_value and chosen) %} hidden{% endif %}>{% if oid_value and chosen %}Chosen: {{ chosen }}{% endif %}</p>
   <div id="{{ id }}-results" data-pp-results aria-live="polite"></div>
 </div>
 {% endmacro %}
