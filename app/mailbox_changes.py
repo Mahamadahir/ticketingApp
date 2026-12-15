@@ -542,6 +542,14 @@ def _approved_by(session: Session, ticket: Ticket) -> str:
     return "it was approved"
 
 
+OWNER_PAGE_PATH = "/portal/mailbox-access"  # the owner's page: the changes on their mailbox that someone else asked for (#517)
+
+
+def owner_page_link() -> str:
+    base = settings.ticket_link_base.rstrip("/")
+    return f"{base}{OWNER_PAGE_PATH}" if base else f"(the \"Access to my mailbox\" page in the portal, {OWNER_PAGE_PATH})"
+
+
 def _summary_line(session: Session, change: MailboxChange, zone: str) -> str:
     """One line of the owner's summary: the person, what they get and when it starts and ends, in the owner's own time zone."""
     what = KIND_WORDS.get(change.kind, change.kind)
@@ -568,6 +576,7 @@ def tell_owners_set_up(session: Session, ticket: Ticket, changes: list[MailboxCh
             {
                 "changes": "\n".join(_summary_line(session, c, zone) for c in sorted(items, key=lambda c: c.id or 0)),
                 "requested_by": _name(session, ticket.requester_email), "approved_by": _approved_by(session, ticket),
+                "stop_link": owner_page_link(),
             },
         )
         already = session.exec(
@@ -1066,9 +1075,21 @@ def cancel(session: Session, change: MailboxChange, actor: User, now: Optional[d
 # ---- What the requester can do (the portal, #309) -------------------------------------------------------------------
 
 
-def _by(reason: Optional[str], requester_wording: str) -> str:
-    """The audit and event wording: the requester's own, or, when an agent acts on the ticket page (#517, `reason` given), that and why."""
+def _by(reason: Optional[str], requester_wording: str, by_owner: bool = False) -> str:
+    """The audit and event wording: the requester's own, or, when an agent acts on the ticket page (#517, `reason` given), that and why,
+    or, when the owner of the mailbox acts from their own page (`by_owner`), that."""
+    if by_owner:
+        return "by the mailbox owner" + requester_wording.removeprefix("by the requester")
     return requester_wording if reason is None else f"by an agent: {reason}"
+
+
+def _tell_cancelled_by_owner(session: Session, ticket: Ticket, change: MailboxChange, others: list[MailboxChange]) -> None:
+    """Emails the requester that the owner of the mailbox dropped a change before it started (the requester did not do it)."""
+    kind = KIND_WORDS.get(change.kind, change.kind)
+    what = f"the {kind} part of your request {ticket.reference}" if others else f"your request {ticket.reference}"
+    record_notice(session, ticket, render_template(
+        session, "mailbox_cancelled_by_owner_requester", {**ticket_values(ticket), "owner": _name(session, change.owner_address), "what": what},
+    ).body)
 
 
 def _tell_cancelled(session: Session, ticket: Ticket, change: MailboxChange, others: list[MailboxChange]) -> None:
@@ -1082,11 +1103,13 @@ def _tell_cancelled(session: Session, ticket: Ticket, change: MailboxChange, oth
 
 def cancel_by_requester(
     session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None,
+    by_owner: bool = False,
 ) -> None:
     """The requester cancels before the start: the change is dropped and the request resolved with a note. Refused once the start
     time has come (the job may be making it right now: stop it after it starts instead). The caller has checked that the actor is
     the requester. With a `reason` an agent does it from the ticket page (#517): the same effect, the reason on the event and the
-    audit entry, and the requester is emailed (they did not do it). Does not commit."""
+    audit log, and the requester is emailed (they did not do it). With `by_owner` the owner of the mailbox does it from their own page
+    (#517, the caller has checked the actor owns it): the same, worded as the owner's, and the requester is emailed. Does not commit."""
     now = now or utcnow()
     change = _locked(session, change)
     if change.state != MAILBOX_SCHEDULED or _aware(change.starts_at) <= now:
@@ -1096,22 +1119,35 @@ def cancel_by_requester(
         raise MailboxChangeError("This request is waiting for approval: withdraw the request instead (#311)")
     change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
     session.add(change)
-    _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start"))
-    record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail=_by(reason, "by the requester"))
+    _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start", by_owner))
+    record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail=_by(reason, "by the requester", by_owner))
     others = _others(session, ticket, change)
-    mine = "You cancelled this request before it started, so nothing was changed." if reason is None else (
-        "This request was cancelled by IT Support before it started, so nothing was changed."
-    )
+    mine = _cancelled_note(session, change, reason, by_owner)
     note = _cancelled_part_note(session, change, others) if others else mine
     _resolve(session, ticket, note, None, others)
-    if reason is not None:
+    if by_owner:
+        _tell_cancelled_by_owner(session, ticket, change, others)
+    elif reason is not None:
         _tell_cancelled(session, ticket, change, others)
 
 
-def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None) -> None:
+def _cancelled_note(session: Session, change: MailboxChange, reason: Optional[str], by_owner: bool) -> str:
+    """The note the request is resolved with when a whole request is cancelled, in the voice of whoever did it."""
+    if by_owner:
+        return f"This request was cancelled by {_name(session, change.owner_address)}, the owner of the mailbox, before it started, so nothing was changed."
+    if reason is None:
+        return "You cancelled this request before it started, so nothing was changed."
+    return "This request was cancelled by IT Support before it started, so nothing was changed."
+
+
+def stop_now(
+    session: Session, change: MailboxChange, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None,
+    by_owner: bool = False,
+) -> None:
     """The requester stops a change that is on: its end becomes now, and the worker's next run removes it (and tells both people).
     Refused unless it is active. With a `reason` an agent does it from the ticket page (#517): the reason goes on the event and the
-    audit entry. Does not commit."""
+    audit entry. With `by_owner` the owner of the mailbox does it from their own page (#517; the caller has checked they own it): the
+    same effect, worded as the owner's. Does not commit."""
     now = now or utcnow()
     change = _locked(session, change)
     if change.state != MAILBOX_ACTIVE:
@@ -1119,8 +1155,14 @@ def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Opt
     ticket = session.get(Ticket, change.ticket_id)
     change.ends_at, change.next_attempt_at, change.updated_at = min(_aware(change.ends_at), now), None, now
     session.add(change)
-    _audit(session, actor_email, change, "stop_now", "the end time was brought forward to now" + ("" if reason is None else f", by an agent: {reason}"))
-    record_event(session, ticket, EVENT_STOPPED_EARLY, actor_email, to_value=change.kind, detail=None if reason is None else _by(reason, ""))
+    _audit(
+        session, actor_email, change, "stop_now",
+        "the end time was brought forward to now" + (", by the mailbox owner" if by_owner else "" if reason is None else f", by an agent: {reason}"),
+    )
+    record_event(
+        session, ticket, EVENT_STOPPED_EARLY, actor_email, to_value=change.kind,
+        detail="by the mailbox owner" if by_owner else None if reason is None else _by(reason, ""),
+    )
 
 
 # ---- The requester acts on the whole request (#397) ----------------------------------------------------------------------
@@ -1128,12 +1170,13 @@ def stop_now(session: Session, change: MailboxChange, actor_email: str, now: Opt
 
 def cancel_request_by_requester(
     session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None,
+    by_owner: bool = False,
 ) -> int:
     """The requester cancels the request before it starts (#397): every change on it that has not started is dropped as one action,
     and the request is resolved with one note. Refused (nothing changed) when no change can be cancelled, or when the request is
     waiting for approval (withdraw it instead). Returns how many were cancelled. A change that is already on is left for Stop now.
-    The caller has checked that the actor is the requester. With a `reason` an agent does it (#517), as `cancel_by_requester`.
-    Does not commit."""
+    The caller has checked that the actor is the requester. With a `reason` an agent does it, and with `by_owner` the owner of the
+    mailbox does (#517), as `cancel_by_requester`. Does not commit."""
     now = now or utcnow()
     changes = [_locked(session, c) for c in changes_for_ticket(session, ticket)]
     waiting = [c for c in changes if c.state == MAILBOX_SCHEDULED and _aware(c.starts_at) > now]
@@ -1144,18 +1187,22 @@ def cancel_request_by_requester(
     for change in waiting:
         change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
         session.add(change)
-        _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start"))
-        record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail=_by(reason, "by the requester"))
+        _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start", by_owner))
+        record_event(session, ticket, EVENT_CANCELLED, actor_email, to_value=change.kind, detail=_by(reason, "by the requester", by_owner))
     session.flush()
     remaining = [c for c in changes if c.state != MAILBOX_CANCELLED]
-    note = "You cancelled this request before it started, so nothing was changed." if reason is None else (
-        "This request was cancelled by IT Support before it started, so nothing was changed."
-    )
+    note = _cancelled_note(session, waiting[0], reason, by_owner)
     made = [c for c in remaining if c.applied_at is not None]
     if made:
         note = "The part of this request that had not started was cancelled. " + _applied_note(session, made[0], made[1:]) + "."
     _resolve(session, ticket, note, None, remaining)
-    if reason is not None:
+    if by_owner:
+        if remaining:
+            for change in waiting:
+                _tell_cancelled_by_owner(session, ticket, change, remaining)
+        else:
+            _tell_cancelled_by_owner(session, ticket, waiting[0], [])
+    elif reason is not None:
         if remaining:  # some part carries on: say which parts were dropped, one email each
             for change in waiting:
                 _tell_cancelled(session, ticket, change, remaining)
@@ -1164,14 +1211,16 @@ def cancel_request_by_requester(
     return len(waiting)
 
 
-def stop_request_now(session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None) -> int:
+def stop_request_now(
+    session: Session, ticket: Ticket, actor_email: str, now: Optional[datetime] = None, reason: Optional[str] = None, by_owner: bool = False,
+) -> int:
     """The requester stops the request while it is on (#397): every change on it that is on has its end brought forward to now, as one
     action (`stop_now` for each), and the worker's next run removes them. Refused when none is on. Returns how many. Does not commit."""
     active = [c for c in changes_for_ticket(session, ticket) if c.state == MAILBOX_ACTIVE]
     if not active:
         raise MailboxChangeError("This change is not on, so there is nothing to stop")
     for change in active:
-        stop_now(session, change, actor_email, now, reason)
+        stop_now(session, change, actor_email, now, reason, by_owner)
     return len(active)
 
 
