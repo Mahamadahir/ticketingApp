@@ -3094,7 +3094,7 @@ def _fill_card(
         ctx["email_default_status"] = default_status_after_email(ticket)
         if ctx["can_email"]:
             person = _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
-            ctx["reply_hint"] = reply_hint(session, ticket, person.display_name if person else None, len(ctx["cc_candidates"]))
+            ctx["reply_hint"] = reply_hint(session, ticket, person.display_name if person else None, ctx["cc_candidates"])
     if card == "note":
         _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
     if card == "merge" and "merge_refusal" not in ctx:  # the whole page has them already, from merge_context

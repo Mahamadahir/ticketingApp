@@ -4,6 +4,8 @@ and a delivery line per channel, including a Teams reply that fell back to email
 
 from datetime import datetime, timedelta, timezone
 
+from sqlmodel import select
+
 from app.models import MessageDirection, OutboundEmail, TeamsPost
 from app.reply_channel import EMAIL
 from app.teams import MAX_ATTEMPTS
@@ -142,6 +144,18 @@ def test_the_hint_for_a_teams_requester_with_followers_says_they_are_copied_and_
     html = card(client, ticket)
     assert "Goes to Ann Requester in Teams and by email, copied to 2 followers. Leave everyone unticked to send it only in Teams." in html
     assert "<legend>Copy to (by email)</legend>" in html and "Copy this email to" not in html
+
+
+def test_the_hint_does_not_tell_the_agent_to_untick_an_internal_follower(client, db_session, monkeypatch):
+    from app.followers import add_follower
+    from app.models import User
+
+    ticket = teams_ticket(client, db_session, monkeypatch)
+    agent = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
+    add_follower(db_session, ticket, "agent@example.com", "agent@example.com", internal_user=agent)
+    db_session.commit()
+    html = card(client, ticket)
+    assert "Goes to Ann Requester in Teams and by email, copied to 1 follower." in html and "Leave everyone unticked" not in html
 
 
 def test_the_hint_with_one_follower_for_a_teams_and_email_requester_has_no_unticking_sentence(client, db_session, monkeypatch):

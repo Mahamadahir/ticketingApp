@@ -243,9 +243,10 @@ def preview_email(
     )
 
 
-def reply_hint(session: Session, ticket: Ticket, requester_name: Optional[str], followers: int) -> str:
+def reply_hint(session: Session, ticket: Ticket, requester_name: Optional[str], candidates: list) -> str:
     """The line above the Reply to user form: where the reply will go, worked out by the same `route_for` the preview uses, with
     every follower copied (how the form starts). The preview stays the final word, since unticking followers can change the route."""
+    followers = len(candidates)
     route = route_for(session, ticket, automatic=False, copies_followers=followers > 0)
     plural = "" if followers == 1 else "s"
     if not route.teams:
@@ -253,7 +254,9 @@ def reply_hint(session: Session, ticket: Ticket, requester_name: Optional[str], 
     name = requester_name or ticket.requester_email
     copied = f", copied to {followers} follower{plural}" if followers else ""
     hint = f"Goes to {name} in Teams and by email{copied}." if route.email else f"Goes to {name} in Teams."
-    if followers and route.email and not route_for(session, ticket, automatic=False, copies_followers=False).email:
+    # Internal followers are always copied and cannot be unticked, so with one the advice would not work.
+    can_untick_all = not any(f.is_internal for f in candidates)
+    if followers and can_untick_all and route.email and not route_for(session, ticket, automatic=False, copies_followers=False).email:
         hint += " Leave everyone unticked to send it only in Teams."  # the copy to followers is what adds the email
     return hint
 
