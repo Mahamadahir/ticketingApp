@@ -54,8 +54,8 @@
   "migrations": {
     "chain_tail": [
       {
-        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
-        "revision": "d7b3e9a15c28"
+        "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
+        "revision": "d7b2e4a9c316"
       },
       {
         "file": "migrations/versions/a491c7e5b3d2_training_would_help.py",
@@ -77,8 +77,8 @@
     "count": 103,
     "heads": [
       {
-        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
-        "revision": "d7b3e9a15c28"
+        "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
+        "revision": "d7b2e4a9c316"
       }
     ]
   },
@@ -296,6 +296,7 @@
         "tests/test_agent_mailbox.py",
         "tests/test_agent_mailbox_directory.py",
         "tests/test_agent_mailbox_multi.py",
+        "tests/test_mailbox_owner.py",
         "tests/test_sla_targets.py"
       ]
     },
@@ -414,7 +415,6 @@
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",
-        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_outbound_mail.py",
         "tests/test_people_picker.py",
@@ -2689,6 +2689,7 @@
         "mailbox_changes_job",
         "max_attempts",
         "new_request_path",
+        "owner_page_link",
         "pending_change_condition",
         "run_mailbox_changes",
         "schedule_ticket",
@@ -2741,6 +2742,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_mailbox_owner.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_portal_mailbox.py",
         "tests/test_schema_values.py",
@@ -3631,10 +3633,10 @@
         "tests/test_mail_subscriptions.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
-        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_mailbox_owner.py",
         "tests/test_mailbox_people.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_reply_notice.py",
@@ -4311,6 +4313,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_mailbox_owner.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_reply_notice.py",
         "tests/test_merging.py",
@@ -4401,6 +4404,7 @@
       "tests": [
         "tests/test_forward_chains.py",
         "tests/test_forward_mail.py",
+        "tests/test_mailbox_owner.py",
         "tests/test_people_picker.py",
         "tests/test_requester_change.py",
         "tests/test_treat_as_empty.py"
@@ -4520,6 +4524,7 @@
         "ForwardingForm",
         "MailboxFormError",
         "OwnerRefused",
+        "OwnerRequest",
         "Prepared",
         "RequestGroup",
         "RowSpec",
@@ -4538,6 +4543,9 @@
         "group_rows",
         "in_row",
         "lock_rows",
+        "owner_changes",
+        "owner_request_count",
+        "owner_requests",
         "prepare",
         "read_times",
         "rows_for",
@@ -5178,7 +5186,6 @@
         "tests/test_agent_mailbox_multi.py",
         "tests/test_approvals.py",
         "tests/test_mailbox_access.py",
-        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_people.py",
         "tests/test_mailbox_seed_types.py",
@@ -6700,7 +6707,10 @@
         "find_people",
         "list_my_tickets",
         "my_approvals",
+        "my_mailbox_access",
         "new_ticket_form",
+        "owner_cancel_mailbox_change",
+        "owner_stop_mailbox_change",
         "raise_new_ticket",
         "remove_ticket_follower",
         "reopen_my_ticket",
@@ -6766,6 +6776,21 @@
           "handler": "my_approvals",
           "method": "GET",
           "path": "/portal/approvals"
+        },
+        {
+          "handler": "my_mailbox_access",
+          "method": "GET",
+          "path": "/portal/mailbox-access"
+        },
+        {
+          "handler": "owner_cancel_mailbox_change",
+          "method": "POST",
+          "path": "/portal/mailbox-access/{number}/cancel"
+        },
+        {
+          "handler": "owner_stop_mailbox_change",
+          "method": "POST",
+          "path": "/portal/mailbox-access/{number}/stop"
         },
         {
           "handler": "request_mailbox_change",
@@ -7718,6 +7743,7 @@
         "app.subject_access",
         "app.subscriptions",
         "app.team_activity",
+        "app.teams",
         "app.teams_intake",
         "app.teams_mailbox",
         "app.teams_pending",
@@ -7773,6 +7799,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
+        "tests/test_mailbox_owner.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_merging.py",
@@ -8342,6 +8369,8 @@
         "queue_notification",
         "queue_requester_message",
         "record_failure",
+        "reply_backoff_minutes",
+        "reply_falls_back",
         "requester_message_post",
         "route_for",
         "send_bot",
@@ -8378,6 +8407,7 @@
         "app.person_data",
         "app.reactions",
         "app.reply_channel",
+        "app.settings_store",
         "app.teams_conversations"
       ],
       "module": "app.teams",
@@ -10150,10 +10180,10 @@
     "tests/test_mail_subscriptions.py",
     "tests/test_mail_threading.py",
     "tests/test_mailbox_access.py",
-    "tests/test_mailbox_approvers_seed.py",
     "tests/test_mailbox_changes.py",
     "tests/test_mailbox_executor_azure.py",
     "tests/test_mailbox_on_behalf.py",
+    "tests/test_mailbox_owner.py",
     "tests/test_mailbox_people.py",
     "tests/test_mailbox_reopen.py",
     "tests/test_mailbox_reply_notice.py",

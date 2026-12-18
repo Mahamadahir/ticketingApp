@@ -22,6 +22,10 @@
   </div>
 </section>
 
+{% if owner_requests %}
+<p class="note" id="mailbox-access-note" role="status">Someone has asked IT Support for access to your mailbox. <a href="/portal/mailbox-access">See {{ "it" if owner_requests == 1 else "them" }} and stop {{ "it" if owner_requests == 1 else "them" }} if you want to</a>.</p>
+{% endif %}
+
 <section class="home-requests" aria-labelledby="mine">
   <div class="tabs home-tabs">
     <h2 id="mine">My requests</h2>

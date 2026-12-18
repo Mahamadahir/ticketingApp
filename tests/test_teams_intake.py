@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.never_follow import add_listed
 from app.raising import source_label
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, set_setting
+from app.settings_store import INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, set_setting
 from app.storage import LocalStorage
 from app.thanks_rules import add_rule
 from tests.test_teams_bot import APP_ID, SERVICE, TENANT, activity, bot, connector, make_user, metadata, post, public, token  # noqa: F401  (fixtures)
@@ -533,6 +533,113 @@ def test_a_message_is_never_sent_to_teams_twice(public, db_session, ann):
     with pytest.raises(Exception):
         db_session.commit()
     db_session.rollback()
+
+
+# ---- A reply that keeps failing goes by email after the setting (#496) -------------------------------------
+
+T0 = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+
+
+def failing(status):
+    request = httpx.Request("POST", SERVICE + "v3/conversations/x/activities")
+
+    def send(delivery):
+        raise httpx.HTTPStatusError("boom", request=request, response=httpx.Response(status, request=request))
+
+    return send
+
+
+def run_until_fallback(db_session, status=503, limit=200):
+    """Runs the sender every minute from T0 on a fixed clock while Teams fails. Returns the minutes (after T0) at which it
+    tried, and the post."""
+    tries = []
+    for minute in range(limit):
+        now = T0 + timedelta(minutes=minute)
+        sent, failed = teams.deliver_pending(db_session, send=lambda p: pytest.fail("channel"), bot_send=failing(status), now=now)
+        db_session.commit()
+        if sent or failed:
+            tries.append(minute)
+    return tries, db_session.exec(select(TeamsPost)).one()
+
+
+def a_reply_to_a_teams_requester(public, db_session, setting=None):
+    say(public, "Printer is jammed")
+    ticket = triaged(db_session, tickets(db_session)[0])
+    if setting is not None:
+        set_setting(db_session, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, setting)
+    sent_message = messages.email_requester(db_session, ticket, an_agent(db_session), "Please power it off and on")
+    db_session.commit()
+    return sent_message
+
+
+def test_a_failing_reply_is_retried_after_1_2_4_and_8_minutes_then_goes_by_email(public, db_session, ann, dev_mail):
+    sent_message = a_reply_to_a_teams_requester(public, db_session)
+    assert db_session.exec(select(OutboundEmail)).all() == []
+
+    tries, post_row = run_until_fallback(db_session)
+
+    assert tries == [0, 1, 3, 7, 15]  # the first try, then retries after 1, 2, 4 and 8 minutes
+    assert post_row.attempts == teams.MAX_ATTEMPTS and post_row.sent_at is None and post_row.last_error == "Teams answered 503"
+    [email] = db_session.exec(select(OutboundEmail)).all()
+    assert email.message_id == sent_message.id  # queued at the fifth failure, with no wait for a sixth
+
+
+def test_with_the_setting_at_60_the_retries_go_on_longer(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session, "60")
+    tries, _ = run_until_fallback(db_session)
+    assert tries == [0, 1, 3, 7, 15, 31]  # a wait of 32 more would end at 63, past 60
+    assert len(db_session.exec(select(OutboundEmail)).all()) == 1
+
+
+def test_with_the_setting_at_1_it_falls_back_after_the_first_retry(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session, "1")
+    tries, _ = run_until_fallback(db_session)
+    assert tries == [0, 1]
+    assert len(db_session.exec(select(OutboundEmail)).all()) == 1
+
+
+def test_a_reply_that_fails_once_then_works_is_sent_and_no_email_follows(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session)
+    assert teams.deliver_pending(db_session, bot_send=failing(503), now=T0) == (0, 1)
+    db_session.commit()
+    sent = []
+    assert teams.deliver_pending(db_session, bot_send=sent.append, now=T0 + timedelta(minutes=1)) == (1, 0)
+    db_session.commit()
+    assert len(sent) == 1 and db_session.exec(select(OutboundEmail)).all() == []
+
+
+def test_a_permanent_error_on_a_reply_still_goes_by_email_at_once(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session)
+    assert teams.deliver_pending(db_session, bot_send=failing(400), now=T0) == (0, 1)
+    db_session.commit()
+    assert db_session.exec(select(TeamsPost)).one().attempts == teams.MAX_ATTEMPTS
+    assert len(db_session.exec(select(OutboundEmail)).all()) == 1
+
+
+@pytest.mark.parametrize("kind", ["new_ticket", "notification"])
+def test_other_teams_posts_keep_the_slower_schedule(kind):
+    """No email to fall back to: the retries come after 2, 4, 8, 16, 32 and 60 minutes, whatever the setting says."""
+    row = TeamsPost(kind=kind)
+    error = httpx.HTTPStatusError("boom", request=httpx.Request("POST", "https://x.example"), response=httpx.Response(503))
+    waits = []
+    for _ in range(6):
+        teams.record_failure(row, error, T0, 15)
+        waits.append(row.next_attempt_at - T0)
+    assert waits == [timedelta(minutes=m) for m in (2, 4, 8, 16, 32, 60)]
+    assert row.attempts == 6 < teams.MAX_ATTEMPTS
+
+
+def test_max_attempts_covers_the_largest_setting():
+    """The reply schedule stops by its own rule; MAX_ATTEMPTS is only the backstop and must not cut the largest setting short."""
+    from app.settings_store import MAX_TEAMS_REPLY_FALLBACK_MINUTES
+
+    assert not teams.reply_falls_back(teams.MAX_ATTEMPTS - 1, MAX_TEAMS_REPLY_FALLBACK_MINUTES - 113)  # 127 minutes is allowed at 240
+    assert teams.reply_falls_back(teams.MAX_ATTEMPTS, MAX_TEAMS_REPLY_FALLBACK_MINUTES)
+
+
+def test_the_reply_schedule_at_the_default_15_minutes():
+    assert [teams.reply_falls_back(n, 15) for n in range(1, 6)] == [False, False, False, False, True]
+    assert [teams.reply_backoff_minutes(n) for n in range(1, 5)] == [1, 2, 4, 8]
 
 
 # ---- Files -----------------------------------------------------------------------------------------------

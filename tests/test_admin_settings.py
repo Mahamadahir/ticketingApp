@@ -383,3 +383,18 @@ def test_a_search_shows_the_short_help_and_no_lede(client, db_session):
     page = client.get("/admin/settings", params={"q": "first response"}).text
     assert "How long a P1 ticket may wait for its first response.</span>" in page
     assert "setting-lede" not in page and "Settings matching" in page
+
+
+def test_the_teams_reply_fallback_is_in_the_teams_group_and_accepts_1_to_240(client, db_session):
+    admin(client, db_session)
+    key = "teams_reply_email_fallback_minutes"
+    assert REGISTRY[key].default == "15"
+    page = client.get("/admin/settings?group=teams").text
+    assert f'name="v_{key}"' in page and "Teams reply: send by email instead after" in page
+    assert post_group(client, "teams", **{key: "241"}).status_code == 400
+    assert post_group(client, "teams", **{key: "0"}).status_code == 400
+    db_session.expire_all()
+    assert get_setting(db_session, key) == "15"
+    assert post_group(client, "teams", **{key: "240"}).status_code == 303
+    db_session.expire_all()
+    assert get_setting(db_session, key) == "240"
