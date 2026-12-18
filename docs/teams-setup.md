@@ -116,7 +116,7 @@ GitHub `staging` environment, names exactly as in `infra/README.md`:
      `--terms-url` (then the base URL is not needed for it).
    - `--developer-name`: default "IT Support"; the publisher shown in Teams.
    - `--version` (default `1.0.0`): raise it each time the package changes, or Teams keeps the old one. **The package that lets
-     people attach files (#540, `supportsFiles` is now true) is a change: upload it as a new version** (for example `1.0.1`), or
+     people attach files (#540, `supportsFiles` is now true) is a change: upload it as a new version** (build it with `--version`, higher than the one installed; the default is `1.0.0`), or
      the paperclip stays missing.
    - `--file-permission`: adds the permission `File.ReadSelected.User` (RSC, type Application, with `webApplicationInfo.id` the
      bot's application id). Microsoft requires it of a bot that downloads files **from 15 January 2027**, and **before that date
@@ -157,7 +157,7 @@ Failed sends are retried with backoff (2, 4, 8, 16, 32, 60 minutes) and a refuse
 | Choice card | With several open tickets, send a message | A card lists them (reference, subject, category, date opened, status; five to a page with Show more) and "a new request"; the press answers in place | `teams_pending_choice_hours`; only tickets where the person is the requester are listed |
 | `new:` | Start a message with `new:` | Always a new ticket, even with open ones | |
 | Ticket reference | Start with `INC-1042:` for a ticket of theirs, then for someone else's | The first goes straight to that ticket; the second says it is not theirs, with no details | |
-| Files | Attach files to a message (the paperclip works only with package version 1.0.1 or later, `supportsFiles`: see 2.2 step 5) | Stored within email's limits (how many, how large); what is not kept leaves an event and is named in the answer. With the choice card the files wait and the press attaches them. A picture pasted into the chat works too. With `TEAMS_BOT_IDENTITY=clientSecret` an attached file is not kept and the answer says the bot cannot download files | Ticket events; Blob storage access |
+| Files | Attach files to a message (the paperclip needs a package version newer than the one installed before #540, with `supportsFiles` true: see 2.2 step 5) | Stored within email's limits (how many, how large); what is not kept leaves an event and is named in the answer. With the choice card the files wait and the press attaches them. A picture pasted into the chat works too. With `TEAMS_BOT_IDENTITY=clientSecret` an attached file is not kept and the answer says the bot cannot download files | Ticket events; Blob storage access |
 | Thanks to a Resolved ticket | With none open but one Resolved, send "thanks" | Added to the latest Resolved ticket, which stays resolved. Other text asks first, since adding to a Resolved ticket reopens it | Admin > Thanks rules |
 | Closed ticket | Message after the ticket is Closed | A new ticket; a Closed one is never added to | |
 | Never follow | Message from an address on the never-follow list | Ignored and audited (`ignored_never_follow`) | Audit log; Admin > Never follow |

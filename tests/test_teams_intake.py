@@ -1189,3 +1189,25 @@ def test_the_file_token_never_goes_to_a_host_that_is_not_a_microsoft_file_host(m
     with pytest.raises(FileRefused, match="Microsoft file host"):
         bot_connector.fetch_file("https://files.example.org/f", 10, file_token=True, tenant_id=TENANT)
     assert FakeCredential.scopes == []
+
+
+def test_fetch_file_uses_tempauth_when_the_file_token_is_refused(monkeypatch, file_identity):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(403) if "Authorization" in request.headers else httpx.Response(200, content=b"x")
+
+    fake_files(monkeypatch, handler)
+    assert bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT) == b"x"
+    assert len(seen) == 2 and "Authorization" not in seen[1].headers
+    seen.clear()
+    with pytest.raises(httpx.HTTPStatusError):  # no tempauth on the address: the refusal stands
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert len(seen) == 1
+
+
+def test_a_look_alike_host_is_not_a_file_host(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="Microsoft file host"):
+        bot_connector.fetch_file("https://evilexample.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert FakeCredential.scopes == []

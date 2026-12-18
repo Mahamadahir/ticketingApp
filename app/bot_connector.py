@@ -144,17 +144,18 @@ class FileTokens:
             raise FileTokenUnavailable("the file is in another tenant")
         with self._lock:
             kept = self._tokens.get(host)
-            if kept and time.time() < kept[1] - TOKEN_EARLY_SECONDS:
-                return kept[0]
-            try:
-                from azure.identity import ManagedIdentityCredential
+        if kept and time.time() < kept[1] - TOKEN_EARLY_SECONDS:
+            return kept[0]
+        try:  # not under the lock: a slow identity endpoint must not hold up every other download
+            from azure.identity import ManagedIdentityCredential
 
-                fresh = ManagedIdentityCredential(client_id=settings.teams_bot_app_id).get_token(f"https://{host}/.default")
-            except Exception as error:  # no identity here, or it was refused
-                log.warning("Teams file token could not be got (%s)", type(error).__name__)
-                raise FileTokenUnavailable("the bot could not get a file token") from None
+            fresh = ManagedIdentityCredential(client_id=settings.teams_bot_app_id).get_token(f"https://{host}/.default")
+        except Exception as error:  # no identity here, or it was refused
+            log.warning("Teams file token could not be got (%s)", type(error).__name__)
+            raise FileTokenUnavailable("the bot could not get a file token") from None
+        with self._lock:
             self._tokens[host] = (fresh.token, float(fresh.expires_on))
-            return fresh.token
+        return fresh.token
 
     def reset(self) -> None:
         with self._lock:
@@ -343,31 +344,42 @@ def fetch_file(
     if parts.scheme != "https" or not host or parts.username or parts.password or _is_ip(host):
         raise FileRefused("The file address is not an https address")
     headers = {}
+    has_tempauth = "tempauth" in {key.lower() for key in parse_qs(parts.query, keep_blank_values=True)}
     if with_token:
         if not service_url or host != (urlsplit(service_url).hostname or "").lower():
             raise FileRefused("The file is not on the Teams service address")
         headers["Authorization"] = f"Bearer {TOKENS.get()}"
-    elif not any(host.endswith(suffix) for suffix in settings.teams_file_hosts):
+    elif not any(host.endswith("." + suffix.lstrip(".")) for suffix in settings.teams_file_hosts):  # a whole name, not "evilsharepoint.com"
         raise FileRefused("The file is not on a Microsoft file host")
     elif file_token:  # only ever to a Microsoft file host, never to the address of a picture or any other
         try:
             headers["Authorization"] = f"Bearer {FILE_TOKENS.get(host, tenant_id)}"
         except FileTokenUnavailable as unavailable:
-            if "tempauth" not in {key.lower() for key in parse_qs(parts.query, keep_blank_values=True)}:
+            if not has_tempauth:
                 raise FileRefused(f"This bot cannot download files: {unavailable}") from None
     if not _public_host(host):
         raise FileRefused("The file address is not a public one")
-    data = bytearray()
-    with new_file_client() as client:
-        with client.stream("GET", url, headers=headers) as response:
-            if response.status_code in (404, 410):
-                raise FileRefused("no longer available")
-            response.raise_for_status()
-            declared = response.headers.get("Content-Length")
-            if declared and declared.isdigit() and int(declared) > max_bytes:
-                raise FileRefused("larger than the limit")
-            for chunk in response.iter_bytes(FILE_CHUNK):
-                data += chunk
-                if len(data) > max_bytes:
+
+    def download(with_headers: dict) -> bytes:
+        data = bytearray()
+        with new_file_client() as client:
+            with client.stream("GET", url, headers=with_headers) as response:
+                if response.status_code in (404, 410):
+                    raise FileRefused("no longer available")
+                response.raise_for_status()
+                declared = response.headers.get("Content-Length")
+                if declared and declared.isdigit() and int(declared) > max_bytes:
                     raise FileRefused("larger than the limit")
-    return bytes(data)
+                for chunk in response.iter_bytes(FILE_CHUNK):
+                    data += chunk
+                    if len(data) > max_bytes:
+                        raise FileRefused("larger than the limit")
+        return bytes(data)
+
+    try:
+        return download(headers)
+    except httpx.HTTPStatusError as error:
+        # The file token was refused but the address still carries its own authorisation (until 1 March 2027): use that.
+        if file_token and headers and has_tempauth and error.response.status_code in (401, 403):
+            return download({})
+        raise
