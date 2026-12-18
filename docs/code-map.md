@@ -374,7 +374,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 | `presence` | `CHECK_EVERY_SECONDS` | `presence` |
 | `requester-time-zones` | `TIME_ZONES_EVERY_SECONDS` | `requester_time_zones` |
 | `scheduled-jobs` | `TICK_EVERY_SECONDS` | `scheduled_jobs_tick` |
-| `teams-copies` | `TEAMS_POSTS_EVERY_SECONDS` | `teams_copies` |
+| `teams-copies` | `TEAMS_COPIES_EVERY_SECONDS` | `teams_copies` |
 | `teams-posts` | `TEAMS_POSTS_EVERY_SECONDS` | `teams_posts` |
 
 ## Settings (`app/config.py`)

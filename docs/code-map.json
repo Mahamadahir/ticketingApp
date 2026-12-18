@@ -41,7 +41,7 @@
       "name": "scheduled-jobs"
     },
     {
-      "every": "TEAMS_POSTS_EVERY_SECONDS",
+      "every": "TEAMS_COPIES_EVERY_SECONDS",
       "function": "teams_copies",
       "name": "teams-copies"
     },
