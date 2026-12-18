@@ -113,8 +113,6 @@ def events_of(db, ticket, kind):
 
 def test_the_thread_is_newest_first(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
-    db_session.add(TicketFollower(ticket_id=ticket.id, email="fred@example.com"))
-    db_session.commit()
     add(db_session, ticket, "First words", MessageDirection.INBOUND, minutes_ago=30, channel=EMAIL)
     add(db_session, ticket, "Middle words", MessageDirection.OUTBOUND, minutes_ago=20, channel=EMAIL)
     add(db_session, ticket, "Last words", MessageDirection.INBOUND, minutes_ago=10, channel=EMAIL)
@@ -335,6 +333,8 @@ def test_a_forwarder_who_wrote_something_is_shown_with_wrote_and_nothing_is_fold
 
 def test_other_inbound_messages_keep_their_titles_and_the_fold(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
+    db_session.add(TicketFollower(ticket_id=ticket.id, email="fred@example.com", added_by_email="me@example.com"))
+    db_session.commit()
     add(db_session, ticket, "First words", MessageDirection.INBOUND, minutes_ago=9, channel=EMAIL, sender="Ann Able <me@example.com>")
     add(db_session, ticket, GMAIL, MessageDirection.INBOUND, minutes_ago=5, channel=EMAIL, sender="Ann Able <me@example.com>")
     add(db_session, ticket, GMAIL, MessageDirection.INBOUND, minutes_ago=2, channel=EMAIL, sender="fred@example.com")
