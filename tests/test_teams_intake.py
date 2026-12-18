@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.never_follow import add_listed
 from app.raising import source_label
-from app.settings_store import AUTO_CLOSE_AFTER_DAYS, INBOUND_MAX_ATTACHMENTS, TEAMS_OFFER_RESOLVED_DAYS, TEAMS_MAX_PER_PERSON_HOUR, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, set_setting
+from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, TEAMS_OFFER_RESOLVED_DAYS, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, set_setting
 from app.storage import LocalStorage
 from app.thanks_rules import add_rule
 from tests.test_teams_bot import APP_ID, SERVICE, TENANT, activity, bot, connector, make_user, metadata, post, public, token  # noqa: F401  (fixtures)
@@ -443,12 +443,36 @@ def test_at_0_no_resolved_request_is_offered(public, db_session, ann):
 def test_the_window_is_capped_by_auto_close_days(public, db_session, ann):
     set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "30")
     set_setting(db_session, AUTO_CLOSE_AFTER_DAYS, "5")
+    set_setting(db_session, AUTO_CLOSE_ENABLED, "on")
     db_session.commit()
     resolved_days_ago(public, db_session, 6)
 
     say(public, "Another problem")
 
     assert len(tickets(db_session)) == 2
+
+
+def test_with_auto_close_off_the_window_is_not_capped_by_its_days(public, connector, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "30")
+    set_setting(db_session, AUTO_CLOSE_AFTER_DAYS, "5")
+    set_setting(db_session, AUTO_CLOSE_ENABLED, "off")
+    db_session.commit()
+    ticket = resolved_days_ago(public, db_session, 6)
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector))
+
+
+def test_a_resolved_request_with_no_resolved_time_falls_back_to_when_it_last_changed(public, connector, db_session, ann):
+    ticket = resolved_ticket(public, db_session)
+    ticket.resolved_at = None
+    db_session.add(ticket)
+    db_session.commit()
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector))
 
 
 def test_a_window_above_the_default_offers_older_requests(public, connector, db_session, ann):

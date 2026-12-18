@@ -50,7 +50,7 @@ Admin settings for Teams (Admin > Settings, Teams group unless noted; defaults f
 - `teams_unread_minutes`: how long a notification stays unread before it is also sent to Teams (each person can set their own).
 - `teams_hold_while_active_minutes` (default 5, 0 is off): a due Teams copy waits while the person was active in the web app.
 - `teams_pending_choice_hours` (default 24): how long the "which request?" question waits before it and its files are dropped.
-- `teams_offer_resolved_days` (default 2, 0 = never): with nothing open, the bot offers only Resolved requests resolved within this many days (from the time they were resolved), capped by Auto-close's days (`auto_close_after_days`). Older ones are not offered and a new request is raised; a message that names the request (`INC-1042: ...`) still goes to it.
+- `teams_offer_resolved_days` (default 2, 0 = never): with nothing open, the bot offers only Resolved requests resolved within this many days (from the time they were resolved), capped by Auto-close's days (`auto_close_after_days`) when Auto-close is on. Older ones are not offered and a new request is raised; a message that names the request (`INC-1042: ...`) still goes to it.
 - `teams_max_per_person_hour` (default 30, a placeholder until the real limit is agreed): most tickets and replies from one person in an hour.
 - `teams_reply_email_fallback_minutes`: pending, see above.
 

@@ -329,7 +329,7 @@ REGISTRY: dict[str, SettingDef] = {
             "When a person messages the bot and has no open request, it offers their Resolved requests (adding to one reopens "
             "it) only if they were resolved within this many days; otherwise it raises a new request. 0 means the bot never "
             "offers a Resolved request and always raises a new one, unless the message names one (INC-1042: ...). Works with "
-            "Auto-close below: a Resolved request is closed after the Auto-close days anyway, so a value above that does nothing "
+            "Auto-close below: with Auto-close on, a Resolved request is closed after its days anyway, so a value above that does nothing "
             "more; the smaller of the two applies. A thank-you follows the same window."
         ),
         default="2",
