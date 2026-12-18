@@ -13,6 +13,7 @@ GRAPH_* values in .env and flesh out the TODOs when that's ready.
 import base64
 import html
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from typing import NamedTuple, Optional
@@ -99,12 +100,22 @@ GRAPH_SCOPE = "https://graph.microsoft.com/.default"
 TOKEN_EARLY_SECONDS = 60
 
 
+_identity_credential = None  # one credential, which also keeps its own token cache
+_credential_lock = threading.Lock()
+_identity_lock = threading.Lock()  # guards GraphClient's cached identity token
+
+
 def managed_identity_token() -> tuple[str, float]:
     """(token, expiry as epoch seconds) for Graph from the app's user-assigned managed identity (AZURE_CLIENT_ID). Used only
     for directory reads (`GraphClient._directory_headers`), never for mail or anything else (#547)."""
     from azure.identity import ManagedIdentityCredential
 
-    token = ManagedIdentityCredential(client_id=settings.azure_client_id or None).get_token(GRAPH_SCOPE)
+    global _identity_credential
+    with _credential_lock:
+        if _identity_credential is None:
+            _identity_credential = ManagedIdentityCredential(client_id=settings.azure_client_id or None)
+        credential = _identity_credential
+    token = credential.get_token(GRAPH_SCOPE)
     return token.token, float(token.expires_on)
 
 
@@ -123,9 +134,26 @@ class GraphClient:
             return self._authorized()
         if not settings.graph_directory_by_identity:
             raise RuntimeError("Graph is not configured for directory reads")
-        if self._identity_token is None or time.time() >= self._identity_expires_at - TOKEN_EARLY_SECONDS:
-            self._identity_token, self._identity_expires_at = managed_identity_token()
-        return {"Authorization": f"Bearer {self._identity_token}"}
+        with _identity_lock:
+            if self._identity_token is None or time.time() >= self._identity_expires_at - TOKEN_EARLY_SECONDS:
+                self._identity_token, self._identity_expires_at = managed_identity_token()
+            return {"Authorization": f"Bearer {self._identity_token}"}
+
+    def _directory_get(self, url: str, params: dict, extra_headers: dict[str, str] | None = None) -> httpx.Response:
+        """GET for a directory read. A token fetched before the User.Read.All grant was made carries no roles and stays valid for
+        hours, so on a 401 or 403 in identity mode the cached token is dropped and the call is made once more with a fresh one."""
+        def attempt() -> httpx.Response:
+            return httpx.get(url, params=params, headers={**self._directory_headers(), **(extra_headers or {})}, timeout=15)
+
+        response = attempt()
+        if response.status_code in (401, 403) and not settings.graph_configured:
+            global _identity_credential
+            with _identity_lock:
+                self._identity_token, self._identity_expires_at = None, 0.0
+            with _credential_lock:
+                _identity_credential = None  # the credential's own cache would hand back the same token
+            response = attempt()
+        return response
 
     def _get_access_token(self) -> str:
         if self._access_token and time.time() < self._token_expires_at:
@@ -213,17 +241,16 @@ class GraphClient:
         term = " ".join(text.replace('"', " ").replace("\\", " ").split())[:80]
         if not term:
             return []
-        response = httpx.get(
+        response = self._directory_get(
             f"{GRAPH_BASE_URL}/users",
-            params={
+            {
                 "$search": f'"displayName:{term}" OR "mail:{term}"',
                 "$filter": "accountEnabled eq true",  # userType is checked in code: `userType eq 'Member'` hides accounts where it is null
                 "$select": USER_SELECT,
                 "$top": str(limit),
                 "$count": "true",
             },
-            headers={**self._directory_headers(), "ConsistencyLevel": "eventual"},
-            timeout=15,
+            {"ConsistencyLevel": "eventual"},
         )
         response.raise_for_status()
         return list(response.json().get("value", []))
@@ -231,12 +258,7 @@ class GraphClient:
     def get_user(self, object_id: str) -> dict | None:
         """One person by Entra object id (GET /users/{oid}) with the fields the picker's re-check reads, or None when the
         directory has no such user (404). Needs User.Read.All (application). Any other failure raises."""
-        response = httpx.get(
-            f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}",
-            params={"$select": USER_SELECT},
-            headers=self._directory_headers(),
-            timeout=15,
-        )
+        response = self._directory_get(f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}", {"$select": USER_SELECT})
         if response.status_code in (400, 404):  # 400: not even an id Graph can read
             return None
         response.raise_for_status()

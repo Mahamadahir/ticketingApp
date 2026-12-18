@@ -140,3 +140,28 @@ def test_a_bad_mode_or_a_missing_client_id_is_a_start_up_error(monkeypatch):
     assert any("GRAPH_DIRECTORY_IDENTITY must be" in e for e in unsafe_setting_errors(Settings(**base, graph_directory_identity="clientSecret")))
     assert any("needs AZURE_CLIENT_ID" in e for e in unsafe_setting_errors(Settings(**base, graph_directory_identity="managedIdentity")))
     assert not any("GRAPH_DIRECTORY" in e for e in unsafe_setting_errors(Settings(**base, graph_directory_identity="managedIdentity", azure_client_id="x")))
+
+
+def test_a_403_drops_the_cached_token_and_asks_once_more_with_a_fresh_one(db_session, agent, identity_mode, monkeypatch):
+    """A token fetched before the User.Read.All grant has no roles: after the grant the next read must not reuse it."""
+    answers = [httpx.Response(403, json={}), httpx.Response(200, json=person_body())]
+    seen = []
+
+    def get(url, **kwargs):
+        seen.append(kwargs["headers"]["Authorization"])
+        response = answers.pop(0)
+        response.request = httpx.Request("GET", url)
+        return response
+
+    monkeypatch.setattr(httpx, "get", get)
+    people_directory.resolve(db_session, agent, OID, exclude_self=False, use_blocklist=False)
+    assert len(seen) == 2 and len(identity_mode) == 2
+
+
+def test_a_failing_identity_token_is_directory_unavailable(db_session, agent, identity_mode, monkeypatch):
+    def broken():
+        raise RuntimeError("identity endpoint unreachable")
+
+    monkeypatch.setattr(graph_module, "managed_identity_token", broken)
+    with pytest.raises(people_directory.DirectoryUnavailable):
+        people_directory.resolve(db_session, agent, OID, exclude_self=False, use_blocklist=False)

@@ -78,7 +78,7 @@ def _stand_in_allowed() -> None:
 def _log_graph_failure(what: str, error: Exception) -> None:
     status = getattr(getattr(error, "response", None), "status_code", None)
     if status == 403:
-        log.warning("%s failed: Graph refused it (403). The app's identity is probably missing the User.Read.All grant: %s", what, error)
+        log.warning("%s failed: Graph refused it (403). If the app reads the directory as its managed identity, check it has the User.Read.All grant: %s", what, error)
     else:
         log.warning("%s failed: %s", what, error)
 
