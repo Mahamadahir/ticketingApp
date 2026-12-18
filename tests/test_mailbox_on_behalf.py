@@ -683,3 +683,37 @@ def test_only_a_super_admin_changes_who_approves_a_mailbox_type(client, db_sessi
     }
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data=base).status_code == 403  # any_one_approver switched off
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data={**base, "any_one_approver": "on"}, follow_redirects=False).status_code == 303
+
+
+# ---- The help text follows "Whose mailbox?" (#526) ------------------------------------------------------------------------------
+
+
+def help_lines(page):
+    """(mine, other): whether each help paragraph is shown (not hidden) in the page."""
+    import re
+
+    mine = re.search(r'<p class="nr-hint" id="mb-help-mine"([^>]*)>', page)
+    other = re.search(r'<p class="nr-hint" id="mb-help-other"([^>]*)>', page)
+    assert mine and other
+    return "hidden" not in mine.group(1), "hidden" not in other.group(1)
+
+
+@pytest.mark.parametrize("kind", ["forwarding", "access"])
+def test_the_help_text_says_mine_by_default_and_neutral_when_someone_elses_is_chosen(client, db_session, world, kind):
+    signed_in(client, db_session)
+    chosen = getattr(world, kind)
+    page = client.get(f"/portal/new?request_type_id={chosen.id}").text
+    assert help_lines(page) == (True, False)
+    assert ("Mail sent to you is also sent" if kind == "forwarding" else "access to your mailbox") in page
+    assert "The owner is told when it is set up and can" in page  # the neutral paragraph is in the page for the script to show
+    # the server shows the choice again after a refusal (no script needed)
+    refused = ask(client, chosen, owner_object_id="")
+    assert refused.status_code == 400 and help_lines(refused.text) == (False, True)
+
+
+def test_the_script_switches_the_help_text_with_the_radio_buttons():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parent.parent / "app" / "static" / "mailbox-form.js").read_text(encoding="utf-8")
+    assert "mb-help-mine" in script and "mb-help-other" in script
+    assert "helpMine.hidden = other" in script and "helpOther.hidden = !other" in script

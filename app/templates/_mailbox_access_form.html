@@ -6,7 +6,8 @@
 <form class="nr-form card" id="mb-form" method="post" action="/portal/mailbox-change" data-zone="{{ mailbox_zone }}" data-me="{{ user.display_name or user.email }}" data-warn="access">
   <div class="nr-form-head">
     <h2>2. {{ chosen_title }}</h2>
-    <p class="nr-hint">Give a colleague access to your mailbox for the time you choose. You can remove it early from the request page.</p>
+    <p class="nr-hint" id="mb-help-mine"{% if f.whose == "other" %} hidden{% endif %}>Give a colleague access to your mailbox for the time you choose. You can remove it early from the request page.</p>
+    <p class="nr-hint" id="mb-help-other"{% if f.whose != "other" %} hidden{% endif %}>Give a colleague access to someone else's mailbox for the time you choose. The owner is told when it is set up and can remove it early.</p>
   </div>
   <input type="hidden" name="request_type_id" value="{{ chosen.id }}" />
 
