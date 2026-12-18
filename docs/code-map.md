@@ -654,7 +654,7 @@ File: `app/bot_cards.py`
 A small client for the Bot Connector REST API (phase 8A), over httpx.  
 File: `app/bot_connector.py`
 
-- Classes: `BotAuthFailed`, `BotNotConfigured`, `ConversationRef`, `FileRefused`, `TokenCache`
+- Classes: `BotAuthFailed`, `BotNotConfigured`, `ConversationRef`, `FileRefused`, `FileTokenUnavailable`, `FileTokens`, `TokenCache`
 - Functions: `call`, `client_secret_token`, `create_conversation`, `fetch_file`, `get_member`, `managed_identity_token`, `new_client`, `new_file_client`, `reply_to`, `resolve`, `send`, `send_card`, `send_text`, `sleep`
 - Imports: `app.config`, `app.teams`
 - Imported by: `app.teams`, `app.teams_bot`, `app.teams_conversations`, `app.teams_intake`, `app.teams_log_message`

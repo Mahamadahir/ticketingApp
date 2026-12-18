@@ -3,6 +3,8 @@ endpoint; tickets, replies, files and agent replies go through the real code. Th
 test_teams_bot.py, and the file download is replaced where a test needs a file. Nothing here touches the network."""
 
 import json
+import time
+import types
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -753,8 +755,8 @@ def downloads(monkeypatch):
     served = {}
     calls = []
 
-    def fetch(url, max_bytes, *, service_url=None, with_token=False):
-        calls.append((url, with_token))
+    def fetch(url, max_bytes, *, service_url=None, with_token=False, file_token=False, tenant_id=""):
+        calls.append((url, with_token, file_token, tenant_id))
         item = served[url]
         if isinstance(item, Exception):
             raise item
@@ -774,7 +776,8 @@ def test_a_file_is_stored_on_the_ticket_through_the_attachment_rules(public, db_
     assert (stored.ticket_id, stored.filename, stored.content_type, stored.size) == (ticket.id, "report.pdf", "application/pdf", len(PDF))
     assert stored.message_id == messages_of(db_session, ticket)[0].id
     assert LocalStorage(tmp_path).read(stored.blob_key) == PDF
-    assert downloads.calls == [("https://files.example.net/d/1", False)]  # the bot's token is not sent to a download address
+    # the bot's own file token (not its Bot Connector token) is asked for, for the tenant of the activity when the file gives none
+    assert downloads.calls == [("https://files.example.net/d/1", False, True, TENANT)]
 
 
 def test_a_file_sent_alone_makes_a_ticket_named_after_it(public, db_session, ann, downloads):
@@ -828,7 +831,7 @@ def test_a_pasted_picture_is_fetched_with_the_bot_token_only_from_the_service_ad
     picture = f"{SERVICE}v3/attachments/abc/views/original"
     downloads.served[picture] = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
     say(public, "Screenshot", attachments=[{"contentType": "image/png", "name": "image.png", "contentUrl": picture}])
-    assert downloads.calls == [(picture, True)]
+    assert downloads.calls == [(picture, True, False, "")]
 
 
 # ---- The same rules as email -----------------------------------------------------------------------------
@@ -1203,3 +1206,107 @@ def test_no_database_transaction_is_held_open_while_files_download(public, db_se
     monkeypatch.setattr(bot_connector, "fetch_file", watching)
     say(public, "See the report", attachments=[file_info()])
     assert idle == [0] and len(db_session.exec(select(Attachment)).all()) == 1
+
+
+def test_a_file_download_is_fetched_with_the_tenant_given_with_the_file(public, db_session, ann, downloads):
+    downloads.served["https://files.example.net/d/1"] = PDF
+    item = file_info()
+    item["content"]["tenantId"] = "99999999-9999-9999-9999-999999999999"
+    say(public, "See the report", attachments=[item])
+    assert downloads.calls == [("https://files.example.net/d/1", False, True, "99999999-9999-9999-9999-999999999999")]
+
+
+def test_a_pasted_picture_is_fetched_with_the_bot_connector_token_not_a_file_token(public, db_session, ann, downloads):
+    downloads.served["https://smba.example.net/v3/attachments/1"] = PDF
+    say(public, "Screenshot", attachments=[{"contentType": "image/png", "name": "s.png", "contentUrl": "https://smba.example.net/v3/attachments/1"}])
+    assert downloads.calls == [("https://smba.example.net/v3/attachments/1", True, False, "")]
+
+
+def test_too_many_files_are_refused_before_any_is_fetched_over_the_limit(public, connector, db_session, ann, downloads, monkeypatch):
+    monkeypatch.setattr(teams_intake, "count_setting", lambda session, setting: 1)
+    downloads.served["https://files.example.net/d/1"] = PDF
+    say(public, "Two files", attachments=[file_info(), file_info("b.pdf", "https://files.example.net/d/2")])
+    assert [call[0] for call in downloads.calls] == ["https://files.example.net/d/1"]
+    assert "Not kept: b.pdf (more than 1 files" in last_text(connector)
+
+
+class FakeCredential:
+    scopes = []
+
+    def __init__(self, client_id=None):
+        self.client_id = client_id
+
+    def get_token(self, scope):
+        FakeCredential.scopes.append(scope)
+        return types.SimpleNamespace(token="file-tok", expires_on=time.time() + 3600)
+
+
+@pytest.fixture
+def file_identity(monkeypatch):
+    import azure.identity
+
+    FakeCredential.scopes = []
+    monkeypatch.setattr(azure.identity, "ManagedIdentityCredential", FakeCredential)
+    monkeypatch.setattr(settings, "teams_bot_client_secret", "")
+    monkeypatch.setattr(settings, "teams_bot_tenant_id", TENANT)
+    monkeypatch.setattr(settings, "teams_bot_app_id", "11111111-1111-1111-1111-111111111111")
+    bot_connector.FILE_TOKENS.reset()
+    yield
+    bot_connector.FILE_TOKENS.reset()
+
+
+SHARE = "https://contoso-my.example.net/personal/ann/_layouts/15/download.aspx?UniqueId=1&tempauth=abc"
+
+
+def test_fetch_file_sends_the_file_token_for_the_file_host(monkeypatch, file_identity):
+    seen = []
+    fake_files(monkeypatch, lambda request: (seen.append(request), httpx.Response(200, content=b"x"))[1])
+    bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT)
+    bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT)
+    assert seen[0].headers["Authorization"] == "Bearer file-tok"
+    assert FakeCredential.scopes == ["https://contoso-my.example.net/.default"]  # one per host, kept until it nears expiry
+    assert str(seen[0].url) == SHARE  # the address exactly as received
+
+
+def test_fetch_file_without_a_file_token_uses_tempauth_until_it_goes(monkeypatch, file_identity):
+    seen = []
+    monkeypatch.setattr(settings, "teams_bot_client_secret", "a-secret")  # a client secret cannot get a file token
+    fake_files(monkeypatch, lambda request: (seen.append(request), httpx.Response(200, content=b"x"))[1])
+    assert bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT) == b"x"
+    assert "Authorization" not in seen[0].headers
+    with pytest.raises(FileRefused, match="client secret"):  # no tempauth (from 1 March 2027): the file is not kept, and says why
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert len(seen) == 1
+
+
+def test_fetch_file_has_no_file_token_for_a_file_in_another_tenant(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="another tenant"):
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id="99999999-9999-9999-9999-999999999999")
+
+
+def test_the_file_token_never_goes_to_a_host_that_is_not_a_microsoft_file_host(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="Microsoft file host"):
+        bot_connector.fetch_file("https://files.example.org/f", 10, file_token=True, tenant_id=TENANT)
+    assert FakeCredential.scopes == []
+
+
+def test_fetch_file_uses_tempauth_when_the_file_token_is_refused(monkeypatch, file_identity):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(403) if "Authorization" in request.headers else httpx.Response(200, content=b"x")
+
+    fake_files(monkeypatch, handler)
+    assert bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT) == b"x"
+    assert len(seen) == 2 and "Authorization" not in seen[1].headers
+    seen.clear()
+    with pytest.raises(httpx.HTTPStatusError):  # no tempauth on the address: the refusal stands
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert len(seen) == 1
+
+
+def test_a_look_alike_host_is_not_a_file_host(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="Microsoft file host"):
+        bot_connector.fetch_file("https://evilexample.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert FakeCredential.scopes == []

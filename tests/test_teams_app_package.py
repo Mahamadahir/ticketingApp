@@ -83,3 +83,15 @@ def test_the_command_line_writes_the_zip_and_reports_errors(tmp_path, capsys):
     assert (tmp_path / "it-support-staging-1.0.0.zip").exists()
     assert build_package.main(argv[:3] + ["x"] + argv[4:]) == 2
     assert "GUID" in capsys.readouterr().err
+
+
+def test_the_manifest_lets_people_attach_files_and_has_no_file_permission_until_asked(tmp_path):
+    manifest = json.loads(read(build_package.build(tmp_path, "staging", **ARGS))["manifest.json"])
+    assert manifest["bots"][0]["supportsFiles"] is True
+    assert "authorization" not in manifest  # Teams refuses File.ReadSelected.User before 15 January 2027
+
+
+def test_the_file_permission_is_added_as_an_application_rsc_permission(tmp_path):
+    manifest = json.loads(read(build_package.build(tmp_path, "staging", file_permission=True, **ARGS))["manifest.json"])
+    assert manifest["authorization"] == {"permissions": {"resourceSpecific": [{"name": "File.ReadSelected.User", "type": "Application"}]}}
+    assert manifest["webApplicationInfo"] == {"id": APP_ID} and manifest["bots"][0]["supportsFiles"] is True

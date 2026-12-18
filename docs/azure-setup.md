@@ -438,6 +438,13 @@ Everything below can only be proved here. Tick each, note the date, and say what
 - [ ] Teams reply fallback (#496): with Teams failing for a requester reply (for example the bot removed from the chat), the
       reply is retried after 1, 2, 4 and 8 minutes and then arrives by email, about 15 minutes after the first failure
       (the worker runs each minute); other Teams posts keep their slower retries. Date and what you saw:
+- [ ] Teams bot files (#540), Azure-only. (1) Upload a new package version with `supportsFiles` true; the paperclip appears in the
+      bot chat. (2) Attach a PDF: it is stored on the ticket, and the logs show the download was sent with a token, not only that it
+      succeeded (the `tempauth` fallback also succeeds until 1 March 2027, so a managed identity that cannot get a SharePoint token
+      would go unnoticed; check for the warning "Teams file token could not be got"). (3) A file over the size limit, and more than
+      the count limit: named in the answer. (4) A pasted picture still works. (5) From 15 January 2027 build the package with
+      `--file-permission` and check Teams accepts it (the managed identity's client id as `webApplicationInfo.id` is unproved: if Teams
+      refuses it, say so in #540), then repeat 2. (6) Publish it worldwide by 1 March 2027. Date and what you saw:
 - [ ] Teams: a new ticket posts a card; an unread notification posts after the delay with the
       @mention resolving to the person.
 - [ ] Presence: out of office by Outlook automatic reply, Teams scheduled out of office and a
