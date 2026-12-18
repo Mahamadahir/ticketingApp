@@ -288,9 +288,11 @@ def offered_files(activity: dict) -> list[dict]:
             continue
         kind = _text(item.get("contentType"))
         if kind == FILE_DOWNLOAD_INFO and isinstance(item.get("content"), dict):
-            found.append({"name": _text(item.get("name")), "url": _text(item["content"].get("downloadUrl")), "token": False})
+            # Microsoft: the bot's own file token goes on the download, for the tenant given with the file (else the activity's).
+            tenant = _text(item["content"].get("tenantId")) or _text(((activity.get("channelData") or {}).get("tenant") or {}).get("id"))
+            found.append({"name": _text(item.get("name")), "url": _text(item["content"].get("downloadUrl")), "token": False, "file_token": True, "tenant": tenant})
         elif kind.startswith("image/") and _text(item.get("contentUrl")):
-            found.append({"name": _text(item.get("name")) or "image", "url": _text(item.get("contentUrl")), "token": True})
+            found.append({"name": _text(item.get("name")) or "image", "url": _text(item.get("contentUrl")), "token": True, "file_token": False, "tenant": ""})
     return found
 
 
@@ -313,7 +315,8 @@ def load_files(session: Session, activity: dict) -> list[IncomingAttachment]:
             continue
         try:
             data = bot_connector.fetch_file(
-                item["url"], settings.attachment_max_bytes, service_url=_text(activity.get("serviceUrl")), with_token=item["token"]
+                item["url"], settings.attachment_max_bytes, service_url=_text(activity.get("serviceUrl")), with_token=item["token"],
+                file_token=item["file_token"], tenant_id=item["tenant"],
             )
         except bot_connector.FileRefused as refused:
             reason = f"larger than the {limit_mb} MB limit" if "larger" in str(refused) else str(refused)

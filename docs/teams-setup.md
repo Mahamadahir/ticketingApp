@@ -115,7 +115,14 @@ GitHub `staging` environment, names exactly as in `infra/README.md`:
      `<base>/legal/privacy` and `<base>/legal/terms`; each can be set by hand with `--website-url`, `--privacy-url` and
      `--terms-url` (then the base URL is not needed for it).
    - `--developer-name`: default "IT Support"; the publisher shown in Teams.
-   - `--version` (default `1.0.0`): raise it each time the package changes, or Teams keeps the old one.
+   - `--version` (default `1.0.0`): raise it each time the package changes, or Teams keeps the old one. **The package that lets
+     people attach files (#540, `supportsFiles` is now true) is a change: upload it as a new version** (for example `1.0.1`), or
+     the paperclip stays missing.
+   - `--file-permission`: adds the permission `File.ReadSelected.User` (RSC, type Application, with `webApplicationInfo.id` the
+     bot's application id). Microsoft requires it of a bot that downloads files **from 15 January 2027**, and **before that date
+     Teams does not accept it**: the app cannot be installed or updated ("Requested permission is not recognized."). So leave it
+     off until 15 January 2027, then build a new version with it and publish it worldwide by **1 March 2027**. Users or admins may
+     be asked to approve the permission on update. Source: Microsoft Learn, "Send and receive files" (bots-filesv4), Known issues.
    - `--out` (default `dist`): the zip is `it-support-<environment>-<version>.zip` (manifest, colour and outline icons). Personal scope only.
    - The privacy and terms pages are the templates `legal_privacy` and `legal_terms` under Admin > Email templates. A
      placeholder says when they are not written yet: write them before go-live.
@@ -150,7 +157,7 @@ Failed sends are retried with backoff (2, 4, 8, 16, 32, 60 minutes) and a refuse
 | Choice card | With several open tickets, send a message | A card lists them (reference, subject, category, date opened, status; five to a page with Show more) and "a new request"; the press answers in place | `teams_pending_choice_hours`; only tickets where the person is the requester are listed |
 | `new:` | Start a message with `new:` | Always a new ticket, even with open ones | |
 | Ticket reference | Start with `INC-1042:` for a ticket of theirs, then for someone else's | The first goes straight to that ticket; the second says it is not theirs, with no details | |
-| Files | Attach files to a message | Stored within email's limits (how many, how large); what is not kept leaves an event and is named in the answer. With the choice card the files wait and the press attaches them | Ticket events; Blob storage access |
+| Files | Attach files to a message (the paperclip works only with package version 1.0.1 or later, `supportsFiles`: see 2.2 step 5) | Stored within email's limits (how many, how large); what is not kept leaves an event and is named in the answer. With the choice card the files wait and the press attaches them. A picture pasted into the chat works too. With `TEAMS_BOT_IDENTITY=clientSecret` an attached file is not kept and the answer says the bot cannot download files | Ticket events; Blob storage access |
 | Thanks to a Resolved ticket | With none open but one Resolved, send "thanks" | Added to the latest Resolved ticket, which stays resolved. Other text asks first, since adding to a Resolved ticket reopens it | Admin > Thanks rules |
 | Closed ticket | Message after the ticket is Closed | A new ticket; a Closed one is never added to | |
 | Never follow | Message from an address on the never-follow list | Ignored and audited (`ignored_never_follow`) | Audit log; Admin > Never follow |
@@ -164,6 +171,21 @@ Failed sends are retried with backoff (2, 4, 8, 16, 32, 60 minutes) and a refuse
 | Legal pages | Open `<public app>/legal/privacy` and `/legal/terms` | The admin-written text | Admin > Email templates |
 
 Add to the staging checklist anything here that fails.
+
+### Files: what Microsoft requires of the bot (#540)
+
+Source: Microsoft Learn, "Send and receive files" (`microsoftteams/platform/bots/how-to/bots-filesv4`), "Authenticate bot file requests". Check
+the page again when you roll out; Microsoft updated it on 20 November 2026.
+
+- A download sends the bot's own app-only token for the host of the download address (`https://<host>/.default`), requested for
+  the tenant Teams gives with the file. The app does this in `bot_connector.FILE_TOKENS`.
+- The token must come from a managed identity, certificate or federated credential. **A client secret does not work** for it, and from
+  1 March 2027 a secret-based file request gets HTTP 401. This app has only the managed identity, so with
+  `TEAMS_BOT_IDENTITY=clientSecret` the bot has no file token: until 1 March 2027 it still downloads through the `tempauth`
+  parameter on the address (Microsoft's fallback); after that, or without it, the file is not kept and the answer says the bot cannot
+  download files. Use `managedIdentity` if people are to send files.
+- A managed identity gets tokens only for its own tenant, so a file from another tenant is not kept.
+- Pictures pasted into the chat are different: they come from the Bot Connector address and use the Bot Connector token, as before.
 
 ## 4. What Teams does not do, compared with email
 

@@ -968,6 +968,8 @@
         "BotNotConfigured",
         "ConversationRef",
         "FileRefused",
+        "FileTokenUnavailable",
+        "FileTokens",
         "TokenCache"
       ],
       "file": "app/bot_connector.py",
