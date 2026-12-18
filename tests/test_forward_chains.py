@@ -16,9 +16,9 @@ from app.visibility import access_context
 from app.messages import agent_timeline
 from app.config import settings
 from app.inbound import TICKET_CREATED, process_message
-from app.models import Message, MessageDirection, NeverFollowAddress, OutboundEmail, Ticket, TicketFollower, TicketStatus, TreatAsEmptyRule, User, UserRole
+from app.models import InboundMail, Message, MessageDirection, NeverFollowAddress, OutboundEmail, Ticket, TicketFollower, TicketStatus, TreatAsEmptyRule, User, UserRole
 from app.settings_store import MSP_ADDRESS, set_setting
-from tests.conftest import add_membership, create_category, create_team
+from tests.conftest import add_membership, create_category, create_team, login_as
 from tests.test_inbound_mail import MAILBOX, FakeGraph, events_of
 from tests.test_outbound_mail import dev_mail  # noqa: F401  (a fixture)
 
@@ -416,3 +416,81 @@ def test_a_signature_picture_only_the_ignored_lines_point_at_is_not_listed_under
     db_session.commit()
     box = opening_box(db_session, world, ticket)
     assert [f.filename for f in box.files] == ["screen.png"]  # the logo stays in the Attachments box (ticket_files), not under the message
+
+
+# ---- An agent's words are not the requester's to read, and not shown twice on the agent page (#535) ----------------------------------
+
+SIGN = "Bea Agent\nIT Support Analyst\nTel: 020 7000 0000"
+BEA_WORDS = "Can you sort this please?"
+ORIGINAL = "The printer is jammed."
+
+
+def portal_page(client, ticket, who):
+    login_as(client, who)
+    page = client.get(f"/portal/{ticket.number}")
+    assert page.status_code == 200
+    return page.text
+
+
+def test_an_agents_words_show_once_on_the_agent_page_as_the_note_and_the_box_has_the_muted_line(db_session, world, titled):
+    ticket = send(db_session, nest((named(INSIDER), ORIGINAL), above_first=f"{BEA_WORDS}\n\n{SIGN}"))
+    [(sender, body)] = notes(db_session, ticket)
+    assert sender == "Bea Agent" and BEA_WORDS in body
+    box = opening_box(db_session, world, ticket)
+    assert box.forward.noted and box.forward.wrote is None and box.forward.above is None
+    assert ORIGINAL in box.forward.original
+
+
+def test_the_agent_page_text_has_the_muted_line_and_the_words_only_in_the_note(client, db_session, world, titled):
+    ticket = send(db_session, nest((named(INSIDER), ORIGINAL), above_first=f"{BEA_WORDS}\n\n{SIGN}"))
+    login_as(client, AGENT_C)
+    html = client.get(f"/tickets/{ticket.number}").text
+    assert "Bea Agent added an internal note (above)" in html and "Bea Agent wrote:" not in html
+    assert html.count(BEA_WORDS) == 1
+
+
+def test_a_non_agent_forwarder_is_still_shown_with_wrote_and_nothing_is_cut_in_the_portal(client, db_session, world):
+    body = nest((named(SUPPLIER), "Your invoice is overdue."), above_first="FYI, please deal with this")
+    ticket = send(db_session, body, sender=MANAGER)
+    assert ticket.requester_email == MANAGER
+    box = opening_box(db_session, world, ticket)
+    assert box.forward.wrote and not box.forward.noted
+    page = portal_page(client, ticket, MANAGER)
+    assert "FYI, please deal with this" in page and "Your invoice is overdue." in page and "Sue" in page  # their whole message
+
+
+def test_the_requester_sees_only_their_own_email_not_the_agents_words_signature_or_forward_header(client, db_session, world, titled):
+    ticket = send(db_session, nest((named(INSIDER), ORIGINAL), above_first=f"{BEA_WORDS}\n\n{SIGN}"))
+    page = portal_page(client, ticket, INSIDER)
+    assert ORIGINAL in page
+    for hidden in (BEA_WORDS, "IT Support Analyst", "020 7000 0000", "________", "Subject: Printer jam", "Wednesday, 2 December"):
+        assert hidden not in page
+
+
+def test_a_two_agent_chain_shows_the_requester_only_their_original(client, db_session, world):
+    body = nest((named(AGENT_A), "Alan says: over to you"), (named(INSIDER), ORIGINAL), above_first="Bea says: look at this")
+    ticket = send(db_session, body)
+    assert ticket.requester_email == INSIDER
+    page = portal_page(client, ticket, INSIDER)
+    assert ORIGINAL in page and "Bea says" not in page and "Alan says" not in page and "From: Alan" not in page and "________" not in page
+    assert forwards.requester_text(ticket.messages[0]).strip() == ORIGINAL
+
+
+def test_the_cut_is_whole_for_block_zero_with_no_agent_and_for_anything_unreadable(db_session, world):
+    # The cut is on the stored message: block 0 and no agent flag is whole; an agent flag or a later block is cut.
+    whole = Message(body="hello", forward_block=0, forward_agent=False)
+    assert forwards.requester_text(whole) == "hello"
+    assert forwards.requester_text(Message(body="hello")) == "hello"
+    assert forwards.requester_text(Message(body="not a forward at all", forward_block=1)) == "not a forward at all"  # unreadable: left as is
+
+
+def test_an_opening_forward_cut_for_the_requester_is_never_the_message_a_reply_quotes(client, db_session, world, titled):
+    from app import mail_threading, outbox
+    ticket = send(db_session, nest((named(INSIDER), ORIGINAL), above_first=f"{BEA_WORDS}\n\n{SIGN}"))
+    mail = db_session.exec(select(InboundMail)).first()
+    assert mail is not None and mail.graph_message_id == "c1"
+    mail.cc_addresses = INSIDER  # the requester was copied on the forward: it would qualify, but quotes the agent's words
+    db_session.add(mail)
+    db_session.commit()
+    row = OutboundEmail(kind=outbox.REPLY, ticket_id=ticket.id, to_address=INSIDER)
+    assert mail_threading.reply_target(db_session, row, [INSIDER]) is None

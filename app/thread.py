@@ -32,8 +32,8 @@ from app.models import (
     TicketEvent,
     User,
 )
-from app.forwards import read_chain
-from app.quoted_text import lines_of, split_quoted
+from app.forwards import original_text, read_chain
+from app.quoted_text import split_quoted
 from app.reactions import NEGATIVE, POSITIVE, display_of, reactions_for_ticket
 from app.reply_channel import AGENT, EMAIL, PORTAL, SYSTEM, TEAMS_CHANNEL
 from app.ticket_emails import Delivery, describe, ticket_emails
@@ -121,6 +121,7 @@ class ForwardView:
     original: str  # the forwarded mail from its header down, shown open
     forwarder: str
     wrote: Optional[str] = None  # what the forwarder wrote above it ("" never; None when they wrote nothing that counts)
+    noted: bool = False  # the forwarder is an agent and what they wrote is an internal note above: a muted line says so, no words
     above: Optional[str] = None  # nothing that counts was written: the lines that were above the block, kept in a fold
 
 
@@ -381,17 +382,18 @@ def forward_view(message: Message, forwarder: str) -> Optional[ForwardView]:
     if message.forward_block is None or message.forward_block >= len(chain):
         return None
     block = chain[message.forward_block]
-    lines = lines_of(message.body)
     header = " · ".join(
         x for x in (
             f"From {_people(block.from_text)}" if _people(block.from_text) else "", block.sent.strip(),
             f"To: {_people(block.to)}" if _people(block.to) else "", f"Cc: {_people(block.cc)}" if _people(block.cc) else "",
         ) if x
     )
-    original = "\n".join(lines[block.body_from:]).strip("\n")
+    original = original_text(message) or ""
     above = chain[0].above
     view = ForwardView(header=header, original=original, forwarder=forwarder)
-    if message.forward_wrote:
+    if message.forward_noted:
+        view.noted = True  # kept as an internal note above (#535): not shown twice
+    elif message.forward_wrote:
         view.wrote = above
     elif above.strip():
         view.above = above

@@ -1880,14 +1880,19 @@
         "fingerprint_of",
         "is_forward_message",
         "original_address",
+        "original_text",
         "read_chain",
         "read_forward",
-        "read_sent"
+        "read_sent",
+        "requester_text"
       ],
       "imported_by": [
         "app.inbound",
         "app.logged_resolved",
         "app.mail",
+        "app.mail_threading",
+        "app.routers.approvals",
+        "app.routers.portal",
         "app.thread"
       ],
       "imports": [
@@ -2650,6 +2655,7 @@
         "app.mail"
       ],
       "imports": [
+        "app.forwards",
         "app.identity",
         "app.models",
         "app.outbox",
@@ -2660,6 +2666,7 @@
       "summary": "Mail threading (issue #350): which earlier email a ticket email is sent as a reply to, and how the Graph id of each email we",
       "tables": [],
       "tests": [
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_mail_threading.py",
         "tests/test_merging.py"
@@ -4310,6 +4317,7 @@
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_mail_threading.py",
@@ -5999,6 +6007,7 @@
         "app.approval_links",
         "app.approvals",
         "app.database",
+        "app.forwards",
         "app.messages",
         "app.models",
         "app.portal_mailbox",
@@ -6740,6 +6749,7 @@
         "app.follower_updates",
         "app.followers",
         "app.forms",
+        "app.forwards",
         "app.identity",
         "app.mailbox_changes",
         "app.merging",

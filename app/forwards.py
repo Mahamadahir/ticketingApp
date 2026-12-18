@@ -34,6 +34,10 @@ The ticket page (app/thread.py) shows the opening message as a forward (#531): `
 `forwarder_wrote` are stored on that message by ingest (`Message.forward_block`, `forward_wrote`), and each `ForwardParts` carries the
 block's To and Cc and where its header ends.
 
+What the requester reads of that message (#535) is `requester_text`: when the forward came through agents (the requester's block is not the
+first, or the outer forwarder is an agent: `Message.forward_agent`) only their own block's original, `original_text`, the same cut the
+agent page shows open; an agent's words above the forward are the internal note (`Message.forward_noted`, so the box shows a muted line).
+
 Nothing here writes; it only reads the mail and the directory. Only the real text of Graph forwards is unproved: the staging
 checklist in docs/build-plan.md.
 """
@@ -228,6 +232,27 @@ def is_forward_message(session: Session, ticket, message) -> bool:
     ).first() is not None
 
 
+def original_text(message) -> Optional[str]:
+    """The forwarded mail of the requester's block, from its header down (#531, #535), or None when the message is not a forward
+    that ingest decided or its text no longer reads as one. The one cut the agent page and everything the requester sees share."""
+    if message.forward_block is None:
+        return None
+    chain, _ = read_chain("FW:", message.body)  # the ticket was opened by a forward: the subject was checked then
+    if message.forward_block >= len(chain):
+        return None
+    return "\n".join(lines_of(message.body)[chain[message.forward_block].body_from:]).strip("\n")
+
+
+def requester_text(message) -> str:
+    """What the requester may read of `message` (#535). An opening forward that came through agents (the requester's block is not the
+    first, or the outer forwarder is an agent) is cut to their own block's original text: their email, without an agent's words, an
+    agent's signature or the agents' forward headers. A requester who forwarded their own email, and any other message, whole."""
+    if message.forward_block is None or (message.forward_block == 0 and not message.forward_agent):
+        return message.body
+    cut = original_text(message)
+    return message.body if cut is None else cut
+
+
 @dataclass
 class ForwardNote:
     """What an agent in a forwarded chain wrote above a block (#523): kept on the ticket as an internal note, never emailed."""
@@ -255,6 +280,10 @@ class ForwardDecision:
     # senders could not be read, so the message is shown as any mail.
     block_index: Optional[int] = None
     forwarder_wrote: bool = False
+    # (#535) The forwarder is an agent and not the requester (the requester never sees their words or the header blocks above their own
+    # block), and their words were kept as an internal note (a logged job's words are its notes instead, so not this).
+    forwarder_agent: bool = False
+    forwarder_noted: bool = False
 
 
 def original_address(session: Session, from_text: str) -> tuple[Optional[str], str]:
@@ -456,6 +485,7 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
             requester=senders[requester_at], followers=followers, notes=notes, applied=True, never_reply=True, fingerprint=fingerprint,
             logged=logged, detail=" ".join(x for x in (ignored.strip(), extra, chain_note.strip()) if x),
             block_index=max(requester_at - 1, 0), forwarder_wrote=bool(first_words),
+            forwarder_agent=0 in agents and requester_at != 0,
         )
     passed = senders[1:requester_at] if requester_at > 1 else []
     head = f"Forwarded by {forwarder}"
@@ -477,6 +507,7 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
         requester=senders[requester_at], followers=followers, notes=notes, applied=True, never_reply=True,
         empty=not any(w.text for w in judged), fingerprint=fingerprint,
         block_index=max(requester_at - 1, 0), forwarder_wrote=bool(first_words),
+        forwarder_agent=0 in agents and requester_at != 0, forwarder_noted=0 in agents and requester_at != 0 and bool(first_words),
         detail=f"{head}{clause}{ignored}.{kept}{doubt}{chain_note}",
     )
 

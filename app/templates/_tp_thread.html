@@ -82,7 +82,9 @@
     {% if box.forward %}{% set f = box.forward %}
     {# The message a forward opened the ticket with (#531): the forwarded original open, what the forwarder wrote above it. #}
     {% if f.header %}<p class="muted small tp-extra">{{ f.header }}</p>{% endif %}
-    {% if f.wrote is not none %}
+    {% if f.noted %}
+    <p class="muted small tp-extra">{{ f.forwarder }} added an internal note (above)</p>
+    {% elif f.wrote is not none %}
     <p class="muted small tp-extra">{{ f.forwarder }} wrote:</p>
     <div class="message-body tp-msg-body">{{ email_body(box.message, f.wrote) }}</div>
     {% else %}

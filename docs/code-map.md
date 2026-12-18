@@ -861,9 +861,9 @@ Forwards (#347): an email that opens a ticket and was forwarded to the mailbox b
 File: `app/forwards.py`
 
 - Classes: `ForwardDecision`, `ForwardNote`, `ForwardParts`
-- Functions: `decide`, `fingerprint_of`, `is_forward_message`, `original_address`, `read_chain`, `read_forward`, `read_sent`
+- Functions: `decide`, `fingerprint_of`, `is_forward_message`, `original_address`, `original_text`, `read_chain`, `read_forward`, `read_sent`, `requester_text`
 - Imports: `app.config`, `app.followers`, `app.identity`, `app.intake`, `app.logged_resolved`, `app.models`, `app.never_follow`, `app.people_directory`, `app.quoted_text`, `app.treat_as_empty`
-- Imported by: `app.inbound`, `app.logged_resolved`, `app.mail`, `app.thread`
+- Imported by: `app.inbound`, `app.logged_resolved`, `app.mail`, `app.mail_threading`, `app.routers.approvals`, `app.routers.portal`, `app.thread`
 - Tests: `test_forward_chains.py`, `test_forward_join.py`, `test_forward_mail.py`, `test_logged_resolved.py`, `test_treat_as_empty.py`
 
 ### `app.graph_client`
@@ -1028,9 +1028,9 @@ File: `app/mail_display.py`
 Mail threading (issue #350): which earlier email a ticket email is sent as a reply to, and how the Graph id of each email we  
 File: `app/mail_threading.py`
 - Functions: `claim_sent_copy`, `norm_subject`, `recipients_of`, `reply_target`
-- Imports: `app.identity`, `app.models`, `app.outbox`, `app.subscriptions`
+- Imports: `app.forwards`, `app.identity`, `app.models`, `app.outbox`, `app.subscriptions`
 - Imported by: `app.email_reactions`, `app.mail`
-- Tests: `test_forward_join.py`, `test_mail_threading.py`, `test_merging.py`
+- Tests: `test_forward_chains.py`, `test_forward_join.py`, `test_mail_threading.py`, `test_merging.py`
 
 ### `app.mailbox_changes`
 
@@ -1210,7 +1210,7 @@ File: `app/outbox.py`
 - Functions: `is_on`, `queue_acknowledgement`, `queue_approval`, `queue_approval_overdue`, `queue_approval_reminder`, `queue_approval_withdrawn`, `queue_chase`, `queue_emergency_reset`, `queue_follower_update`, `queue_forward_already_logged`, `queue_mailbox_change_mail`, `queue_message`, `queue_msp_forward`, `queue_msp_handoff`, `queue_msp_release`, `queue_raised_for`, `queue_requester_changed`
 - Imports: `app.config`, `app.models`, `app.notification_settings`, `app.reactions`
 - Imported by: `app.approval_reminders`, `app.approvals`, `app.auto_close_chase`, `app.follower_updates`, `app.inbound`, `app.mail`, `app.mail_threading`, `app.mailbox_changes`, `app.messages`, `app.msp`, `app.msp_actions`, `app.outage`, `app.raising`, `app.reply_channel`, `app.requester_change`, `app.teams_intake`, `app.ticket_emails`
-- Tests: `test_acknowledgement.py`, `test_action_links.py`, `test_agent_mailbox.py`, `test_agent_mailbox_multi.py`, `test_agent_mailbox_stop.py`, `test_agent_signature.py`, `test_approval_reminders.py`, `test_auto_close_chase.py`, `test_bulk_resolve.py`, `test_closing_email.py`, `test_email_header.py`, `test_email_reactions.py`, `test_email_templates.py`, `test_follower_updates.py`, `test_forward_join.py`, `test_forward_mail.py`, `test_mail_threading.py`, `test_mailbox_access.py`, `test_mailbox_changes.py`, `test_mailbox_on_behalf.py`, `test_mailbox_owner.py`, `test_mailbox_reopen.py`, `test_mailbox_reply_notice.py`, `test_merging.py`, `test_msp_mail.py`, `test_outbound_mail.py`, `test_reply_files.py`, `test_requester_change.py`, `test_resolution.py`, `test_schema_values.py`, `test_split_before_triage.py`, `test_teams_approvals.py`, `test_ticket_emails.py`, `test_training_tick.py`, `test_withdraw.py`
+- Tests: `test_acknowledgement.py`, `test_action_links.py`, `test_agent_mailbox.py`, `test_agent_mailbox_multi.py`, `test_agent_mailbox_stop.py`, `test_agent_signature.py`, `test_approval_reminders.py`, `test_auto_close_chase.py`, `test_bulk_resolve.py`, `test_closing_email.py`, `test_email_header.py`, `test_email_reactions.py`, `test_email_templates.py`, `test_follower_updates.py`, `test_forward_chains.py`, `test_forward_join.py`, `test_forward_mail.py`, `test_mail_threading.py`, `test_mailbox_access.py`, `test_mailbox_changes.py`, `test_mailbox_on_behalf.py`, `test_mailbox_owner.py`, `test_mailbox_reopen.py`, `test_mailbox_reply_notice.py`, `test_merging.py`, `test_msp_mail.py`, `test_outbound_mail.py`, `test_reply_files.py`, `test_requester_change.py`, `test_resolution.py`, `test_schema_values.py`, `test_split_before_triage.py`, `test_teams_approvals.py`, `test_ticket_emails.py`, `test_training_tick.py`, `test_withdraw.py`
 
 ### `app.pagination`
 
@@ -1492,7 +1492,7 @@ The emailed approve/decline link (phase 1H). No sign-in: the signed link says wh
 File: `app/routers/approvals.py`
 - Functions: `answer`, `show`
 - Routes: GET `/approvals/{token}`, POST `/approvals/{token}`
-- Imports: `app.approval_links`, `app.approvals`, `app.database`, `app.messages`, `app.models`, `app.portal_mailbox`, `app.rate_limit`, `app.settings_store`, `app.templating`
+- Imports: `app.approval_links`, `app.approvals`, `app.database`, `app.forwards`, `app.messages`, `app.models`, `app.portal_mailbox`, `app.rate_limit`, `app.settings_store`, `app.templating`
 - Imported by: `app.main`
 - Tests: none
 
@@ -1642,7 +1642,7 @@ File: `app/routers/people.py`
 File: `app/routers/portal.py`
 - Functions: `add_comment`, `add_ticket_follower`, `cancel_my_mailbox_change`, `decide_approval`, `find_people`, `list_my_tickets`, `my_approvals`, `my_mailbox_access`, `new_ticket_form`, `owner_cancel_mailbox_change`, `owner_stop_mailbox_change`, `raise_new_ticket`, `remove_ticket_follower`, `reopen_my_ticket`, `request_mailbox_change`, `request_questions`, `set_my_required_by`, `stop_my_mailbox_change`, `switch_request_type`, `view_my_ticket`, `withdraw_my_request`
 - Routes: GET `/portal`, GET `/portal/approvals`, GET `/portal/mailbox-access`, POST `/portal/mailbox-access/{number}/cancel`, POST `/portal/mailbox-access/{number}/stop`, POST `/portal/mailbox-change`, GET `/portal/new`, POST `/portal/new`, POST `/portal/new/type`, GET `/portal/people`, GET `/portal/questions`, GET `/portal/{number}`, POST `/portal/{number}/approval`, POST `/portal/{number}/comment`, POST `/portal/{number}/followers`, POST `/portal/{number}/followers/{follower_id}/remove`, POST `/portal/{number}/mailbox/cancel`, POST `/portal/{number}/mailbox/stop`, POST `/portal/{number}/reopen`, POST `/portal/{number}/required-by`, POST `/portal/{number}/withdraw`
-- Imports: `app.approvals`, `app.attachments`, `app.audit`, `app.auth`, `app.backdating`, `app.categories`, `app.config`, `app.database`, `app.follower_updates`, `app.followers`, `app.forms`, `app.identity`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.models`, `app.pagination`, `app.people_directory`, `app.picked_address`, `app.portal_mailbox`, `app.raising`, `app.rate_limit`, `app.reopening`, `app.reply_channel`, `app.reply_files`, `app.request_questions`, `app.request_types`, `app.requester_change`, `app.required_by`, `app.settings_store`, `app.sla`, `app.splitting`, `app.storage`, `app.templating`, `app.ticket_service`, `app.time_zones`, `app.triage`, `app.visibility`
+- Imports: `app.approvals`, `app.attachments`, `app.audit`, `app.auth`, `app.backdating`, `app.categories`, `app.config`, `app.database`, `app.follower_updates`, `app.followers`, `app.forms`, `app.forwards`, `app.identity`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.models`, `app.pagination`, `app.people_directory`, `app.picked_address`, `app.portal_mailbox`, `app.raising`, `app.rate_limit`, `app.reopening`, `app.reply_channel`, `app.reply_files`, `app.request_questions`, `app.request_types`, `app.requester_change`, `app.required_by`, `app.settings_store`, `app.sla`, `app.splitting`, `app.storage`, `app.templating`, `app.ticket_service`, `app.time_zones`, `app.triage`, `app.visibility`
 - Imported by: `app.main`
 - Tests: none
 
