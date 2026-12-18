@@ -1731,6 +1731,14 @@ class MailboxChange(SQLModel, table=True):
     # The "it has started" notice sent to the requester (a Message id, no foreign key: only a pointer). The Teams copy of that one
     # notice carries a Stop now button (app/teams.py requester_message_post, #454).
     started_message_id: Optional[int] = Field(default=None)
+    # The display names the two people were chosen with (the people picker or the Entra lookup), so an email names someone who has
+    # no account; null on a change made before this, which falls back to the account's name and then the address (#536).
+    owner_name: Optional[str] = Field(default=None)
+    target_name: Optional[str] = Field(default=None)
+    # When the "started" and the "stopped" emails of this change were sent. Changes on one request that start or end together share
+    # one email per person, sent when the last of them has settled; these say which have been told (#536).
+    started_notified_at: Optional[datetime] = Field(default=None)
+    stopped_notified_at: Optional[datetime] = Field(default=None)
     created_by: str  # the email of the person (or "system") who asked for it
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
