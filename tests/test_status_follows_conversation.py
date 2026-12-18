@@ -168,7 +168,7 @@ OFFERED = ["open", "in_progress", "awaiting_user", "with_supplier", "with_msp", 
 
 
 def forms_page(client, ticket):
-    """The Email user card and the Add note card, one after the other (each form is in its own card since #254)."""
+    """The Reply to user card and the Add note card, one after the other (each form is in its own card since #254)."""
     return (
         client.get(f"/tickets/{ticket.number}?action=email").text + client.get(f"/tickets/{ticket.number}?action=note").text
     )

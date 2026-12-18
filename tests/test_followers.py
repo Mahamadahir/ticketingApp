@@ -151,7 +151,7 @@ def test_an_email_with_no_followers_has_no_cc(client, db_session):
     client.post(f"/tickets/{ticket.number}/email", data={"body": "Hello"})
 
     assert db_session.exec(select(Message)).one().cc is None
-    assert "Copy this email to" not in client.get(f"/tickets/{ticket.number}").text
+    assert "Copy to (by email)" not in client.get(f"/tickets/{ticket.number}").text
 
 
 # ---- The escalator is an internal follower ---------------------------------------
@@ -584,7 +584,7 @@ def test_an_agent_who_is_also_the_requester_is_not_offered_or_copied(client, db_
     escalatable(db_session, ticket)
     client.post(f"/tickets/{ticket.number}/escalate", data={"reason": "x"})  # becomes an internal follower of own ticket
 
-    assert "Copy this email to" not in client.get(f"/tickets/{ticket.number}").text
+    assert "Copy to (by email)" not in client.get(f"/tickets/{ticket.number}").text
     emailed(client, ticket)
     assert last_cc(db_session) is None
 

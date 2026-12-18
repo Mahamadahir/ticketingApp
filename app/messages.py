@@ -173,7 +173,7 @@ class BadStatusChoice(Exception):
 
 
 def status_choices(session: Session, ticket: Ticket) -> list[TicketStatus]:
-    """The statuses the Email user and Add note dropdowns offer for this ticket; empty means no
+    """The statuses the Reply to user and Add note dropdowns offer for this ticket; empty means no
     dropdown and the status is left alone: an untriaged ticket, one waiting for approval, a
     finished one, or an original whose status follows its sub-tickets (app/splitting.py)."""
     from app.splitting import has_sub_tickets
@@ -241,6 +241,24 @@ def preview_email(
         header=email_header(session, ticket, HEADER_AGENT, author.display_name if author else None) if route.email else "",
         signature=agent_signature(session, author.display_name, author.job_title) if author is not None and route.email else "",
     )
+
+
+def reply_hint(session: Session, ticket: Ticket, requester_name: Optional[str], candidates: list) -> str:
+    """The line above the Reply to user form: where the reply will go, worked out by the same `route_for` the preview uses, with
+    every follower copied (how the form starts). The preview stays the final word, since unticking followers can change the route."""
+    followers = len(candidates)
+    route = route_for(session, ticket, automatic=False, copies_followers=followers > 0)
+    plural = "" if followers == 1 else "s"
+    if not route.teams:
+        return f"Goes to {ticket.requester_email} by email and is copied to {followers} follower{plural}."
+    name = requester_name or ticket.requester_email
+    copied = f", copied to {followers} follower{plural}" if followers else ""
+    hint = f"Goes to {name} in Teams and by email{copied}." if route.email else f"Goes to {name} in Teams."
+    # Internal followers are always copied and cannot be unticked, so with one the advice would not work.
+    can_untick_all = not any(f.is_internal for f in candidates)
+    if followers and can_untick_all and route.email and not route_for(session, ticket, automatic=False, copies_followers=False).email:
+        hint += " Leave everyone unticked to send it only in Teams."  # the copy to followers is what adds the email
+    return hint
 
 
 def in_a_split(session: Session, ticket: Ticket) -> bool:
@@ -854,7 +872,7 @@ def email_header(session: Session, ticket: Ticket, kind: str, agent: Optional[st
 def agent_signature(session: Session, name: Optional[str], job_title: Optional[str]) -> str:
     """The text signature of an email an agent sends under their own name (the "Agent signature" template, #400): "" when the admin
     has emptied it. The title is the one stored on the user (Entra), never looked up here. Only the agent's own emails get one:
-    Email user, resolve, close and the MSP emails an agent sends, and their previews; never an automatic email."""
+    Reply to user, resolve, close and the MSP emails an agent sends, and their previews; never an automatic email."""
     from app.email_templates import render_template
 
     return render_template(
