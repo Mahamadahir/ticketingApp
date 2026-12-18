@@ -19,6 +19,7 @@ what: the requester's view is still only `messages.requester_visible_messages`, 
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
+from email.utils import getaddresses
 from typing import Optional
 
 from sqlmodel import Session, select
@@ -357,21 +358,19 @@ def _sender_name(sender: str) -> tuple[str, Optional[str]]:
     return name or (address or "Someone"), address
 
 
-_PERSON = re.compile(r"^\s*[\"']?(.*?)[\"']?\s*(?:<([^>]*)>|\[mailto:([^\]]*)\])?\s*$")
+def _one_person(part: str) -> tuple[str, str]:
+    """(name, address) of one "Name <a@b.c>" (the name may hold a comma), a bare name or a bare address."""
+    angled = re.match(r"^\s*(.*?)\s*<([^>]*)>\s*$", part)
+    name, address = (angled.group(1), angled.group(2)) if angled else ("", part)
+    return name.strip().strip("\"'"), address.strip()
 
 
 def _people(text: str) -> str:
-    """A From, To or Cc value as names: each person by their name as written, else their address; never "Name <address>"."""
-    shown = []
-    for part in re.split(r"[;,](?![^<]*>)", (text or "").replace("*", "")):
-        found = _PERSON.match(part)
-        if found is None or not part.strip():
-            continue
-        name = found.group(1).strip()
-        if "@" in name and (found.group(2) or found.group(3)):
-            name = ""
-        shown.append(name or (found.group(2) or found.group(3) or part).strip())
-    return ", ".join(x for x in shown if x)
+    """A From, To or Cc value as names: each person by their name as written, else their address; never "Name <address>". Outlook
+    separates people with ";" (and may write "Smith, John <a@b.c>" unquoted), Gmail with "," and quotes a name that has one."""
+    text = re.sub(r"\[mailto:([^\]]*)\]", r"<\1>", (text or "").replace("*", ""))
+    found = [_one_person(part) for part in text.split(";")] if ";" in text else getaddresses([text])
+    return ", ".join(name.strip() or address.strip() for name, address in found if name.strip() or address.strip())
 
 
 def forward_view(message: Message, forwarder: str) -> Optional[ForwardView]:

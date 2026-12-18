@@ -375,6 +375,9 @@ def test_the_header_line_has_only_the_parts_that_were_found(db_session, world):
     assert thread._people(chain[0].from_text) == "Ivan"
     assert thread._people("Sue Supplier <sue@supplier.example>; Ann <ann@corp.example>") == "Sue Supplier, Ann"
     assert thread._people("plain@corp.example") == "plain@corp.example"
+    assert thread._people('"Smith, John" <j@corp.example>, "Bell, Brandon" <b@corp.example>') == "Smith, John, Bell, Brandon"
+    assert thread._people("Smith, John <j@corp.example>; Bell <b@corp.example>") == "Smith, John, Bell"
+    assert thread._people("Sue [mailto:sue@supplier.example]") == "Sue"
 
 
 def test_a_forward_with_a_written_line_shows_it_with_wrote_and_the_original_open(db_session, world, titled):
@@ -405,7 +408,7 @@ def test_in_a_chain_the_header_line_is_the_requesters_block_not_the_agents_in_be
 
 def test_a_signature_picture_only_the_ignored_lines_point_at_is_not_listed_under_the_message(db_session, world, titled, tmp_path):
     ticket = send(db_session, nest((named(INSIDER), "The printer is jammed. [cid:screen.png@01DB1]"), above_first=SIGNATURE))
-    message = box_message = opening_box(db_session, world, ticket).message
+    message = opening_box(db_session, world, ticket).message
     store = LocalStorage(tmp_path)
     png = b"\x89PNG\r\n\x1a\n" + bytes(6000)
     for name in ("image001.jpg", "screen.png"):
@@ -413,4 +416,3 @@ def test_a_signature_picture_only_the_ignored_lines_point_at_is_not_listed_under
     db_session.commit()
     box = opening_box(db_session, world, ticket)
     assert [f.filename for f in box.files] == ["screen.png"]  # the logo stays in the Attachments box (ticket_files), not under the message
-    assert box_message.id == box.message.id

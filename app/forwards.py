@@ -86,7 +86,6 @@ class ForwardParts:
     subject: str = ""  # the block's Subject: line, after the label
     to: str = ""  # the block's To: line (a wrapped list joined), after the label ("" when there is none)
     cc: str = ""  # the block's Cc: line, likewise
-    start: int = 0  # the index of the line the block's marker or From: line sits on, in `lines_of(body)`
     body_from: int = 0  # the index of the first line below the block's header: where the forwarded mail's own text begins
 
 
@@ -177,7 +176,7 @@ def _block_at(lines: list[str], offset: int) -> Optional[tuple[ForwardParts, int
             above = "\n".join(line for line in lines[offset:cut] if not _RULE_LINE.match(line)).strip()
             return ForwardParts(
                 above=above, from_text=found.group(1), sent=sent, subject=subject, to=recipient_values["to"], cc=recipient_values["cc"],
-                start=cut, body_from=end,
+                body_from=end,
             ), end
     return None
 
