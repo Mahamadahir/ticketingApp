@@ -95,10 +95,37 @@ class AccountDetails(NamedTuple):
     job_title: Optional[str]  # None: Graph did not send the field, so nothing is known (a blank title is "")
 
 
+GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+TOKEN_EARLY_SECONDS = 60
+
+
+def managed_identity_token() -> tuple[str, float]:
+    """(token, expiry as epoch seconds) for Graph from the app's user-assigned managed identity (AZURE_CLIENT_ID). Used only
+    for directory reads (`GraphClient._directory_headers`), never for mail or anything else (#547)."""
+    from azure.identity import ManagedIdentityCredential
+
+    token = ManagedIdentityCredential(client_id=settings.azure_client_id or None).get_token(GRAPH_SCOPE)
+    return token.token, float(token.expires_on)
+
+
 class GraphClient:
     def __init__(self) -> None:
         self._access_token: str | None = None
         self._token_expires_at: float = 0.0
+        self._identity_token: str | None = None
+        self._identity_expires_at: float = 0.0
+
+    def _directory_headers(self) -> dict[str, str]:
+        """The Authorization header for a directory read. The client secret when there is one (web, worker); otherwise, with
+        GRAPH_DIRECTORY_IDENTITY=managedIdentity, the managed identity's token. Only `get_user` and `search_users` call this:
+        every other call goes through `_get_access_token`, which needs the secret."""
+        if settings.graph_configured:
+            return self._authorized()
+        if not settings.graph_directory_by_identity:
+            raise RuntimeError("Graph is not configured for directory reads")
+        if self._identity_token is None or time.time() >= self._identity_expires_at - TOKEN_EARLY_SECONDS:
+            self._identity_token, self._identity_expires_at = managed_identity_token()
+        return {"Authorization": f"Bearer {self._identity_token}"}
 
     def _get_access_token(self) -> str:
         if self._access_token and time.time() < self._token_expires_at:
@@ -195,7 +222,7 @@ class GraphClient:
                 "$top": str(limit),
                 "$count": "true",
             },
-            headers={**self._authorized(), "ConsistencyLevel": "eventual"},
+            headers={**self._directory_headers(), "ConsistencyLevel": "eventual"},
             timeout=15,
         )
         response.raise_for_status()
@@ -207,7 +234,7 @@ class GraphClient:
         response = httpx.get(
             f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}",
             params={"$select": USER_SELECT},
-            headers=self._authorized(),
+            headers=self._directory_headers(),
             timeout=15,
         )
         if response.status_code in (400, 404):  # 400: not even an id Graph can read

@@ -371,6 +371,30 @@ uninstalled by them (Microsoft's documentation); if someone removes it themselve
 or 404 and the bot falls back to the channel mention, where that is switched on. The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
 and secret.
 
+### Directory reads for Log as ticket (by hand)
+
+Log as ticket looks up an author who has never signed in by their Entra object id. The Teams bot runs on the public app, which
+holds no Graph secret, so with `TEAMS_BOT_ENABLED=true` the Bicep sets `GRAPH_DIRECTORY_IDENTITY=managedIdentity` on the **public
+app only**. Directory reads (`get_user` and `search_users`, nothing else) then use the public app's user-assigned identity
+(`id-ticketing-<env>-public`, the app's `AZURE_CLIENT_ID`). Mail, subscriptions and every other Graph call still need the secret
+and stay off on the public app. No secret is added.
+
+The identity needs the Microsoft Graph **application** permission `User.Read.All` and nothing else. The Deploy workflow's identity
+cannot grant Graph app roles, so an Entra admin who can (Privileged Role Administrator or Global Administrator) makes the grant by
+hand, once per environment:
+
+```powershell
+$mi    = az identity show -g rg-ticketing-staging -n id-ticketing-staging-public --query principalId -o tsv
+$graph = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query id -o tsv
+$role  = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query "appRoles[?value=='User.Read.All'].id | [0]" -o tsv
+@{ principalId = $mi; resourceId = $graph; appRoleId = $role } | ConvertTo-Json | Set-Content grant.json
+az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$mi/appRoleAssignments" --body "@grant.json" --headers "Content-Type=application/json"
+```
+
+Until it is made, Log as ticket answers "I could not look the author up in the directory just now" for anyone with no account, and
+the public app's log says the identity is probably missing the `User.Read.All` grant. Outside development the app never falls back
+to its local stand-in directory: with no secret and no managed-identity mode, the directory is simply unavailable.
+
 ## Mailbox changes: the Automation account
 
 Scheduled mailbox changes (forwarding, full access, Send As; tracker #305) reach Exchange Online only through an **Azure

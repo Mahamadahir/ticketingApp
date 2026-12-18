@@ -6,7 +6,8 @@ is the rule: the form stores only an Entra object id, and on submit the server f
 not found, disabled, a guest, without mail, the requester or on the blocklist. The picker is a convenience; `resolve` is the
 check, so a doctored id gets nowhere.
 
-With Graph configured the directory is Microsoft Entra ID (`app.graph_client`, `User.Read.All`). With Graph off (local
+With Graph configured the directory is Microsoft Entra ID (`app.graph_client`, `User.Read.All`). On the public app, which holds no Graph secret,
+GRAPH_DIRECTORY_IDENTITY=managedIdentity lets directory reads (and only those) use the app's managed identity (#547). With Graph off (local
 development, tests) a fake directory built from the local users stands in: an active person with an address, their object id
 being their Entra id if they have one, else `local-<id>`.
 """
@@ -62,7 +63,24 @@ def blocklist(session: Session) -> set[str]:
 
 
 def _graph_on() -> bool:
-    return settings.graph_configured
+    """Whether the directory can be asked: the Graph secret is set, or directory reads use the managed identity (#547)."""
+    return settings.graph_configured or settings.graph_directory_by_identity
+
+
+def _stand_in_allowed() -> None:
+    """The local stand-in directory knows only existing accounts, so outside development it must never answer in Graph's place:
+    a person with no account would come back as "not found". Raises DirectoryUnavailable there instead."""
+    if not settings.is_dev:
+        log.warning("the directory cannot be asked (no Graph secret and GRAPH_DIRECTORY_IDENTITY is not managedIdentity)")
+        raise DirectoryUnavailable("The directory is not available just now.")
+
+
+def _log_graph_failure(what: str, error: Exception) -> None:
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    if status == 403:
+        log.warning("%s failed: Graph refused it (403). The app's identity is probably missing the User.Read.All grant: %s", what, error)
+    else:
+        log.warning("%s failed: %s", what, error)
 
 
 def _raw_from_user(user: User) -> dict:
@@ -122,9 +140,10 @@ def search(
         try:
             rows = graph_client.search_users(text)
         except Exception as error:  # the network, a throttle, a missing permission: the picker says so, the log has the detail
-            log.warning("people search failed: %s", error)
+            _log_graph_failure("people search", error)
             raise DirectoryUnavailable("The directory could not be searched just now. Try again in a minute.")
     else:
+        _stand_in_allowed()
         rows = _local_search(session, text)
     blocked = blocklist(session) if use_blocklist else set()
     found: list[Person] = []
@@ -152,13 +171,14 @@ def resolve(session: Session, user: User, object_id: str, *, exclude_self: bool 
         try:
             raw = graph_client.get_user(object_id)
         except Exception as error:
-            log.warning("people lookup failed: %s", error)
+            _log_graph_failure("people lookup", error)
             raise DirectoryUnavailable("We could not check that person just now. Try again in a minute.")
-    elif object_id.startswith(LOCAL_PREFIX) and object_id[len(LOCAL_PREFIX):].isdigit():
-        found = session.get(User, int(object_id[len(LOCAL_PREFIX):]))
-        raw = _raw_from_user(found) if found is not None and not found.is_break_glass else None
     else:
-        found = session.exec(select(User).where(func.lower(User.entra_object_id) == object_id)).first()
+        _stand_in_allowed()
+        if object_id.startswith(LOCAL_PREFIX) and object_id[len(LOCAL_PREFIX):].isdigit():
+            found = session.get(User, int(object_id[len(LOCAL_PREFIX):]))
+        else:
+            found = session.exec(select(User).where(func.lower(User.entra_object_id) == object_id)).first()
         raw = _raw_from_user(found) if found is not None and not found.is_break_glass else None
     if raw is None or str(raw.get("id") or "").lower() != object_id:  # Graph also reads a sign-in name here: only an id will do
         raise DirectoryError("That person could not be found. Search again and choose them from the list.")
@@ -181,8 +201,9 @@ def _rows_for(session: Session, text: str) -> list[dict]:
         try:
             return list(graph_client.search_users(text))
         except Exception as error:
-            log.warning("people lookup failed: %s", error)
+            _log_graph_failure("people lookup", error)
             raise DirectoryUnavailable("The directory could not be searched just now.")
+    _stand_in_allowed()
     return _local_search(session, text)
 
 
