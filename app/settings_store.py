@@ -120,6 +120,7 @@ ACCEPTED_DOMAINS = "accepted_domains"
 TEAMS_MAX_PER_PERSON_HOUR = "teams_max_per_person_hour"
 TEAMS_HOLD_WHILE_ACTIVE_MINUTES = "teams_hold_while_active_minutes"
 TEAMS_PENDING_CHOICE_HOURS = "teams_pending_choice_hours"
+TEAMS_OFFER_RESOLVED_DAYS = "teams_offer_resolved_days"
 TEAMS_REPLY_EMAIL_FALLBACK_MINUTES = "teams_reply_email_fallback_minutes"
 MAX_TEAMS_REPLY_FALLBACK_MINUTES = 240  # the most the setting may be
 REACTION_SENTIMENTS = "reaction_sentiments"
@@ -318,6 +319,20 @@ REGISTRY: dict[str, SettingDef] = {
             "sent with the message are dropped after this long, and the files are deleted from storage."
         ),
         default="24",
+    ),
+    TEAMS_OFFER_RESOLVED_DAYS: SettingDef(
+        key=TEAMS_OFFER_RESOLVED_DAYS,
+        group=GROUP_TEAMS,
+        label="Teams intake: offer requests resolved within (days)",
+        kind="off_days",
+        description=(
+            "When a person messages the bot and has no open request, it offers their Resolved requests (adding to one reopens "
+            "it) only if they were resolved within this many days; otherwise it raises a new request. 0 means the bot never "
+            "offers a Resolved request and always raises a new one, unless the message names one (INC-1042: ...). Works with "
+            "Auto-close below: a Resolved request is closed after the Auto-close days anyway, so a value above that does nothing "
+            "more; the smaller of the two applies. A thank-you follows the same window."
+        ),
+        default="2",
     ),
     TEAMS_REPLY_EMAIL_FALLBACK_MINUTES: SettingDef(
         key=TEAMS_REPLY_EMAIL_FALLBACK_MINUTES,

@@ -8590,6 +8590,7 @@
         "clean_body_of",
         "is_mailbox_request",
         "load_files",
+        "offer_window_days",
         "offered_files",
         "plan_for",
         "requester_of",

@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.never_follow import add_listed
 from app.raising import source_label
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, set_setting
+from app.settings_store import AUTO_CLOSE_AFTER_DAYS, INBOUND_MAX_ATTACHMENTS, TEAMS_OFFER_RESOLVED_DAYS, TEAMS_MAX_PER_PERSON_HOUR, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, set_setting
 from app.storage import LocalStorage
 from app.thanks_rules import add_rule
 from tests.test_teams_bot import APP_ID, SERVICE, TENANT, activity, bot, connector, make_user, metadata, post, public, token  # noqa: F401  (fixtures)
@@ -403,6 +403,81 @@ def test_a_closed_ticket_is_not_added_to_the_next_message_raises_a_new_one(publi
     say(public, "Different problem")
 
     assert len(tickets(db_session)) == 2 and len(messages_of(db_session, ticket)) == 1
+
+
+def resolved_days_ago(public, db_session, days):
+    ticket = resolved_ticket(public, db_session)
+    ticket.resolved_at = datetime.now(timezone.utc) - timedelta(days=days)
+    db_session.add(ticket)
+    db_session.commit()
+    return ticket
+
+
+def test_a_request_resolved_inside_the_window_is_offered(public, connector, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 1)
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector)) and len(tickets(db_session)) == 1
+
+
+def test_a_request_resolved_outside_the_window_is_not_offered_and_a_new_one_is_raised(public, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 3)
+
+    say(public, "Different problem")
+
+    assert len(tickets(db_session)) == 2 and len(messages_of(db_session, ticket)) == 1
+    assert tickets(db_session)[0].status == TicketStatus.RESOLVED
+
+
+def test_at_0_no_resolved_request_is_offered(public, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "0")
+    db_session.commit()
+    resolved_days_ago(public, db_session, 0)
+
+    say(public, "Another problem")
+
+    assert len(tickets(db_session)) == 2
+
+
+def test_the_window_is_capped_by_auto_close_days(public, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "30")
+    set_setting(db_session, AUTO_CLOSE_AFTER_DAYS, "5")
+    db_session.commit()
+    resolved_days_ago(public, db_session, 6)
+
+    say(public, "Another problem")
+
+    assert len(tickets(db_session)) == 2
+
+
+def test_a_window_above_the_default_offers_older_requests(public, connector, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "5")
+    db_session.commit()
+    ticket = resolved_days_ago(public, db_session, 4)
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector))
+
+
+def test_a_message_naming_a_resolved_request_outside_the_window_still_goes_to_it(public, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 5)
+
+    say(public, f"{ticket.reference}: it is jammed again")
+
+    assert len(tickets(db_session)) == 1 and len(messages_of(db_session, ticket)) == 2
+
+
+def test_a_thank_you_outside_the_window_is_not_added_to_the_old_request(public, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 3)
+    add_rule(db_session, "equals", "thanks", 10, "admin@example.com")
+    db_session.commit()
+
+    say(public, "Thanks!")
+
+    # Nothing is open or recent, so it is a message like any other from a person with no request (as an email with no thread).
+    assert len(messages_of(db_session, ticket)) == 1 and len(tickets(db_session)) == 2
 
 
 # ---- Agent replies go to Teams as well as by email -------------------------------------------------------

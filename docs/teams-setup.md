@@ -50,6 +50,7 @@ Admin settings for Teams (Admin > Settings, Teams group unless noted; defaults f
 - `teams_unread_minutes`: how long a notification stays unread before it is also sent to Teams (each person can set their own).
 - `teams_hold_while_active_minutes` (default 5, 0 is off): a due Teams copy waits while the person was active in the web app.
 - `teams_pending_choice_hours` (default 24): how long the "which request?" question waits before it and its files are dropped.
+- `teams_offer_resolved_days` (default 2, 0 = never): with nothing open, the bot offers only Resolved requests resolved within this many days (from the time they were resolved), capped by Auto-close's days (`auto_close_after_days`). Older ones are not offered and a new request is raised; a message that names the request (`INC-1042: ...`) still goes to it.
 - `teams_max_per_person_hour` (default 30, a placeholder until the real limit is agreed): most tickets and replies from one person in an hour.
 - `teams_reply_email_fallback_minutes`: pending, see above.
 
@@ -147,11 +148,11 @@ Failed sends are retried with backoff (2, 4, 8, 16, 32, 60 minutes) and a refuse
 | New ticket | Message the bot with some text | A new ticket in New for triage, `source=teams`, "Raised in Teams by"; the acknowledgement text is the answer | The queue; the hourly limit; the Audit log |
 | Reply to the one open ticket | With one open ticket, send a message | Added to it; a card names the ticket with "Not this one? Start a new request"; the assignee is told | The ticket thread |
 | Not this one | Press "Not this one? Start a new request" | The message and its files move to a new ticket | Both tickets' threads |
-| Choice card | With several open tickets, send a message | A card lists them (reference, subject, category, date opened, status; five to a page with Show more) and "a new request"; the press answers in place | `teams_pending_choice_hours`; only tickets where the person is the requester are listed |
+| Choice card | With several open tickets, send a message | A card lists them (reference, subject, category, date opened, status; five to a page with Show more) and "a new request"; the press answers in place | `teams_pending_choice_hours`; only tickets where the person is the requester are listed; Resolved ones only if resolved within `teams_offer_resolved_days` |
 | `new:` | Start a message with `new:` | Always a new ticket, even with open ones | |
 | Ticket reference | Start with `INC-1042:` for a ticket of theirs, then for someone else's | The first goes straight to that ticket; the second says it is not theirs, with no details | |
 | Files | Attach files to a message | Stored within email's limits (how many, how large); what is not kept leaves an event and is named in the answer. With the choice card the files wait and the press attaches them | Ticket events; Blob storage access |
-| Thanks to a Resolved ticket | With none open but one Resolved, send "thanks" | Added to the latest Resolved ticket, which stays resolved. Other text asks first, since adding to a Resolved ticket reopens it | Admin > Thanks rules |
+| Thanks to a Resolved ticket | With none open but one resolved within `teams_offer_resolved_days`, send "thanks" | Added to the latest such ticket, which stays resolved. Other text asks first, since adding to a Resolved ticket reopens it. With the ticket resolved longer ago (or the setting at 0), either message raises a new request, and `INC-1042: ...` still goes to the named ticket | Admin > Thanks rules; Admin > Settings > Teams |
 | Closed ticket | Message after the ticket is Closed | A new ticket; a Closed one is never added to | |
 | Never follow | Message from an address on the never-follow list | Ignored and audited (`ignored_never_follow`) | Audit log; Admin > Never follow |
 | Rate limits | Send more than `teams_max_per_person_hour` in an hour; then a burst in a minute | Further messages make nothing; the bot says so once a minute at most | Teams settings |
