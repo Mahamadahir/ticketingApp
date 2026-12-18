@@ -402,6 +402,7 @@ def _write(session: Session, agent: User, ticket: Ticket, prepared: Prepared) ->
                     session, target, kind=kind, owner_address=spec.owner.mail, target_address=spec.person.mail,
                     starts_at=spec.times.starts_at, ends_at=spec.times.ends_at, created_by=agent.email,
                     owner_object_id=spec.owner.object_id, target_object_id=spec.person.object_id,
+                    owner_name=spec.owner.name, target_name=spec.person.name,
                 ))
     if len(targets) > 1:
         sync_original_status(session, ticket.id)

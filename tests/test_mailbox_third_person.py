@@ -44,7 +44,8 @@ def test_access_to_someone_elses_mailbox_can_be_given_to_a_third_person_and_the_
     assert ticket_now(db_session, ticket).status == TicketStatus.RESOLVED
     # the grantee is told they have it; the owner is told who was given it; the requester (neither) reads it in the notes
     to_jane = mail_to(db_session, JANE)
-    assert len(to_jane) == 2 and any("You now have Full access to Bee Owner's mailbox" in m.body for m in to_jane)
+    assert len(to_jane) == 1 and "You now have Full access to Bee Owner's mailbox" in to_jane[0].body  # one email for both changes (#536)
+    assert "You can now send email as Bee Owner" in to_jane[0].body
     owner_mail = mail_to(db_session, BEE)
     assert len(owner_mail) == 1  # one summary when it is set up (#397), not an email on each start and end
     assert "Jane Friend: Full access" in owner_mail[0].body and "Jane Friend: Send As" in owner_mail[0].body

@@ -532,7 +532,7 @@ def step_accounts(ctx: Context) -> None:
 
 def step_mailbox_changes(ctx: Context) -> None:
     """Scheduled mailbox changes (#307) that are over keep their row, with the person's address replaced by the placeholder and
-    their Entra object id cleared, wherever they are the owner or the other person. A change that has not ended is refused
+    their Entra object id and the name kept for the emails cleared, wherever they are the owner or the other person. A change that has not ended is refused
     earlier (`refusal`), because removing it needs the address."""
     oids = object_ids(ctx.session, ctx.person)
     rows = ctx.session.exec(
@@ -548,10 +548,10 @@ def step_mailbox_changes(ctx: Context) -> None:
     changed = 0
     for row in rows:
         if row.owner_address.strip().lower() in ctx.person.addresses or (row.owner_object_id or "").lower() in oids:
-            row.owner_address, row.owner_object_id = ctx.placeholder, None
+            row.owner_address, row.owner_object_id, row.owner_name = ctx.placeholder, None, None
             changed += 1
         if row.target_address.strip().lower() in ctx.person.addresses or (row.target_object_id or "").lower() in oids:
-            row.target_address, row.target_object_id = ctx.placeholder, None
+            row.target_address, row.target_object_id, row.target_name = ctx.placeholder, None, None
             changed += 1
         ctx.session.add(row)
     ctx.count("Mailbox changes, address replaced and object id cleared", changed)
@@ -646,6 +646,8 @@ STEPS: dict[str, Callable[[Context], None]] = {
     # Their chat with the Teams bot is found by their account or by any of their object ids: one step serves both columns.
     "mailbox_change.owner_address": step_mailbox_changes,
     "mailbox_change.owner_object_id": step_mailbox_changes,
+    "mailbox_change.owner_name": step_mailbox_changes,
+    "mailbox_change.target_name": step_mailbox_changes,
     "mailbox_change.target_address": step_mailbox_changes,
     "mailbox_change.target_object_id": step_mailbox_changes,
     "mailbox_change.created_by": _scrub_column(MailboxChange, "created_by", "Mailbox changes, who asked, address replaced"),

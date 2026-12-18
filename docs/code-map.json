@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py",
+        "revision": "e5a1c7d93b42"
+      },
+      {
         "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
         "revision": "d7b2e4a9c316"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/dd2cbc772264_request_icons.py",
         "revision": "dd2cbc772264"
-      },
-      {
-        "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
-        "revision": "b3f9d1a6e824"
       }
     ],
-    "count": 103,
+    "count": 104,
     "heads": [
       {
-        "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
-        "revision": "d7b2e4a9c316"
+        "file": "migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py",
+        "revision": "e5a1c7d93b42"
       }
     ]
   },
@@ -2075,6 +2075,7 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_linked_identities.py",
+        "tests/test_mailbox_batches.py",
         "tests/test_people_picker.py",
         "tests/test_portal.py",
         "tests/test_reports_requesters.py"
@@ -2752,6 +2753,7 @@
         "tests/test_agent_mailbox.py",
         "tests/test_agent_mailbox_stop.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_owner.py",
@@ -2794,6 +2796,7 @@
       "tests": [
         "tests/test_agent_mailbox.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
         "tests/test_mailbox_on_behalf.py",
@@ -3648,6 +3651,7 @@
         "tests/test_mail_subscriptions.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
         "tests/test_mailbox_on_behalf.py",
@@ -4331,6 +4335,7 @@
         "tests/test_forward_mail.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_owner.py",
@@ -10270,6 +10275,7 @@
     "tests/test_mail_subscriptions.py",
     "tests/test_mail_threading.py",
     "tests/test_mailbox_access.py",
+    "tests/test_mailbox_batches.py",
     "tests/test_mailbox_changes.py",
     "tests/test_mailbox_executor_azure.py",
     "tests/test_mailbox_on_behalf.py",
