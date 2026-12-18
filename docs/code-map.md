@@ -440,15 +440,15 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 
 ## Migrations
 
-102 revisions. Head: `a491c7e5b3d2`.
+103 revisions. Head: `d7b2e4a9c316`.
 
 Chain tail (newest first):
 
+- `d7b2e4a9c316` migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py
 - `a491c7e5b3d2` migrations/versions/a491c7e5b3d2_training_would_help.py
 - `d7e2a9b4c615` migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py
 - `dd2cbc772264` migrations/versions/dd2cbc772264_request_icons.py
 - `b3f9d1a6e824` migrations/versions/b3f9d1a6e824_problem_next_review_date.py
-- `c4d8e1f5a926` migrations/versions/c4d8e1f5a926_service_requests_no_priority.py
 
 ## Modules
 
