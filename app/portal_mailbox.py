@@ -533,6 +533,7 @@ def _write_group(
                     session, ticket, kind=kind, owner_address=group.owner.mail, target_address=row.person.mail,
                     starts_at=group.times.starts_at, ends_at=group.times.ends_at, created_by=user.email,
                     owner_object_id=group.owner.object_id, target_object_id=row.person.object_id,
+                    owner_name=group.owner.name, target_name=row.person.name,
                     before_triage=owner is not None,
                 )
 
