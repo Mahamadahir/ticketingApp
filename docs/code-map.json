@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
+        "revision": "d7b3e9a15c28"
+      },
+      {
         "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
         "revision": "d7b2e4a9c316"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/dd2cbc772264_request_icons.py",
         "revision": "dd2cbc772264"
-      },
-      {
-        "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
-        "revision": "b3f9d1a6e824"
       }
     ],
-    "count": 103,
+    "count": 104,
     "heads": [
       {
-        "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
-        "revision": "d7b2e4a9c316"
+        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
+        "revision": "d7b3e9a15c28"
       }
     ]
   },
@@ -415,6 +415,7 @@
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_outbound_mail.py",
         "tests/test_people_picker.py",
@@ -3633,6 +3634,7 @@
         "tests/test_mail_subscriptions.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
         "tests/test_mailbox_on_behalf.py",
@@ -5186,6 +5188,7 @@
         "tests/test_agent_mailbox_multi.py",
         "tests/test_approvals.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_people.py",
         "tests/test_mailbox_seed_types.py",
@@ -10180,6 +10183,7 @@
     "tests/test_mail_subscriptions.py",
     "tests/test_mail_threading.py",
     "tests/test_mailbox_access.py",
+    "tests/test_mailbox_approvers_seed.py",
     "tests/test_mailbox_changes.py",
     "tests/test_mailbox_executor_azure.py",
     "tests/test_mailbox_on_behalf.py",
