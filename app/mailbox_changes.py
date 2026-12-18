@@ -368,8 +368,8 @@ def create_mailbox_change(
     change = MailboxChange(
         ticket_id=ticket.id, kind=kind, owner_object_id=(owner_object_id or None) and owner_object_id.lower(),
         owner_address=owner_address.strip().lower(), target_object_id=(target_object_id or None) and target_object_id.lower(),
-        target_address=target_address.strip().lower(), keep_copy=True,
-        owner_name=_real_name(owner_name, owner_address), target_name=_real_name(target_name, target_address),  # the person always keeps a copy (#403); the column stays, no migration
+        target_address=target_address.strip().lower(), keep_copy=True,  # the person always keeps a copy (#403); the column stays, no migration
+        owner_name=_real_name(owner_name, owner_address), target_name=_real_name(target_name, target_address),
         starts_at=starts_at, ends_at=ends_at, created_by=created_by.strip().lower(),
     )
     session.add(change)
@@ -602,10 +602,10 @@ def _send_batch(session: Session, change: MailboxChange, phase: str, now: dateti
         ).body
     notice = record_notice(session, ticket, body)
     session.flush()
-    by_person: dict[str, list[MailboxChange]] = {}
-    for m in ready:
-        by_person.setdefault(m.target_address.strip().lower(), []).append(m)
-    for address, mine in by_person.items():
+    by_person: dict[tuple[str, str], list[MailboxChange]] = {}
+    for m in ready:  # one email for each person and mailbox (a request has one owner in practice; this keeps the email truthful if not)
+        by_person.setdefault((m.target_address.strip().lower(), m.owner_address.strip().lower()), []).append(m)
+    for (address, _owner), mine in by_person.items():
         if _on_behalf(session, mine[0], ticket) and _target_is_requester(session, mine[0], ticket):
             continue  # the requester is the other person: their own email and note already say so
         table = STARTED_TARGET if starting else STOPPED_TARGET

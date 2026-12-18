@@ -99,7 +99,7 @@ def callback(
         raise
     claims = token_result.get("id_token_claims", {})
     email = claims.get("preferred_username") or claims.get("email")
-    display_name = claims.get("name") or None  # no name claim is no name: never the address in its place (a name that is the address is kept for good, #536)
+    display_name = claims.get("name") or None  # no name claim is no name: a name already stored is kept, not replaced by the address (#536)
     if not email:
         # Only the error code Microsoft gave is kept: its description can contain
         # account details, and the one-time code in the URL is never stored.
