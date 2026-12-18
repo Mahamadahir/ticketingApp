@@ -180,7 +180,7 @@ def test_the_body_is_converted_from_teams_html_to_text(public, agent, ann, db_se
     submit(public, message=payload(html=html))
     body = db_session.exec(select(Message)).first().body
     assert body == "Hi IT Support\none\ntwo & three\n[image]"
-    assert plain_text("a &lt;b&gt;\n\n\n\nc", "text") == "a <b>\n\nc"
+    assert plain_text("a &lt;b&gt;\n\n\n\nc", "text") == "a &lt;b&gt;\n\nc"  # a plain-text body is what was typed
 
 
 @pytest.mark.parametrize("conversation_type, conversation_id", [("personal", "a:chat-1"), ("groupChat", "19:grp@thread.v2"), ("channel", "19:chan@thread.skype;messageid=161106")])
@@ -302,6 +302,7 @@ def test_the_agents_own_message_is_refused(public, agent, db_session):
 def test_a_deleted_or_empty_message_or_a_missing_payload_is_refused(public, agent, ann, db_session):
     assert "deleted" in refusal(fetch(public, message=payload(deleted=True)))
     assert "no text" in refusal(submit(public, message=payload(html="<div><attachment id='1'></attachment></div>")))
+    assert "no text" in refusal(submit(public, message=payload(html='<div><img src="x"></div>')))  # a picture only
     assert "did not send" in refusal(submit(public, message={"id": ""}))
     assert tickets(db_session) == []
 
@@ -355,3 +356,26 @@ def test_a_failed_send_in_teams_falls_back_to_the_email(public, agent, ann, db_s
 
     [mail] = db_session.exec(select(OutboundEmail)).all()
     assert mail.kind == "acknowledgement"
+
+
+def test_cancel_closes_the_dialog_even_for_a_non_agent(public, ann, db_session):
+    assert invoke(public, "composeExtension/submitAction", oid="eeeeeeee-0000-0000-0000-000000000005", data={"verb": "cancel"}) is None
+
+
+def test_an_agent_who_may_not_see_the_ticket_is_not_shown_it(public, agent, ann, db_session):
+    from app.models import Team, TeamMembership, MembershipLevel
+
+    other_agent = make_user(db_session, email="agent2@example.com", oid="dddddddd-0000-0000-0000-000000000009", name="Agent Two", role=UserRole.AGENT)
+    submit(public)
+    [ticket] = tickets(db_session)
+    team = Team(name="Network")
+    db_session.add(team)
+    db_session.commit()
+    ticket.team_id = team.id
+    ticket.triaged_at = ticket.created_at
+    db_session.add(ticket)
+    db_session.commit()
+    assert "already been logged" in refusal(fetch(public, oid=other_agent.entra_object_id))
+    db_session.add(TeamMembership(team_id=team.id, user_id=agent.id, level=MembershipLevel.MEMBER))
+    db_session.commit()
+    assert f"Already logged as {ticket.reference}" in card_texts(fetch(public))[0]

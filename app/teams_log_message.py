@@ -22,7 +22,6 @@ the conversation type. The author's last requester channel is not set: they did 
 
 import hashlib
 import hmac
-import html
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -52,7 +51,7 @@ from app.teams_conversations import conversation_ref, reference_for
 from app.person_data import is_placeholder_address
 from app.teams_intake import TICKET_CREATED, _claim
 from app.ticket_service import record_event
-from app.visibility import ASSIGNEE_ROLES
+from app.visibility import ASSIGNEE_ROLES, Access, access_context, ticket_access
 
 log = logging.getLogger("app.teams_bot")
 
@@ -135,6 +134,13 @@ def result_card(ticket: Ticket, lead: str) -> dict:
     return card
 
 
+def _existing(session: Session, agent: User, ticket: Ticket) -> dict:
+    """The answer for a message already logged: the reference and link only to an agent who may see that ticket (app/visibility.py)."""
+    if ticket_access(agent, ticket, access_context(session, agent)) < Access.READ:
+        return _task_message("This message has already been logged as a ticket.")
+    return _result(ticket, "Already logged as")
+
+
 def _result(ticket: Ticket, lead: str) -> dict:
     return _task_card(result_card(ticket, lead), height="small")
 
@@ -188,7 +194,7 @@ def plain_text(content: str, content_type: str) -> str:
         parser.feed(content)
         parser.close()
         content = "".join(parser.parts)
-    text = clean_text(html.unescape(content) if content_type.lower() != "html" else content)
+    text = clean_text(content)
     text = re.sub(r"[ \t\r\f\v ]+", " ", text)
     text = re.sub(r" ?\n ?", "\n", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
@@ -257,8 +263,8 @@ def _checked(session: Session, activity: dict, agent: User) -> _Source:
         raise _Refused(NOT_A_PERSON)
     if source.author_oid in object_ids_of(session, agent):
         raise _Refused(OWN_MESSAGE)
-    if not source.text:
-        raise _Refused(EMPTY)
+    if not source.text.replace("[image]", "").strip():
+        raise _Refused(EMPTY)  # nothing but pictures and attachments
     return source
 
 
@@ -287,6 +293,9 @@ def answer(session: Session, activity: dict) -> Optional[Handled]:
     name = _text(activity.get("name"))
     if _text(_sub(activity, "value", "commandId")) != COMMAND_ID:
         return None
+    data = _sub(activity, "value", "data")
+    if name != FETCH_TASK and isinstance(data, dict) and _text(data.get("verb")) == "cancel":
+        return None  # an empty answer closes the dialog, whoever pressed it
     try:
         agent = _agent(session, activity)
         if name == FETCH_TASK:
@@ -307,7 +316,7 @@ def _open(session: Session, activity: dict, agent: User) -> dict:
     source = _checked(session, activity, agent)
     existing = _already(session, source)
     if existing is not None:
-        return _result(existing, "Already logged as")
+        return _existing(session, agent, existing)
     _check_hourly_cap(session, agent, datetime.now(timezone.utc))  # so the agent is not asked to fill in a form that will be refused
     known = person_for_object_id(session, source.author_oid)
     if known is not None and is_listed(session, known.email):
@@ -321,14 +330,12 @@ def _open(session: Session, activity: dict, agent: User) -> dict:
 def _submit(session: Session, activity: dict, agent: User) -> Optional[Handled]:
     data = _sub(activity, "value", "data")
     data = data if isinstance(data, dict) else {}
-    if _text(data.get("verb")) == "cancel":
-        return None  # an empty answer closes the dialog
-    if TEAMS_PERSON.hit(normal_oid(_text(_sub(activity, "from", "aadObjectId"))) or "") is not None:
-        raise _Refused(SLOW_DOWN)  # a burst: the per-minute limit of the bot's other answers, counted for real submits only
     source = _checked(session, activity, agent)
     existing = _already(session, source)
     if existing is not None:
-        return Handled(body=_result(existing, "Already logged as"))
+        return Handled(body=_existing(session, agent, existing))
+    if TEAMS_PERSON.hit(normal_oid(_text(_sub(activity, "from", "aadObjectId"))) or "") is not None:
+        raise _Refused(SLOW_DOWN)  # a burst: the per-minute limit of the bot's other answers, counted for new tickets only
     now = datetime.now(timezone.utc)
     _check_hourly_cap(session, agent, now)
     # Who wrote it: the author's own account (matched on the object id), or, for someone who has never signed in, their entry in
@@ -346,7 +353,7 @@ def _submit(session: Session, activity: dict, agent: User) -> Optional[Handled]:
         session.rollback()
         existing = _already(session, source)
         if existing is not None:
-            return Handled(body=_result(existing, "Already logged as"))
+            return Handled(body=_existing(session, agent, existing))
         raise _Refused(FAILED)
     subject = clean_subject(_text(data.get("subject")).strip() or _first_line(source.text))
     ticket = _make_ticket(session, agent, author, source, subject, clean_text(data.get("note")).strip()[:MAX_NOTE])
