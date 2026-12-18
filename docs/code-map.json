@@ -1830,6 +1830,7 @@
         "tests/test_requester_bell.py",
         "tests/test_requester_change.py",
         "tests/test_split_before_triage.py",
+        "tests/test_thread_channels.py",
         "tests/test_withdraw.py"
       ]
     },
@@ -3012,6 +3013,7 @@
         "record_split_notice",
         "record_system_note",
         "reopen_deadline",
+        "reply_hint",
         "requester_kind",
         "requester_last_update",
         "requester_status",
@@ -3737,6 +3739,7 @@
         "tests/test_teams_intake.py",
         "tests/test_teams_mailbox.py",
         "tests/test_thanks_rules.py",
+        "tests/test_thread_channels.py",
         "tests/test_ticket_core.py",
         "tests/test_ticket_deletion.py",
         "tests/test_ticket_emails.py",
@@ -4931,6 +4934,7 @@
         "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_mailbox.py",
+        "tests/test_thread_channels.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -8404,6 +8408,7 @@
         "app.mail",
         "app.reply_channel",
         "app.routers.admin",
+        "app.thread",
         "app.ticket_emails",
         "app.ticket_service"
       ],
@@ -8450,6 +8455,7 @@
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
         "tests/test_teams_mailbox.py",
+        "tests/test_thread_channels.py",
         "tests/test_ticket_emails.py",
         "tests/test_wiring_3f.py",
         "tests/test_withdraw.py"
@@ -8917,12 +8923,15 @@
         "Box",
         "ForwardView",
         "Names",
-        "ReactionLine"
+        "ReactionLine",
+        "TeamsDelivery"
       ],
       "file": "app/thread.py",
       "functions": [
         "build_thread",
-        "forward_view"
+        "forward_view",
+        "reply_title",
+        "teams_delivery"
       ],
       "imported_by": [
         "app.routers.tickets"
@@ -8934,6 +8943,7 @@
         "app.quoted_text",
         "app.reactions",
         "app.reply_channel",
+        "app.teams",
         "app.ticket_emails",
         "app.visibility"
       ],
@@ -8945,6 +8955,7 @@
         "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_sr_no_priority.py",
+        "tests/test_thread_channels.py",
         "tests/test_ticket_thread.py"
       ]
     },
@@ -10304,6 +10315,7 @@
     "tests/test_teams_mailbox.py",
     "tests/test_test_db_cleanup.py",
     "tests/test_thanks_rules.py",
+    "tests/test_thread_channels.py",
     "tests/test_ticket_core.py",
     "tests/test_ticket_deletion.py",
     "tests/test_ticket_emails.py",

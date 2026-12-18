@@ -141,7 +141,7 @@ REGISTRY: dict[str, TemplateDef] = {
             key="agent_signature",
             label="Agent signature",
             description=(
-                "The signature at the bottom of an email an agent sends under their own name: Email user, the resolution and "
+                "The signature at the bottom of an email an agent sends under their own name: Reply to user, the resolution and "
                 "closing emails, and the emails to the MSP. Automatic emails carry none. It is plain text, and a web address "
                 "in it becomes a link when the email is a reply. {job_title} is the agent's Entra job title; if it is blank its "
                 "line is left out. Leave it empty for no signature."

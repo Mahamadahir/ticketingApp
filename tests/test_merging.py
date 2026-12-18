@@ -816,7 +816,7 @@ def test_the_merged_ticket_page_is_read_only_and_points_at_the_survivor(client, 
 
     assert f"Merged into {keep.reference}" in page and f'href="/tickets/{keep.number}"' in page
     assert "Moved to" in page and "Still crashing today" in page
-    assert 'id="tp-chips"' not in page  # no Email user, Add note, Resolve or Merge: nothing can be done on it
+    assert 'id="tp-chips"' not in page  # no Reply to user, Add note, Resolve or Merge: nothing can be done on it
     assert client.post(f"/tickets/{other.number}/note", data={"body": "late note"}).status_code == 403
     assert client.post(f"/tickets/{other.number}/assign").status_code == 403
     assert not db_session.exec(select(Message).where(Message.body == "late note")).all()

@@ -246,5 +246,5 @@ def test_the_page_offers_the_dropdown_in_the_form_that_is_previewed(client, db_s
 
     page = client.get(f"/tickets/{ticket.number}?action=email").text + client.get(f"/tickets/{ticket.number}?action=note").text
 
-    assert page.count('<select name="next_status">') == 2  # Email user and Add note
+    assert page.count('<select name="next_status">') == 2  # Reply to user and Add note
     assert "Ticket status after this" in page

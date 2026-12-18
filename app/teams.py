@@ -84,7 +84,7 @@ def can_message_requester(session: Session, ticket: Ticket) -> bool:
 
 
 def queue_requester_message(session: Session, message: Message, ticket: Ticket) -> Optional[TeamsPost]:
-    """Queues a message for the requester (an agent's "Email user", an automatic notice) to go to them in their chat with
+    """Queues a message for the requester (an agent's "Reply to user", an automatic notice) to go to them in their chat with
     the bot. Only when `can_message_requester` (a person with none is not left a failed row); app/reply_channel.py decides
     whether the reply goes to Teams at all. Which messages may go is decided again when it is sent
     (`requester_message_post`). One post per message, enforced by the database. Does not commit."""
