@@ -417,7 +417,7 @@ def test_a_teams_reply_with_files_says_so_and_points_to_the_portal_and_the_bot_s
     assert sent.deliver(db_session) == (1, 0)
     [delivery] = sent.direct
     assert delivery.card is None
-    assert delivery.text.endswith(f"\n\nFiles: quote.pdf. Open it in the portal: https://tickets.example.org/portal/{ticket.number}")
+    assert delivery.text.endswith(f"\n\nFiles: quote\\.pdf. [Open it in the portal](https://tickets.example.org/portal/{ticket.number})")
 
 
 def test_two_files_are_named_and_no_link_still_says_where_to_look(public, db_session, ann, dev_mail, storage, monkeypatch):
@@ -430,7 +430,7 @@ def test_two_files_are_named_and_no_link_still_says_where_to_look(public, db_ses
     monkeypatch.setattr(settings, "public_base_url", "")
     sent = Sent()
     sent.deliver(db_session)
-    assert sent.direct[0].text.endswith("\n\nFiles: a.pdf, b.pdf. Open them in the portal.")
+    assert sent.direct[0].text.endswith("\n\nFiles: a\\.pdf, b\\.pdf. Open them in the portal.")
 
 
 def test_seven_files_list_five_names_then_and_n_more(public, db_session, ann, dev_mail, storage):
@@ -441,7 +441,7 @@ def test_seven_files_list_five_names_then_and_n_more(public, db_session, ann, de
     db_session.commit()
     sent = Sent()
     sent.deliver(db_session)
-    assert "Files: f0.pdf, f1.pdf, f2.pdf, f3.pdf, f4.pdf and 2 more. Open them in the portal: " in sent.direct[0].text
+    assert "Files: f0\\.pdf, f1\\.pdf, f2\\.pdf, f3\\.pdf, f4\\.pdf and 2 more. [Open them in the portal](https://" in sent.direct[0].text
     assert "f5.pdf" not in sent.direct[0].text
 
 
@@ -452,7 +452,7 @@ def test_a_teams_reply_without_files_has_no_file_line(public, db_session, ann, d
     db_session.commit()
     sent = Sent()
     sent.deliver(db_session)
-    assert "attached" not in sent.direct[0].text and sent.direct[0].text.endswith(f"Open in the portal: https://tickets.example.org/portal/{ticket.number}")
+    assert "attached" not in sent.direct[0].text and sent.direct[0].text.endswith(f"[Open in the portal](https://tickets.example.org/portal/{ticket.number})")
 
 
 def test_when_the_person_chose_teams_and_email_the_email_copy_carries_the_file(public, db_session, ann, dev_mail, storage):

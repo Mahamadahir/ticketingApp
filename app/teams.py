@@ -109,6 +109,47 @@ def plain(text: str) -> str:
     return "".join("\\" + c if c in MARKDOWN_CHARACTERS else c for c in text)
 
 
+def escape_markdown(text: str) -> str:
+    """Text from a person made safe for a markdown message: every markdown character is escaped so it shows as typed
+    (no formatting, no links). Unlike `plain`, line breaks stay and the length is not capped."""
+    return "".join("\\" + c if c in MARKDOWN_CHARACTERS else c for c in text)
+
+
+def markdown_lines(text: str) -> str:
+    """Text with its line breaks kept: markdown joins single newlines, so each becomes a hard break (two spaces and a
+    newline); a blank line stays a paragraph break."""
+    paragraphs = re.split(r"\n\s*\n", text.replace("\r\n", "\n").replace("\r", "\n").strip("\n"))
+    return "\n\n".join("  \n".join(line.rstrip() for line in paragraph.split("\n")) for paragraph in paragraphs)
+
+
+def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
+    """The agent's words for a markdown message: escaped, with the feedback, reopen and new-request links that
+    `put_links_in` inserts kept as working links with readable text (they are found after that, and the rest escaped
+    around them, so a link is never escaped itself)."""
+    from app.action_links import FEEDBACK, PATHS, REOPEN, new_request_url, put_links_in
+
+    text = put_links_in(session, ticket, body)
+    new_request_prefix = "Make a new request: "
+    patterns = []
+    base = settings.public_base_url.rstrip("/")
+    if base:
+        patterns.append((re.escape(base + PATHS[FEEDBACK]) + r"[\w-]+", "Give feedback"))
+        patterns.append((re.escape(base + PATHS[REOPEN]) + r"[\w-]+", "Reopen this request"))
+    new_request = new_request_url(ticket)
+    if new_request:
+        patterns.append(("(?:" + re.escape(new_request_prefix) + ")?" + re.escape(new_request), "Make a new request"))
+    if not patterns:
+        return markdown_lines(escape_markdown(text))
+    found = re.compile("|".join(f"(?P<l{i}>{pattern})" for i, (pattern, _) in enumerate(patterns)))
+    out, last = [], 0
+    for m in found.finditer(text):
+        url = m.group(0).removeprefix(new_request_prefix)
+        out.append(escape_markdown(text[last:m.start()]) + f"[{patterns[int(m.lastgroup[1:])][1]}]({url})")
+        last = m.end()
+    out.append(escape_markdown(text[last:]))
+    return markdown_lines("".join(out))
+
+
 def ticket_link(ticket: Ticket) -> Optional[str]:
     """Where the "Open ticket" button of a card goes, or None while the web app's address is not known."""
     if not settings.ticket_link_base:
@@ -270,7 +311,8 @@ class BotDelivery:
     service_url: str
     conversation_id: str
     card: Optional[dict] = None
-    text: Optional[str] = None  # a plain text message instead of a card (an agent's reply to a requester, 8D)
+    text: Optional[str] = None  # a text message instead of a card (an agent's reply to a requester, 8D)
+    markdown: bool = False  # the text is markdown (an agent's reply, #549); every other text goes out as plain
     # What it is about, so the activity id Teams gives back can be kept for reactions (#298, app/reactions.py): the ticket, the
     # kind of message (resolution, awaiting_user, approval, other) and, for an agent's message, which one.
     ticket_id: Optional[int] = None
@@ -372,7 +414,7 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
     one with a chat. Only their own chat: never the channel."""
     from app.action_links import put_links_in
     from app.identity import person_for_address
-    from app.messages import is_triaged, mail_subject, requester_visible_messages
+    from app.messages import is_triaged, mail_reference, requester_visible_messages, thread_subject
     from app.person_data import is_placeholder_address
     from app.teams_conversations import reference_for
 
@@ -396,9 +438,8 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
     conversation = reference_for(session, person)
     if conversation is None:
         raise Unsendable("No conversation with the bot")
-    body = put_links_in(session, ticket, message.body)
     link = link_for(ticket, AUDIENCE_REQUESTER)
-    footer = f"\n\nOpen in the portal: {link}" if link else ""
+    footer = f"\n\n[Open in the portal]({link})" if link else ""
     attachments = session.exec(
         select(Attachment).where(Attachment.message_id == message.id, Attachment.is_inline.is_(False)).order_by(Attachment.id)
     ).all()
@@ -407,9 +448,9 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
         # download them. (The email copy, when there is one, carries them.) #494 item 10
         names = [shown_name(a) for a in attachments[:MAX_FILE_NAMES]]
         more = len(attachments) - len(names)
-        listed = ", ".join(names) + (f" and {more} more" if more else "")
+        listed = ", ".join(escape_markdown(n) for n in names) + (f" and {more} more" if more else "")
         pronoun = "it" if len(attachments) == 1 else "them"
-        footer = f"\n\nFiles: {listed}. Open {pronoun} in the portal" + (f": {link}" if link else ".")
+        footer = f"\n\nFiles: {listed}." + (f" [Open {pronoun} in the portal]({link})" if link else f" Open {pronoun} in the portal.")
     from app.reactions import kind_of_requester_message
 
     if _is_live_started_notice(session, ticket, message):
@@ -417,11 +458,12 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
         from app.bot_mailbox_cards import started_card
 
         return BotDelivery(
-            conversation.service_url, conversation.conversation_id, card=started_card(f"{mail_subject(session, ticket)}\n\n{body}", ticket),
+            conversation.service_url, conversation.conversation_id, card=started_card(f"{mail_reference(session, ticket)} · {thread_subject(session, ticket)}\n\n{put_links_in(session, ticket, message.body)}", ticket),
             ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
         )
+    header = f"**{mail_reference(session, ticket)} · {escape_markdown(' '.join(thread_subject(session, ticket).split()))}**"
     return BotDelivery(
-        conversation.service_url, conversation.conversation_id, text=f"{mail_subject(session, ticket)}\n\n{body}{footer}",
+        conversation.service_url, conversation.conversation_id, text=f"{header}\n\n{markdown_body(session, ticket, message.body)}{footer}", markdown=True,
         ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
     )
 
@@ -484,7 +526,7 @@ def send_bot(delivery: BotDelivery) -> Optional[str]:
 
     ref = ConversationRef(delivery.service_url, delivery.conversation_id)
     if delivery.text is not None:
-        return send_text(ref, delivery.text)
+        return send_text(ref, delivery.text, markdown=delivery.markdown)
     return send_card(ref, delivery.card)
 
 
