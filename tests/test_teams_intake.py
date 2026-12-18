@@ -645,7 +645,7 @@ def test_an_agents_email_to_a_teams_requester_goes_to_teams_and_by_email_and_is_
     assert db_session.exec(select(TeamsPost)).one().sent_at is not None
 
 
-def test_the_text_is_sent_as_a_plain_message_into_the_persons_chat(public, connector, db_session, ann, dev_mail):
+def test_the_reply_is_sent_as_an_escaped_markdown_message_into_the_persons_chat(public, connector, db_session, ann, dev_mail):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
     messages.email_requester(db_session, ticket, an_agent(db_session), "See *this* [link](https://x.example)")
@@ -657,7 +657,7 @@ def test_the_text_is_sent_as_a_plain_message_into_the_persons_chat(public, conne
     request = connector.requests[0]
     assert str(request.url) == "https://smba.example.net/emea/v3/conversations/a%3Aconv-1/activities"
     body = json.loads(request.content)
-    assert body["textFormat"] == "plain" and "See *this* [link](https://x.example)" in body["text"]
+    assert body["textFormat"] == "markdown" and "See \\*this\\* \\[link\\]\\(https://x\\.example\\)" in body["text"]
 
 
 def test_with_mail_off_the_teams_message_still_goes(public, db_session, ann):
