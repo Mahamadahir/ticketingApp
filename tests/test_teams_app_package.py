@@ -35,6 +35,16 @@ def test_the_package_holds_a_manifest_and_two_icons_with_the_ids_filled_in(tmp_p
     assert len(manifest["name"]["short"]) <= 30 and len(manifest["description"]["short"]) <= 80
 
 
+def test_the_package_has_the_log_as_ticket_message_action(tmp_path):
+    manifest = json.loads(read(build_package.build(tmp_path, "staging", **ARGS))["manifest.json"])
+    [extension] = manifest["composeExtensions"]
+    assert extension["botId"] == APP_ID
+    [command] = extension["commands"]
+    assert (command["id"], command["type"], command["context"], command["fetchTask"], command["title"]) == (
+        "logAsTicket", "action", ["message"], True, "Log as ticket",
+    )
+
+
 def test_production_has_its_own_name(tmp_path):
     manifest = json.loads(read(build_package.build(tmp_path, "production", **ARGS))["manifest.json"])
     assert manifest["name"] == {"short": "IT Support", "full": "IT Support ticketing"}

@@ -175,9 +175,10 @@ def _member_address(activity: dict, oid: str) -> tuple[Optional[str], str]:
         return None, name
 
 
-def requester_of(session: Session, activity: dict, oid: str) -> tuple[Optional[User], Optional[str]]:
+def requester_of(session: Session, activity: dict, oid: str, remember_chat: bool = True) -> tuple[Optional[User], Optional[str]]:
     """(the person, None), or (None, what to tell them) when this message cannot become a ticket. (None, None) means ignore
-    it quietly (the shared mailbox, a never-follow address)."""
+    it quietly (the shared mailbox, a never-follow address). `remember_chat` is False when the person is not the one chatting
+    with the bot (an agent logging someone else's message, app/teams_log_message.py): the conversation is not theirs to store."""
     person = person_for_object_id(session, oid)
     if person is None:
         address, name = _member_address(activity, oid)
@@ -188,8 +189,9 @@ def requester_of(session: Session, activity: dict, oid: str) -> tuple[Optional[U
         except SsoRefused as refused:
             session.commit()  # the refusal is audited
             return None, refused.message
-        # Their chat with the bot is theirs now: it is found by the account too.
-        save_reference(session, oid, _text(activity.get("serviceUrl")), _text(_sub(activity, "conversation", "id")), _person(activity)[1])
+        if remember_chat:
+            # Their chat with the bot is theirs now: it is found by the account too.
+            save_reference(session, oid, _text(activity.get("serviceUrl")), _text(_sub(activity, "conversation", "id")), _person(activity)[1])
     if not person.is_active or is_placeholder_address(person.email):
         return None, NOT_ACTIVE
     mailbox = settings.graph_shared_mailbox.strip().lower()
