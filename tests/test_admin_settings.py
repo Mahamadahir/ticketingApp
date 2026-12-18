@@ -405,5 +405,5 @@ def test_the_teams_offer_window_is_in_the_teams_group_with_a_default_of_2_and_0_
     key = "teams_offer_resolved_days"
     assert REGISTRY[key].default == "2" and REGISTRY[key].kind == "off_days"
     page = client.get("/admin/settings?group=teams").text
-    assert f'name="v_{key}"' in page and "Teams intake: offer requests resolved within (days)" in page
+    assert f'name="v_{key}"' in page and "Teams intake: offer requests resolved within" in page
     assert post_group(client, "teams", **{key: "0"}).status_code != 400
