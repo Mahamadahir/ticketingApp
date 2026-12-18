@@ -77,7 +77,7 @@ def test_an_assigned_open_ticket_offers_the_working_actions(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket)
 
-    assert bar_buttons(html) == ["Email user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]  # nobody holds it yet
+    assert bar_buttons(html) == ["Reply to user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]  # nobody holds it yet
     assert 'id="triage-form"' not in html
     assert menu_items(html) == ["Merge into...", "Close"]  # Backdate only for a ticket an agent raised for someone
     assert "Take back from MSP" not in menu_items(html) and "Reopen" not in bar_buttons(html)
@@ -201,7 +201,7 @@ def test_the_email_card_has_the_email_form_and_the_note_card_the_note_form(clien
     assert 'data-compose="email"' in email and 'data-compose="note"' not in email
     assert f'hx-post="/tickets/{ticket.number}/email/preview"' in email and 'name="next_status"' in email
     assert 'id="email-body"' in email and 'id="email-preview"' in email
-    assert "Goes to me@example.com and is copied to 0 followers." in email and "Preview message</button>" in email
+    assert "Goes to me@example.com by email and is copied to 0 followers." in email and "Preview message</button>" in email
     assert 'data-compose="note"' in note and f'hx-post="/tickets/{ticket.number}/note"' in note
     assert "Only agents can see internal notes." in note and "Add note</button>" in note and 'name="next_status"' in note
 
@@ -213,7 +213,7 @@ def test_the_email_card_of_an_untriaged_ticket_is_not_offered_and_the_note_card_
     email = client.get(f"/tickets/{ticket.number}?action=email").text
     note = client.get(f"/tickets/{ticket.number}?action=note").text
 
-    assert 'id="tp-card-title"' not in email  # Email user is not offered before triage (the chip is gone too)
+    assert 'id="tp-card-title"' not in email  # Reply to user is not offered before triage (the chip is gone too)
     assert f'hx-post="/tickets/{ticket.number}/email/preview"' not in email
     assert f'hx-post="/tickets/{ticket.number}/note"' in note
 
