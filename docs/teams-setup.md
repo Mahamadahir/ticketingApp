@@ -36,14 +36,31 @@ app and chat with the bot in their personal chat.
 | 8D intake | A person messages the bot: a ticket is raised (`source=teams`) or the message is added to one of their open tickets | `app/teams_intake.py`, `app/intake.py` |
 | 8G reactions | A reaction to a bot message is recorded; soft effects only (rating, acknowledgement); it never closes a ticket | `app/reactions.py`, `app/teams_reactions.py` |
 | Mailbox changes | Typing `mailbox` or `forward` (or pressing "Set up a mailbox change" on the help card) starts the same flow as the portal's, with Cancel and Stop cards. Offered only while a request type with a mailbox action is on offer | `app/teams_mailbox.py`, `app/bot_mailbox_cards.py` |
+| Log as ticket (message action) | An agent picks More actions > Log as ticket on any Teams message (personal chat, group chat or channel post). A dialog shows the author and the text, with an editable Subject and an optional Note for IT. Log it makes a `source=teams` ticket in New with the message's **author** as requester (matched by Entra object id), the agent as follower and the note as an internal note; the author gets the normal acknowledgement (Teams if they have the app, otherwise email). Agents only; refused for guests, other tenants, apps, never-follow authors and the agent's own message; one ticket per message; text only, attachments are not copied. Needs the app package version raised (the manifest has a `composeExtensions` command `logAsTicket`) | `app/teams_log_message.py`, `teams-app/manifest.template.json` |
 | Replies back to Teams | An agent's reply or an automatic notice goes by the channel the requester last wrote in (`ticket.last_requester_channel`). On a Teams ticket it is a message in their chat, plus an email if they chose "Teams and email" in My settings or the message copies followers | `app/reply_channel.py` |
 | Fallback to email | When the bot gives up on a Teams message (app removed, refused, retries ran out), the email is queued then, so a reply is not lost | `reply_channel.email_instead` |
 
-**Pending, not on `main` when this was written (10 Dec 2026):** PR #502 (issue #496) makes a Teams reply that keeps failing
-retry after 1, 2, 4, 8 minutes and so on, then go by email once the next wait would pass the new setting
-`teams_reply_email_fallback_minutes` (default 15, 1 to 240, Teams group). Until it is merged, the fallback happens when the
-bot gives up under the existing backoff (2, 4, 8, 16, 32, 60 minutes; a refused request is given up on at once). Check the
-PR's state before testing that row. Also open: #495 (the ticket thread showing both channels for a reply sent by Teams and email).
+**Live (PR #502, issue #496, merged):** a Teams reply that keeps failing retries after 1, 2, 4, 8 minutes and so on, then goes by email once
+the next wait would pass the setting `teams_reply_email_fallback_minutes` (default 15, 1 to 240, Teams group). A refused request
+(the app was removed) goes by email at once. Also open: #495 (the ticket thread showing both channels for a reply sent by Teams and email).
+
+**Does a personal install make Log as ticket appear in every chat and channel?** Microsoft Learn does not say so, and the pages
+I read suggest it may not, so treat it as unproven and test it (row "Log as ticket" in section 3). What the documentation does say
+(read 18 Dec 2026; Microsoft changes these pages, so check the current text):
+
+- Message extensions support the personal, channel, chat and meeting scopes (`concepts/design/app-structure`).
+- On "Designing your message extension": a message extension added in a channel, chat or meeting is usable only by the person who added it, in that
+  context (`messaging-extensions/design/messaging-extension-design`).
+- The command's `context: ["message"]` makes it appear in a message's More actions menu; message actions of organisation-made apps are
+  not shown directly, only after More actions, and the menu keeps the three most recent (`.../action-commands/define-action-command`).
+- Our manifest declares the bot with scope `personal` only. The page "Understand how message extensions work" says a message extension is a
+  bot-based service and that you must register your web service as a bot; it does not say which scope a command needs.
+- Teams does not support message extension options in group chats with external users (`messaging-extensions/what-are-messaging-extensions`).
+  A Microsoft Q&A answer (not reference documentation) says bots and message extensions do not work in private or shared channels.
+
+If the action is missing in group chats or channels after a personal install, the likely fix (not tried) is to add `team` and `groupChat` to
+`bots[].scopes` in `teams-app/manifest.template.json` and add the app to that chat or team. The `message` handler already ignores anything but
+personal chats, so widening the scopes does not make the bot answer in groups. Verify on staging before telling agents it works everywhere.
 
 Admin settings for Teams (Admin > Settings, Teams group unless noted; defaults from `app/settings_store.py`):
 
@@ -51,7 +68,7 @@ Admin settings for Teams (Admin > Settings, Teams group unless noted; defaults f
 - `teams_hold_while_active_minutes` (default 5, 0 is off): a due Teams copy waits while the person was active in the web app.
 - `teams_pending_choice_hours` (default 24): how long the "which request?" question waits before it and its files are dropped.
 - `teams_max_per_person_hour` (default 30, a placeholder until the real limit is agreed): most tickets and replies from one person in an hour.
-- `teams_reply_email_fallback_minutes`: pending, see above.
+- `teams_reply_email_fallback_minutes` (default 15, 1 to 240): how long a failing Teams reply is retried before it goes by email.
 
 ## 2. Setup, step by step
 
@@ -115,9 +132,10 @@ GitHub `staging` environment, names exactly as in `infra/README.md`:
      `<base>/legal/privacy` and `<base>/legal/terms`; each can be set by hand with `--website-url`, `--privacy-url` and
      `--terms-url` (then the base URL is not needed for it).
    - `--developer-name`: default "IT Support"; the publisher shown in Teams.
-   - `--version` (default `1.0.0`): raise it each time the package changes, or Teams keeps the old one. **The package that lets
-     people attach files (#540, `supportsFiles` is now true) is a change: upload it as a new version** (build it with `--version`, higher than the one installed; the default is `1.0.0`), or
-     the paperclip stays missing.
+   - `--version` (default `1.0.0`): raise it each time the package changes, or Teams keeps the old one. Uploaded so far on
+     staging: `1.0.0`, then `1.1.0` (the Log as ticket action). **The package that lets people attach files (#540,
+     `supportsFiles` is now true) is another change: upload it as `1.2.0`** (or higher than the one installed), or the paperclip
+     stays missing.
    - `--file-permission`: adds the permission `File.ReadSelected.User` (RSC, type Application, with `webApplicationInfo.id` the
      bot's application id). Microsoft requires it of a bot that downloads files **from 15 January 2027**, and **before that date
      Teams does not accept it**: the app cannot be installed or updated ("Requested permission is not recognized."). So leave it
@@ -164,10 +182,11 @@ Failed sends are retried with backoff (2, 4, 8, 16, 32, 60 minutes) and a refuse
 | Rate limits | Send more than `teams_max_per_person_hour` in an hour; then a burst in a minute | Further messages make nothing; the bot says so once a minute at most | Teams settings |
 | Repeated activity | Hard to force: Teams resends an activity after a slow answer | Nothing is made twice (one `TeamsIntake` row per message) | Duplicate tickets would be a bug: report it |
 | Mailbox flow | Type `mailbox` or `forward` | The menu card, then the form; the portal's checks; a refusal keeps what was typed; Full access and Send As ask for confirmation; Cancel and Stop now work | The mailbox automation must be switched on with a request type that has a mailbox action (`infra/README.md`, "Mailbox changes") |
+| Log as ticket | In a chat or channel, open More options (...) > More actions > Log as ticket on a colleague's message (the app package must be the new version, uploaded again and updated; fully quit and reopen Teams if the action is missing). As an agent: the dialog shows the author and the text; change the Subject, add a note, press Log it | A ticket in New, `source=teams`, requester = the **author** (not you), you as follower, the note as an internal note, event "Logged from a Teams message by <you>"; the author gets the acknowledgement in Teams if they have the app, otherwise by email; you see the reference with Open ticket. Logging the same message again shows the same ticket. As a non-agent: "Only IT agents can log a message as a ticket". Also try: a guest's message, a bot's message, your own message, a never-follow author (each refused), a group chat and a channel post (works), a message with a file (text only; the dialog says attachments are not copied). Also check the logged text is readable (mentions, line breaks) | The public app log for the `composeExtension/fetchTask` and `submitAction` invokes (a 401 or 403 is the token or tenant); the ticket's events and Audit log (`logged_from_teams_message`); the answer must reach Teams within about 5 seconds; an author with no account yet is looked up in the directory by object id via Graph (`User.Read.All`; Graph must be configured), not through the chat; the scopes note in section 1 (a personal install may not be enough) |
 | Reactions | React to a bot message about a ticket | Recorded with soft effects only (acknowledgement, rating); the ticket never closes | The ticket thread, Team activity |
 | Agent reply back to Teams | An agent replies (Reply to user) on a Teams-raised ticket | A message in the requester's chat, and an email too if they chose "Teams and email" or the reply copies followers | `app/reply_channel.py` rules; Admin > Outbound mail; the `teams-posts` job |
 | Reply follows the last channel | Requester emails, then messages the bot, then an agent replies | The reply goes by Teams, the last channel they wrote in | `ticket.last_requester_channel` |
-| Uninstall and fallback | The person removes the app themselves; an agent replies | The Teams message is refused (403 or 404) and the email goes instead. After #502 the wait is the new setting | Admin > Outbound mail; the `teams-posts` job; "Pending" in section 1 |
+| Uninstall and fallback | The person removes the app themselves; an agent replies | The Teams message is refused (403 or 404) and the email goes instead. The wait is the `teams_reply_email_fallback_minutes` setting (#502, merged) | Admin > Outbound mail; the `teams-posts` job |
 | Legal pages | Open `<public app>/legal/privacy` and `/legal/terms` | The admin-written text | Admin > Email templates |
 
 Add to the staging checklist anything here that fails.
@@ -189,7 +208,7 @@ the page again when you roll out; Microsoft updated it on 20 November 2026.
 
 ## 4. What Teams does not do, compared with email
 
-- Forwards and their rules are an email feature (an agent forwarding a message to the shared mailbox). The bot has no equivalent.
+- Forwards and their rules (an agent forwarding to the shared mailbox) are an email feature; Teams' equivalent for logging a colleague's message is Log as ticket (section 1). It does not read forward rules (`Resolved - <category>`, followers from the chain), copy files or join an earlier ticket: it makes one new ticket per message.
 - `Resolved - <category>` logging of a finished job (`app/logged_resolved.py`, #415) is an email forward only.
 
 Nothing is designed here. Further gaps belong in the issue tracker (for example #418, whether Resolved forwards notify the

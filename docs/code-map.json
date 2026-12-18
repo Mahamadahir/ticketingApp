@@ -730,6 +730,7 @@
         "app.subrequests",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.ticket_deletion",
         "app.ticket_emails"
@@ -993,7 +994,8 @@
         "app.teams",
         "app.teams_bot",
         "app.teams_conversations",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_log_message"
       ],
       "imports": [
         "app.config",
@@ -1306,6 +1308,7 @@
         "app.teams_bot",
         "app.teams_bot_auth",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.telemetry",
         "app.worker"
       ],
@@ -1377,6 +1380,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_log_message.py",
         "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_time_zones.py",
@@ -1423,6 +1427,7 @@
         "app.sessions",
         "app.teams_bot",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.templating",
         "app.worker"
       ],
@@ -1578,7 +1583,8 @@
         "app.resolution",
         "app.routers.admin",
         "app.routers.legal",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_log_message"
       ],
       "imports": [
         "app.models"
@@ -1800,7 +1806,8 @@
         "app.routers.portal",
         "app.routers.tickets",
         "app.teams_conversations",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_log_message"
       ],
       "imports": [
         "app.config",
@@ -2049,6 +2056,7 @@
         "app.teams_approvals",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.teams_reactions",
         "app.time_zones",
@@ -2177,6 +2185,7 @@
         "app.forwards",
         "app.inbound",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_pending"
       ],
       "imports": [
@@ -3043,6 +3052,7 @@
         "app.splitting",
         "app.subject_access",
         "app.teams",
+        "app.teams_log_message",
         "app.thread",
         "app.visibility"
       ],
@@ -3300,6 +3310,7 @@
         "app.teams_approvals",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.teams_pending",
         "app.teams_reactions",
@@ -3729,6 +3740,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_log_message.py",
         "tests/test_teams_mailbox.py",
         "tests/test_thanks_rules.py",
         "tests/test_thread_channels.py",
@@ -3965,7 +3977,8 @@
         "app.linked_identities",
         "app.mail",
         "app.msp",
-        "app.routers.admin"
+        "app.routers.admin",
+        "app.teams_log_message"
       ],
       "imports": [
         "app.models",
@@ -3980,7 +3993,8 @@
         "tests/test_never_follow.py",
         "tests/test_picker_followers_raise.py",
         "tests/test_requester_bell.py",
-        "tests/test_teams_intake.py"
+        "tests/test_teams_intake.py",
+        "tests/test_teams_log_message.py"
       ]
     },
     {
@@ -4285,6 +4299,7 @@
         "app.reply_channel",
         "app.requester_change",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.ticket_emails"
       ],
       "imports": [
@@ -4392,6 +4407,7 @@
         "app.routers.people",
         "app.routers.portal",
         "app.routers.tickets",
+        "app.teams_log_message",
         "app.teams_mailbox"
       ],
       "imports": [
@@ -4475,6 +4491,7 @@
         "app.teams",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox"
       ],
       "imports": [
@@ -4748,6 +4765,7 @@
         "app.routers.tickets",
         "app.routers.webhooks",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox"
       ],
       "imports": [
@@ -4763,6 +4781,7 @@
         "tests/test_teams_bot.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_log_message.py",
         "tests/test_teams_mailbox.py"
       ]
     },
@@ -4904,6 +4923,7 @@
         "app.routers.portal",
         "app.teams",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.thread"
       ],
@@ -7751,6 +7771,7 @@
         "app.team_activity",
         "app.teams",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.teams_pending",
         "app.ticket_presence",
@@ -7848,6 +7869,7 @@
         "tests/test_teams_followups.py",
         "tests/test_teams_hold.py",
         "tests/test_teams_intake.py",
+        "tests/test_teams_log_message.py",
         "tests/test_teams_mailbox.py",
         "tests/test_ticket_emails.py",
         "tests/test_ticket_presence.py",
@@ -8396,6 +8418,7 @@
         "app.mail",
         "app.reply_channel",
         "app.routers.admin",
+        "app.teams_log_message",
         "app.thread",
         "app.ticket_emails",
         "app.ticket_service"
@@ -8495,6 +8518,7 @@
         "app.routers.teams_bot",
         "app.teams_approvals",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.teams_reactions"
       ],
@@ -8507,6 +8531,7 @@
         "app.teams_bot_auth",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.teams_reactions"
       ],
@@ -8559,7 +8584,8 @@
         "app.routers.my_settings",
         "app.teams",
         "app.teams_bot",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_log_message"
       ],
       "imports": [
         "app.audit",
@@ -8575,7 +8601,8 @@
       "tables": [],
       "tests": [
         "tests/test_teams_bot.py",
-        "tests/test_teams_followups.py"
+        "tests/test_teams_followups.py",
+        "tests/test_teams_log_message.py"
       ]
     },
     {
@@ -8599,6 +8626,7 @@
       ],
       "imported_by": [
         "app.teams_bot",
+        "app.teams_log_message",
         "app.teams_mailbox"
       ],
       "imports": [
@@ -8639,6 +8667,52 @@
         "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py"
+      ]
+    },
+    {
+      "classes": [],
+      "file": "app/teams_log_message.py",
+      "functions": [
+        "answer",
+        "form_card",
+        "message_key",
+        "plain_text",
+        "result_card"
+      ],
+      "imported_by": [
+        "app.teams_bot"
+      ],
+      "imports": [
+        "app.audit",
+        "app.bot_connector",
+        "app.config",
+        "app.database",
+        "app.email_templates",
+        "app.followers",
+        "app.identity",
+        "app.intake",
+        "app.messages",
+        "app.models",
+        "app.never_follow",
+        "app.outbox",
+        "app.people_directory",
+        "app.person_data",
+        "app.rate_limit",
+        "app.reply_channel",
+        "app.settings_store",
+        "app.teams",
+        "app.teams_bot",
+        "app.teams_conversations",
+        "app.teams_intake",
+        "app.ticket_service",
+        "app.visibility"
+      ],
+      "module": "app.teams_log_message",
+      "routes": [],
+      "summary": "Log as ticket (#533): an agent picks More actions > Log as ticket on a Teams message and a ticket is made with the",
+      "tables": [],
+      "tests": [
+        "tests/test_teams_log_message.py"
       ]
     },
     {
@@ -9129,6 +9203,7 @@
         "app.splitting",
         "app.subrequests",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox",
         "app.ticket_deletion",
         "app.ticket_emails",
@@ -9464,6 +9539,7 @@
         "app.routers.tickets",
         "app.subrequests",
         "app.team_activity",
+        "app.teams_log_message",
         "app.templating",
         "app.thread",
         "app.ticket_presence",
@@ -10295,6 +10371,7 @@
     "tests/test_teams_followups.py",
     "tests/test_teams_hold.py",
     "tests/test_teams_intake.py",
+    "tests/test_teams_log_message.py",
     "tests/test_teams_mailbox.py",
     "tests/test_test_db_cleanup.py",
     "tests/test_thanks_rules.py",

@@ -15,7 +15,7 @@
   },
   "description": {
     "short": "Ticket updates from IT support, in Teams.",
-    "full": "IT support sends you a direct message when a ticket is assigned to you, when you are mentioned, and when a ticket you follow is updated. Later versions let you approve requests and raise tickets from here."
+    "full": "IT support sends you a direct message when a ticket is assigned to you, when you are mentioned, and when a ticket you follow is updated. Later versions let you approve requests and raise tickets from here. IT agents can also log a message as a ticket from its More actions menu."
   },
   "icons": {
     "outline": "outline.png",
@@ -28,6 +28,21 @@
       "scopes": ["personal"],
       "supportsFiles": true,
       "isNotificationOnly": false
+    }
+  ],
+  "composeExtensions": [
+    {
+      "botId": "{{BOT_APP_ID}}",
+      "commands": [
+        {
+          "id": "logAsTicket",
+          "type": "action",
+          "title": "Log as ticket",
+          "description": "Log this message as an IT support ticket, with its author as the requester. For IT agents.",
+          "context": ["message"],
+          "fetchTask": true
+        }
+      ]
     }
   ],
   "permissions": ["identity", "messageTeamMembers"],
