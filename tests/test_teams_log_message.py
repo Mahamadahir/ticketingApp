@@ -190,15 +190,72 @@ def test_it_works_from_a_personal_chat_a_group_chat_and_a_channel(public, agent,
     assert len(tickets(db_session)) == 1
 
 
-def test_a_chat_that_is_not_the_authors_is_never_stored_as_theirs(public, agent, db_session, monkeypatch, connector):
-    """An author with no account yet is made as for a first message, but the group chat the agent was in is not their chat with the bot."""
-    from app import bot_connector
+@pytest.fixture
+def graph(monkeypatch):
+    """Graph switched on, with a directory of one answer set by the test (None: no such user; an exception: Graph is down)."""
+    monkeypatch.setattr(settings, "graph_tenant_id", "t")
+    monkeypatch.setattr(settings, "graph_client_id", "c")
+    monkeypatch.setattr(settings, "graph_client_secret", "s")
+    answer = {"value": None, "asked": []}
 
-    monkeypatch.setattr(bot_connector, "get_member", lambda service_url, conversation_id, user_id: {"objectId": AUTHOR_OID, "email": "new.person@example.com", "name": "New Person"})
+    def get_user(object_id):
+        answer["asked"].append(object_id)
+        if isinstance(answer["value"], Exception):
+            raise answer["value"]
+        return answer["value"]
+
+    monkeypatch.setattr("app.graph_client.graph_client.get_user", get_user)
+    return answer
+
+
+def entry(**fields):
+    return {"id": AUTHOR_OID, "displayName": "New Person", "mail": "new.person@example.com", "accountEnabled": True, "userType": "Member"} | fields
+
+
+def test_an_author_who_never_signed_in_is_found_in_the_directory_by_object_id(public, agent, db_session, graph, connector):
+    graph["value"] = entry()
+
     submit(public, conversation_id="19:grp@thread.v2", conversation_type="groupChat")
+
     [ticket] = tickets(db_session)
-    assert ticket.requester_email == "new.person@example.com"
+    author = db_session.exec(select(User).where(User.email == "new.person@example.com")).one()
+    assert (ticket.requester_email, author.entra_object_id, author.display_name) == ("new.person@example.com", AUTHOR_OID, "New Person")
+    assert graph["asked"] == [AUTHOR_OID]
+    assert db_session.exec(select(AuditLog).where(AuditLog.action == "created_from_directory")).one().actor_email == "agent@example.com"
+    # nothing about the agent's chat is stored, and the bot was never asked about that chat's members
     assert db_session.exec(select(teams_conversations.TeamsConversation)).all() == []
+    assert [r for r in connector.requests if r.method == "GET"] == []
+
+
+def test_an_author_who_is_not_in_the_directory_is_refused(public, agent, db_session, graph):
+    graph["value"] = None
+    assert "could not match the author" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
+def test_without_graph_an_unknown_author_is_refused(public, agent, db_session):
+    assert "could not match the author" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
+@pytest.mark.parametrize("fields", [{"accountEnabled": False}, {"userType": "Guest"}, {"mail": None}])
+def test_a_disabled_guest_or_addressless_directory_entry_is_refused(public, agent, db_session, graph, fields):
+    graph["value"] = entry(**fields)
+    assert "could not match the author" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
+def test_a_graph_failure_asks_the_agent_to_try_again(public, agent, db_session, graph):
+    graph["value"] = RuntimeError("throttled")
+    assert "try again in a minute" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
+def test_a_directory_address_held_by_another_object_id_is_refused_and_nothing_is_made(public, agent, db_session, graph):
+    make_user(db_session, email="new.person@example.com", oid="ffffffff-0000-0000-0000-000000000006", name="Someone Else")
+    graph["value"] = entry()
+    assert "different directory account" in refusal(submit(public))
+    assert tickets(db_session) == []
 
 
 # ---- Refusals ----------------------------------------------------------------------------------------------
@@ -239,11 +296,6 @@ def test_the_agents_own_message_is_refused(public, agent, db_session):
     own = payload(user={"userIdentityType": "aadUser", "id": AGENT_OID, "displayName": "Alex Agent"})
     assert "your own message" in refusal(fetch(public, message=own))
     assert "your own message" in refusal(submit(public, message=own))
-    assert tickets(db_session) == []
-
-
-def test_an_author_with_no_account_who_cannot_be_matched_is_refused(public, agent, db_session, connector):
-    assert "could not match the author" in refusal(submit(public))  # the chat lookup finds nobody (the fake connector answers {})
     assert tickets(db_session) == []
 
 

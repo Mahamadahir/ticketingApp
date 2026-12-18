@@ -1007,8 +1007,7 @@
         "tests/test_teams_bot.py",
         "tests/test_teams_dm.py",
         "tests/test_teams_followups.py",
-        "tests/test_teams_intake.py",
-        "tests/test_teams_log_message.py"
+        "tests/test_teams_intake.py"
       ]
     },
     {
@@ -4403,6 +4402,7 @@
         "app.routers.people",
         "app.routers.portal",
         "app.routers.tickets",
+        "app.teams_log_message",
         "app.teams_mailbox"
       ],
       "imports": [
@@ -4486,6 +4486,7 @@
         "app.teams",
         "app.teams_conversations",
         "app.teams_intake",
+        "app.teams_log_message",
         "app.teams_mailbox"
       ],
       "imports": [
@@ -8686,6 +8687,8 @@
         "app.models",
         "app.never_follow",
         "app.outbox",
+        "app.people_directory",
+        "app.person_data",
         "app.rate_limit",
         "app.reply_channel",
         "app.settings_store",

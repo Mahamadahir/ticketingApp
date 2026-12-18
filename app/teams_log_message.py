@@ -12,8 +12,8 @@ extension action commands", "Create and send dialogs", "Respond to the dialog su
     arrives again in `value.messagePayload`. The same two answer shapes close the loop; an empty answer closes the dialog.
 
 Rules (the owner's, 18 Dec 2026): agents only; the requester is the author, matched by Entra object id through
-`identity.person_for_object_id` (never a name or an address comparison), or made as for any first message
-(`teams_intake.requester_of`); never a guest, another tenant, an application or bot, a never-follow address, or the agent's own
+`identity.person_for_object_id` (never a name or an address comparison), or, for someone who has never signed in, found in the
+directory by object id (Graph, `people_directory.resolve`) and made into an account as the admin people picker does; never a guest, another tenant, an application or bot, a never-follow address, or the agent's own
 message. Text only. The ticket is `source=teams` in New for triage; the agent follows it; a note becomes an internal note; the
 author gets the normal acknowledgement (Teams if they have the app, otherwise email). The same message in the same conversation
 is one ticket (a `TeamsIntake` row keyed on both). It works in personal chats, group chats and channels: nothing here looks at
@@ -36,7 +36,8 @@ from app.audit import log_action
 from app.config import settings
 from app.email_templates import render_template, ticket_values
 from app.followers import InvalidEmail, NeverFollowListed, TooManyFollowers, add_follower
-from app.identity import normal_oid, object_ids_of, person_for_object_id
+from app import people_directory
+from app.identity import SsoRefused, normal_oid, object_ids_of, person_for_object_id, user_for_directory_person
 from app.intake import clean_body, clean_subject, clean_text, ignored_as_never_follow, record_first_message
 from app.messages import add_note
 from app.models import Ticket, TicketEvent, TicketSource, TeamsIntake, User
@@ -48,7 +49,8 @@ from app.settings_store import TEAMS_MAX_PER_PERSON_HOUR, count_setting
 from app.teams import AUDIENCE_AGENT, MARKDOWN_CHARACTERS, can_message_requester, link_for
 from app.teams_bot import FETCH_TASK, Handled, _sub, _text
 from app.teams_conversations import conversation_ref, reference_for
-from app.teams_intake import TICKET_CREATED, _claim, requester_of
+from app.person_data import is_placeholder_address
+from app.teams_intake import TICKET_CREATED, _claim
 from app.ticket_service import record_event
 from app.visibility import ASSIGNEE_ROLES
 
@@ -71,6 +73,7 @@ OWN_MESSAGE = "This is your own message. To raise a ticket for yourself, message
 NEVER_FOLLOW = "The author is on the never-follow list, so nothing was logged."
 UNKNOWN_AUTHOR = "I could not match the author of this message to a person on the ticketing site, so nothing was logged."
 SLOW_DOWN = "You have logged a lot of tickets in the last hour, so I have not logged this one. Please try again later."
+DIRECTORY_DOWN = "I could not look the author up in the directory just now, so nothing was logged. Please try again in a minute."
 FAILED = "Something went wrong and nothing was logged. Please try again."
 
 
@@ -328,13 +331,11 @@ def _submit(session: Session, activity: dict, agent: User) -> Optional[Handled]:
         return Handled(body=_result(existing, "Already logged as"))
     now = datetime.now(timezone.utc)
     _check_hourly_cap(session, agent, now)
-    # Who wrote it: the author's own account (matched on the object id), or made as for their first message to the bot. The
-    # lookup of an unknown person calls Teams, so it is done before the claim (no lock is held while Teams answers).
-    asked = {"serviceUrl": _text(activity.get("serviceUrl")), "conversation": {"id": source.conversation_id.split(";", 1)[0]}, "from": {"id": source.author_oid, "name": source.author_name}}
-    author, _ = requester_of(session, asked, source.author_oid, remember_chat=False)
-    if author is None:
-        session.commit()  # a refused sign-in is audited
-        raise _Refused(UNKNOWN_AUTHOR)  # whatever the reason (no account, inactive, the shared mailbox), the words to the agent are the same
+    # Who wrote it: the author's own account (matched on the object id), or, for someone who has never signed in, their entry in
+    # the directory (Graph, by object id), made into an account as the admin people picker does. The bot is not a member of the
+    # agent's chat or channel, so it cannot ask that conversation about its members. The lookup calls Graph, so it is done
+    # before the claim (no lock is held while Graph answers).
+    author = _author_of(session, source, agent)
     if author.id == agent.id:
         raise _Refused(OWN_MESSAGE)
     if ignored_as_never_follow(session, author.email, "a Teams message an agent logged as a ticket", now):
@@ -355,6 +356,26 @@ def _submit(session: Session, activity: dict, agent: User) -> Optional[Handled]:
     session.commit()
     body = _result(ticket, "Logged as")
     return Handled(body=body, after=acknowledge)
+
+
+def _author_of(session: Session, source: _Source, agent: User) -> User:
+    person = person_for_object_id(session, source.author_oid)
+    if person is None:
+        try:
+            found = people_directory.resolve(session, agent, source.author_oid, exclude_self=False, use_blocklist=False)
+        except people_directory.DirectoryUnavailable:
+            raise _Refused(DIRECTORY_DOWN)
+        except people_directory.DirectoryError:  # not found, disabled, a guest or no address: the directory's words are about mailboxes
+            raise _Refused(UNKNOWN_AUTHOR)
+        try:
+            person, _ = user_for_directory_person(session, found.object_id, found.mail, found.name, admin_email=agent.email)
+        except SsoRefused as refused:
+            session.commit()  # the refusal is audited
+            raise _Refused(refused.message)
+    mailbox = settings.graph_shared_mailbox.strip().lower()
+    if not person.is_active or is_placeholder_address(person.email) or (mailbox and person.email.strip().lower() == mailbox):
+        raise _Refused(UNKNOWN_AUTHOR)
+    return person
 
 
 def _make_ticket(session: Session, agent: User, author: User, source: _Source, subject: str, note: str) -> Ticket:

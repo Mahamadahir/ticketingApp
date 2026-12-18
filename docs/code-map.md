@@ -658,7 +658,7 @@ File: `app/bot_connector.py`
 - Functions: `call`, `client_secret_token`, `create_conversation`, `fetch_file`, `get_member`, `managed_identity_token`, `new_client`, `new_file_client`, `reply_to`, `resolve`, `send`, `send_card`, `send_text`, `sleep`
 - Imports: `app.config`, `app.teams`
 - Imported by: `app.teams`, `app.teams_bot`, `app.teams_conversations`, `app.teams_intake`, `app.teams_log_message`
-- Tests: `test_teams_bot.py`, `test_teams_dm.py`, `test_teams_followups.py`, `test_teams_intake.py`, `test_teams_log_message.py`
+- Tests: `test_teams_bot.py`, `test_teams_dm.py`, `test_teams_followups.py`, `test_teams_intake.py`
 
 ### `app.bot_mailbox_cards`
 
@@ -1231,7 +1231,7 @@ File: `app/people_directory.py`
 - Classes: `DirectoryError`, `DirectoryUnavailable`, `Person`
 - Functions: `blocklist`, `internal_person`, `is_internal`, `local_search`, `people_named`, `resolve`, `search`
 - Imports: `app.config`, `app.followers`, `app.graph_client`, `app.identity`, `app.models`, `app.settings_store`
-- Imported by: `app.agent_mailbox`, `app.approval_groups`, `app.forwards`, `app.picked_address`, `app.portal_mailbox`, `app.requester_change`, `app.routers.people`, `app.routers.portal`, `app.routers.tickets`, `app.teams_mailbox`
+- Imported by: `app.agent_mailbox`, `app.approval_groups`, `app.forwards`, `app.picked_address`, `app.portal_mailbox`, `app.requester_change`, `app.routers.people`, `app.routers.portal`, `app.routers.tickets`, `app.teams_log_message`, `app.teams_mailbox`
 - Tests: `test_forward_chains.py`, `test_forward_mail.py`, `test_mailbox_owner.py`, `test_people_picker.py`, `test_requester_change.py`, `test_treat_as_empty.py`
 
 ### `app.permissions`
@@ -1252,7 +1252,7 @@ File: `app/person_data.py`
 - Classes: `ColumnUse`, `Person`
 - Functions: `candidate_keys`, `email_matches`, `find_person`, `is_placeholder_address`, `list_matches`, `mentions`, `object_ids`, `placeholder_address`, `user_id_columns`
 - Imports: `app.identity`, `app.models`
-- Imported by: `app.anonymisation`, `app.attachment_retries`, `app.mail`, `app.requester_change`, `app.subject_access`, `app.teams`, `app.teams_conversations`, `app.teams_intake`, `app.teams_mailbox`
+- Imported by: `app.anonymisation`, `app.attachment_retries`, `app.mail`, `app.requester_change`, `app.subject_access`, `app.teams`, `app.teams_conversations`, `app.teams_intake`, `app.teams_log_message`, `app.teams_mailbox`
 - Tests: `test_anonymisation.py`, `test_attachment_retries.py`, `test_job_runs.py`, `test_mailbox_changes.py`, `test_merging.py`, `test_reactions.py`, `test_requester_change.py`, `test_subject_access.py`, `test_teams_followups.py`, `test_ticket_redesign.py`
 
 ### `app.picked_address`
@@ -1909,7 +1909,7 @@ File: `app/teams_intake.py`
 Log as ticket (#533): an agent picks More actions > Log as ticket on a Teams message and a ticket is made with the  
 File: `app/teams_log_message.py`
 - Functions: `answer`, `form_card`, `message_key`, `plain_text`, `result_card`
-- Imports: `app.audit`, `app.bot_connector`, `app.config`, `app.database`, `app.email_templates`, `app.followers`, `app.identity`, `app.intake`, `app.messages`, `app.models`, `app.never_follow`, `app.outbox`, `app.rate_limit`, `app.reply_channel`, `app.settings_store`, `app.teams`, `app.teams_bot`, `app.teams_conversations`, `app.teams_intake`, `app.ticket_service`, `app.visibility`
+- Imports: `app.audit`, `app.bot_connector`, `app.config`, `app.database`, `app.email_templates`, `app.followers`, `app.identity`, `app.intake`, `app.messages`, `app.models`, `app.never_follow`, `app.outbox`, `app.people_directory`, `app.person_data`, `app.rate_limit`, `app.reply_channel`, `app.settings_store`, `app.teams`, `app.teams_bot`, `app.teams_conversations`, `app.teams_intake`, `app.ticket_service`, `app.visibility`
 - Imported by: `app.teams_bot`
 - Tests: `test_teams_log_message.py`
 
