@@ -590,6 +590,11 @@ class Message(SQLModel, table=True):
     msp_forward: Optional[str] = Field(default=None)
     # An MSP message whose sender check did not pass (Microsoft's compauth was not "pass"): never forwarded automatically.
     msp_unverified: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Set only on the message a forward opened a ticket with (#531, app/forwards.py `decide`): the position in the chain of forwarded
+    # blocks of the one that is the requester's, and whether the forwarder wrote anything above it. The thread reads both
+    # (app/thread.py); null on every other message.
+    forward_block: Optional[int] = Field(default=None)
+    forward_wrote: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     author_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
     # Where the message came from, or for an agent's reply where it went (app/reply_channel.py MESSAGE_CHANNELS: email,
     # portal, teams, agent = typed in the console, system = an automatic notice). Display only, never access; set by

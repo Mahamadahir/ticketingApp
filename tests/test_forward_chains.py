@@ -3,10 +3,17 @@
 path (`process_message`) with the simulated Graph of test_inbound_mail; the directory is the local stand-in built from the users.
 The real nested bodies Graph gives are not proved: the staging checklist."""
 
+import dataclasses
+
 import pytest
 from sqlmodel import select
 
-from app import forwards, people_directory
+from app import forwards, people_directory, thread
+from app.attachments import files_by_message, store_attachment
+from app.storage import LocalStorage
+from app.thread import build_thread
+from app.visibility import access_context
+from app.messages import agent_timeline
 from app.config import settings
 from app.inbound import TICKET_CREATED, process_message
 from app.models import Message, MessageDirection, NeverFollowAddress, OutboundEmail, Ticket, TicketFollower, TicketStatus, TreatAsEmptyRule, User, UserRole
@@ -322,3 +329,88 @@ def test_an_empty_chain_forward_of_an_email_already_a_ticket_joins_it(db_session
     db_session.commit()
     assert result.outcome == "forward_joined" and result.ticket.id == first.id
     assert AGENT_B in followers(db_session, first)
+
+
+# ---- How the opening forwarded message is shown in the thread (#531) -------------------------------------------------------------
+
+
+SIGNATURE = "Bea Agent\nIT Support Analyst\nTel: 020 7000 0000\nFax: 020 7000 0001\nWeb: www.corp.example\n[cid:image001.jpg@01DB1234.5678ABCD]"
+
+
+@pytest.fixture
+def titled(monkeypatch):
+    """The forwarder's job title as the directory holds it (the local stand-in has none)."""
+    real = people_directory.internal_person
+
+    def internal_person(session, address):
+        found = real(session, address)
+        return dataclasses.replace(found, job_title="IT Support Analyst") if found is not None and found.mail == AGENT_B else found
+
+    monkeypatch.setattr(people_directory, "internal_person", internal_person)
+
+
+def opening_box(db_session, world, ticket):
+    db_session.expire_all()
+    viewer = world.users[AGENT_C]
+    items = agent_timeline(db_session, ticket, viewer=(viewer, access_context(db_session, viewer)))
+    files = files_by_message(db_session, viewer, access_context(db_session, viewer), [i.message for i in items if i.message is not None])
+    built = build_thread(db_session, ticket, items, viewer, access_context(db_session, viewer), None, files)
+    return next(b for b in built if b.message is not None and b.message.direction == MessageDirection.INBOUND)
+
+
+def test_an_empty_forward_with_only_a_signature_shows_the_original_open_and_no_message(db_session, world, titled):
+    body = nest((named(INSIDER), "The printer is jammed."), above_first=SIGNATURE)
+    ticket = send(db_session, body)
+    box = opening_box(db_session, world, ticket)
+    assert box.title == "Forwarded by Bea Agent by email"
+    assert box.forward.header == "From Ivan · Wednesday, 2 December 2026 09:10 · To: Someone"
+    assert "The printer is jammed." in box.forward.original and "Subject: Printer jam" not in box.forward.original
+    assert box.forward.wrote is None and "Tel: 020" in box.forward.above  # folded, never the main body
+    assert box.body is None and box.quoted is None
+
+
+def test_the_header_line_has_only_the_parts_that_were_found(db_session, world):
+    chain, _ = forwards.read_chain("FW: x", nest((named(INSIDER), "x")))
+    assert (chain[0].to, chain[0].cc) == ("Someone <someone@corp.example>", "")
+    assert thread._people(chain[0].from_text) == "Ivan"
+    assert thread._people("Sue Supplier <sue@supplier.example>; Ann <ann@corp.example>") == "Sue Supplier, Ann"
+    assert thread._people("plain@corp.example") == "plain@corp.example"
+
+
+def test_a_forward_with_a_written_line_shows_it_with_wrote_and_the_original_open(db_session, world, titled):
+    ticket = send(db_session, nest((named(HANNAH), "The printer is jammed."), above_first="Can you sort this please\n\n" + SIGNATURE))
+    assert ticket.requester_email == AGENT_B
+    box = opening_box(db_session, world, ticket)
+    assert box.forward.wrote is not None and "Can you sort this please" in box.forward.wrote and box.forward.above is None
+    assert "The printer is jammed." in box.forward.original and box.title == "Forwarded by Bea Agent by email"
+
+
+def test_a_non_agent_forwarder_is_titled_forwarded_by_too_with_the_original_open(db_session, world):
+    # The forwarder is the requester here (they wrote words), but the message still is a forward whose point is the original below, so
+    # it says so; "Raised by email" would hide the original behind "Show quoted text".
+    ticket = send(db_session, nest((named(SUPPLIER), "Your invoice is overdue."), above_first="FYI, please deal with this"), sender=MANAGER)
+    assert ticket.requester_email == MANAGER
+    box = opening_box(db_session, world, ticket)
+    assert box.title == "Forwarded by Mia Manager by email" and "FYI, please deal with this" in box.forward.wrote
+    assert "Your invoice is overdue." in box.forward.original and box.forward.header.startswith("From Sue")
+
+
+def test_in_a_chain_the_header_line_is_the_requesters_block_not_the_agents_in_between(db_session, world):
+    ticket = send(db_session, nest((named(AGENT_A), "See below"), (named(INSIDER), "The printer is jammed."), above_first=""))
+    assert ticket.requester_email == INSIDER
+    box = opening_box(db_session, world, ticket)
+    assert box.forward.header.startswith("From Ivan") and "Alan" not in box.forward.header
+    assert "The printer is jammed." in box.forward.original
+
+
+def test_a_signature_picture_only_the_ignored_lines_point_at_is_not_listed_under_the_message(db_session, world, titled, tmp_path):
+    ticket = send(db_session, nest((named(INSIDER), "The printer is jammed. [cid:screen.png@01DB1]"), above_first=SIGNATURE))
+    message = box_message = opening_box(db_session, world, ticket).message
+    store = LocalStorage(tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + bytes(6000)
+    for name in ("image001.jpg", "screen.png"):
+        store_attachment(db_session, store, ticket=ticket, filename=name, data=png + name.encode(), message=message, inline=True)
+    db_session.commit()
+    box = opening_box(db_session, world, ticket)
+    assert [f.filename for f in box.files] == ["screen.png"]  # the logo stays in the Attachments box (ticket_files), not under the message
+    assert box_message.id == box.message.id

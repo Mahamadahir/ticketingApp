@@ -35,6 +35,7 @@ from app.models import (
     TeamsPost,
     Ticket,
     TicketEvent,
+    TicketFollower,
     User,
     UserRole,
 )
@@ -112,6 +113,8 @@ def events_of(db, ticket, kind):
 
 def test_the_thread_is_newest_first(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
+    db_session.add(TicketFollower(ticket_id=ticket.id, email="fred@example.com"))
+    db_session.commit()
     add(db_session, ticket, "First words", MessageDirection.INBOUND, minutes_ago=30, channel=EMAIL)
     add(db_session, ticket, "Middle words", MessageDirection.OUTBOUND, minutes_ago=20, channel=EMAIL)
     add(db_session, ticket, "Last words", MessageDirection.INBOUND, minutes_ago=10, channel=EMAIL)
@@ -298,6 +301,46 @@ def test_only_a_requesters_emailed_reply_is_split(client, db_session):
     add(db_session, ticket, GMAIL, MessageDirection.OUTBOUND, minutes_ago=5, channel=EMAIL)
     add(db_session, ticket, GMAIL.replace("fixed it", "noted"), MessageDirection.INTERNAL, minutes_ago=4, channel=AGENT)
     assert "Show quoted text" not in thread_html(client, ticket)
+
+
+FORWARDED = (
+    "Bea Agent\nIT Support Analyst\nTel: 020 7000 0000\n\n________________________________\nFrom: Sophie Smith <sophie@corp.example>\n"
+    "Sent: Wednesday, 2 December 2026 09:10\nTo: Brandon Bell <brandon@corp.example>\nCc: Cara Cole <cara@corp.example>\n"
+    "Subject: Printer jam\n\nThe printer on floor 3 is jammed again."
+)
+
+
+def test_the_message_a_forward_opened_the_ticket_with_shows_its_original_open_and_names_the_forwarder(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)
+    add(db_session, ticket, FORWARDED, MessageDirection.INBOUND, channel=EMAIL, sender="Bea Agent <bea@example.com>", forward_block=0)
+    box = next(b for b in boxes(thread_html(client, ticket)) if "The printer on floor 3" in b)
+    assert "Forwarded by Bea Agent by email" in box and "Follower replied" not in box and "Raised by email" not in box
+    assert "From Sophie Smith · Wednesday, 2 December 2026 09:10 · To: Brandon Bell · Cc: Cara Cole" in box
+    assert "Forwarded with no message" in box and "Show what was above" in box and "Show quoted text" not in box
+    assert box.index("Forwarded with no message") < box.index("The printer on floor 3") and "sophie@corp.example" not in box
+    assert box.index("Show what was above") < box.index("The printer on floor 3")  # the fold holds only the signature
+    folded = box.split("<details")[1].split("</details>")[0]
+    assert "IT Support Analyst" in folded and "The printer on floor 3" not in folded
+
+
+def test_a_forwarder_who_wrote_something_is_shown_with_wrote_and_nothing_is_folded(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)
+    add(
+        db_session, ticket, "Can you sort this please\n\n" + FORWARDED, MessageDirection.INBOUND, channel=EMAIL,
+        sender="Bea Agent <bea@example.com>", forward_block=0, forward_wrote=True,
+    )
+    box = next(b for b in boxes(thread_html(client, ticket)) if "The printer on floor 3" in b)
+    assert "Bea Agent wrote:" in box and "Can you sort this please" in box and "<details" not in box and "Forwarded with no message" not in box
+
+
+def test_other_inbound_messages_keep_their_titles_and_the_fold(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)
+    add(db_session, ticket, "First words", MessageDirection.INBOUND, minutes_ago=9, channel=EMAIL, sender="Ann Able <me@example.com>")
+    add(db_session, ticket, GMAIL, MessageDirection.INBOUND, minutes_ago=5, channel=EMAIL, sender="Ann Able <me@example.com>")
+    add(db_session, ticket, GMAIL, MessageDirection.INBOUND, minutes_ago=2, channel=EMAIL, sender="fred@example.com")
+    html = thread_html(client, ticket)
+    assert "Raised by email" in html and "Replied by email" in html and "Follower replied by email" in html
+    assert "Forwarded by" not in html and html.count("Show quoted text") == 2
 
 
 # ---- The ... menu on a note --------------------------------------------------------------------------------------
