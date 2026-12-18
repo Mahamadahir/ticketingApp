@@ -119,7 +119,7 @@ def markdown_lines(text: str) -> str:
     """Text with its line breaks kept: markdown joins single newlines, so each becomes a hard break (two spaces and a
     newline); a blank line stays a paragraph break."""
     paragraphs = re.split(r"\n\s*\n", text.replace("\r\n", "\n").replace("\r", "\n").strip("\n"))
-    return "\n\n".join("  \n".join(line.rstrip() for line in paragraph.split("\n")) for paragraph in paragraphs)
+    return "\n\n".join("  \n".join(line.strip() for line in paragraph.split("\n")) for paragraph in paragraphs)
 
 
 def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
@@ -461,7 +461,8 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
             conversation.service_url, conversation.conversation_id, card=started_card(f"{mail_reference(session, ticket)} · {thread_subject(session, ticket)}\n\n{put_links_in(session, ticket, message.body)}", ticket),
             ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
         )
-    header = f"**{mail_reference(session, ticket)} · {escape_markdown(' '.join(thread_subject(session, ticket).split()))}**"
+    subject = escape_markdown(" ".join(thread_subject(session, ticket).split()))
+    header = f"**{mail_reference(session, ticket)}" + (f" · {subject}" if subject else "") + "**"
     return BotDelivery(
         conversation.service_url, conversation.conversation_id, text=f"{header}\n\n{markdown_body(session, ticket, message.body)}{footer}", markdown=True,
         ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,

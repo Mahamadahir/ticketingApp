@@ -1297,3 +1297,9 @@ def test_no_database_transaction_is_held_open_while_files_download(public, db_se
     monkeypatch.setattr(bot_connector, "fetch_file", watching)
     say(public, "See the report", attachments=[file_info()])
     assert idle == [0] and len(db_session.exec(select(Attachment)).all()) == 1
+
+
+def test_indented_lines_do_not_become_a_code_block(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Steps:\n    one\n\ttwo")
+    assert "Steps:  \none  \ntwo" in delivery.text  # no leading spaces: four of them would make a code block
+    assert teams.markdown_lines("a\n  b") == "a  \nb"
