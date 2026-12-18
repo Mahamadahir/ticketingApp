@@ -250,7 +250,7 @@ def requester_text(message) -> str:
     if message.forward_block is None or (message.forward_block == 0 and not message.forward_agent):
         return message.body
     cut = original_text(message)
-    return message.body if cut is None else cut
+    return "" if cut is None else cut  # never fails open: a body that no longer reads as the decided chain shows the requester nothing of the agents' words
 
 
 @dataclass

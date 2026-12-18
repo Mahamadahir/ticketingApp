@@ -476,12 +476,13 @@ def test_a_two_agent_chain_shows_the_requester_only_their_original(client, db_se
     assert forwards.requester_text(ticket.messages[0]).strip() == ORIGINAL
 
 
-def test_the_cut_is_whole_for_block_zero_with_no_agent_and_for_anything_unreadable(db_session, world):
+def test_the_cut_is_whole_for_block_zero_with_no_agent_and_empty_for_anything_unreadable(db_session, world):
     # The cut is on the stored message: block 0 and no agent flag is whole; an agent flag or a later block is cut.
     whole = Message(body="hello", forward_block=0, forward_agent=False)
     assert forwards.requester_text(whole) == "hello"
     assert forwards.requester_text(Message(body="hello")) == "hello"
-    assert forwards.requester_text(Message(body="not a forward at all", forward_block=1)) == "not a forward at all"  # unreadable: left as is
+    assert forwards.requester_text(Message(body="not a forward at all", forward_block=1)) == ""  # unreadable but cut: nothing, never the whole body
+    assert forwards.requester_text(Message(body="agent words", forward_block=0, forward_agent=True)) == ""
 
 
 def test_an_opening_forward_cut_for_the_requester_is_never_the_message_a_reply_quotes(client, db_session, world, titled):
