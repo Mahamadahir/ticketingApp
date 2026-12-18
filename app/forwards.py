@@ -30,6 +30,14 @@ rules (27 Nov 2026) and returns who is the requester and who follows; app/inboun
   address can be found, or it is the shared mailbox, the MSP or a never-follow address, the forwarder stays the requester and
   the event says why.
 
+The ticket page (app/thread.py) shows the opening message as a forward (#531): `ForwardDecision.block_index` (the requester's block) and
+`forwarder_wrote` are stored on that message by ingest (`Message.forward_block`, `forward_wrote`), and each `ForwardParts` carries the
+block's To and Cc and where its header ends.
+
+What the requester reads of that message (#535) is `requester_text`: when the forward came through agents (the requester's block is not the
+first, or the outer forwarder is an agent: `Message.forward_agent`) only their own block's original, `original_text`, the same cut the
+agent page shows open; an agent's words above the forward are the internal note (`Message.forward_noted`, so the box shows a muted line).
+
 Nothing here writes; it only reads the mail and the directory. Only the real text of Graph forwards is unproved: the staging
 checklist in docs/build-plan.md.
 """
@@ -64,6 +72,7 @@ _BLOCK_LINES = 8  # how far below the marker the From: line may sit
 
 _SENT_LINE = re.compile(r"^\s*\**(?:Sent|Date)\**\s*:\s*(.*\S)\s*$", re.IGNORECASE)
 _SUBJECT_LINE = re.compile(r"^\s*\**Subject\**\s*:\s*(.*\S)\s*$", re.IGNORECASE)
+_RECIPIENT_LINE = re.compile(r"^\s*\**(To|Cc)\**\s*:\s*(.*\S)?\s*$", re.IGNORECASE)
 _HEADER_LINE = re.compile(r"^\s*\**(From|Sent|Date|To|Cc|Subject)\**\s*:", re.IGNORECASE)
 _MONTHS = {m: n for n, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
 _TIME = re.compile(r"\b(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*([AaPp])\.?[Mm]\.?)?")
@@ -79,6 +88,9 @@ class ForwardParts:
     from_text: str  # the block's From: line, after "From:"
     sent: str = ""  # the block's Sent: (or Date:) line, after the label ("" when there is none)
     subject: str = ""  # the block's Subject: line, after the label
+    to: str = ""  # the block's To: line (a wrapped list joined), after the label ("" when there is none)
+    cc: str = ""  # the block's Cc: line, likewise
+    body_from: int = 0  # the index of the first line below the block's header: where the forwarded mail's own text begins
 
 
 def read_sent(text: str) -> Optional[str]:
@@ -142,6 +154,8 @@ def _block_at(lines: list[str], offset: int) -> Optional[tuple[ForwardParts, int
         found = _FROM_LINE.match(lines[at])
         if found:
             sent = subject = ""
+            recipient_values = {"to": "", "cc": ""}
+            last_recipient = ""
             end = min(at + 1 + _BLOCK_TAIL, len(lines))
             recipients = False  # the last header line was a To: or Cc: line, which may wrap onto the next line
             for k in range(at + 1, end):
@@ -149,6 +163,11 @@ def _block_at(lines: list[str], offset: int) -> Optional[tuple[ForwardParts, int
                 header = _HEADER_LINE.match(tail)
                 if header:
                     recipients = header.group(1).lower() in ("to", "cc")
+                    if recipients and (r := _RECIPIENT_LINE.match(tail)):
+                        last_recipient = r.group(1).lower()
+                        recipient_values[last_recipient] = (r.group(2) or "").strip()
+                elif recipients and tail.strip() and _WRAPPED_ADDRESSES.search(tail) and last_recipient:
+                    recipient_values[last_recipient] = f"{recipient_values[last_recipient]} {tail.strip()}".strip()
                 if not sent and (m := _SENT_LINE.match(tail)):
                     sent = m.group(1)
                 elif not subject and (m := _SUBJECT_LINE.match(tail)):
@@ -159,7 +178,10 @@ def _block_at(lines: list[str], offset: int) -> Optional[tuple[ForwardParts, int
                 elif not tail.strip():
                     recipients = False
             above = "\n".join(line for line in lines[offset:cut] if not _RULE_LINE.match(line)).strip()
-            return ForwardParts(above=above, from_text=found.group(1), sent=sent, subject=subject), end
+            return ForwardParts(
+                above=above, from_text=found.group(1), sent=sent, subject=subject, to=recipient_values["to"], cc=recipient_values["cc"],
+                body_from=end,
+            ), end
     return None
 
 
@@ -210,6 +232,27 @@ def is_forward_message(session: Session, ticket, message) -> bool:
     ).first() is not None
 
 
+def original_text(message) -> Optional[str]:
+    """The forwarded mail of the requester's block, from its header down (#531, #535), or None when the message is not a forward
+    that ingest decided or its text no longer reads as one. The one cut the agent page and everything the requester sees share."""
+    if message.forward_block is None:
+        return None
+    chain, _ = read_chain("FW:", message.body)  # the ticket was opened by a forward: the subject was checked then
+    if message.forward_block >= len(chain):
+        return None
+    return "\n".join(lines_of(message.body)[chain[message.forward_block].body_from:]).strip("\n")
+
+
+def requester_text(message) -> str:
+    """What the requester may read of `message` (#535). An opening forward that came through agents (the requester's block is not the
+    first, or the outer forwarder is an agent) is cut to their own block's original text: their email, without an agent's words, an
+    agent's signature or the agents' forward headers. A requester who forwarded their own email, and any other message, whole."""
+    if message.forward_block is None or (message.forward_block == 0 and not message.forward_agent):
+        return message.body
+    cut = original_text(message)
+    return "" if cut is None else cut  # never fails open: a body that no longer reads as the decided chain shows the requester nothing of the agents' words
+
+
 @dataclass
 class ForwardNote:
     """What an agent in a forwarded chain wrote above a block (#523): kept on the ticket as an internal note, never emailed."""
@@ -232,6 +275,15 @@ class ForwardDecision:
     # An agent's "Resolved - category" forward (#415, app/logged_resolved.py): the ticket is triaged, assigned and resolved at once and
     # nobody is emailed. None for every other forward.
     logged: Optional["logged_resolved.LoggedResolved"] = None
+    # How the message that opens the ticket is shown (#531): the position in the chain of the requester's block (the one `decide` chose;
+    # the first block when the forwarder is the requester), and whether the forwarder wrote anything above it. None when the forward's
+    # senders could not be read, so the message is shown as any mail.
+    block_index: Optional[int] = None
+    forwarder_wrote: bool = False
+    # (#535) The forwarder is an agent and not the requester (the requester never sees their words or the header blocks above their own
+    # block), and their words were kept as an internal note (a logged job's words are its notes instead, so not this).
+    forwarder_agent: bool = False
+    forwarder_noted: bool = False
 
 
 def original_address(session: Session, from_text: str) -> tuple[Optional[str], str]:
@@ -432,6 +484,8 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
         return ForwardDecision(
             requester=senders[requester_at], followers=followers, notes=notes, applied=True, never_reply=True, fingerprint=fingerprint,
             logged=logged, detail=" ".join(x for x in (ignored.strip(), extra, chain_note.strip()) if x),
+            block_index=max(requester_at - 1, 0), forwarder_wrote=bool(first_words),
+            forwarder_agent=0 in agents and requester_at != 0,
         )
     passed = senders[1:requester_at] if requester_at > 1 else []
     head = f"Forwarded by {forwarder}"
@@ -452,6 +506,8 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
     return ForwardDecision(
         requester=senders[requester_at], followers=followers, notes=notes, applied=True, never_reply=True,
         empty=not any(w.text for w in judged), fingerprint=fingerprint,
+        block_index=max(requester_at - 1, 0), forwarder_wrote=bool(first_words),
+        forwarder_agent=0 in agents and requester_at != 0, forwarder_noted=0 in agents and requester_at != 0 and bool(first_words),
         detail=f"{head}{clause}{ignored}.{kept}{doubt}{chain_note}",
     )
 

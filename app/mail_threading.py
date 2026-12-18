@@ -33,6 +33,7 @@ from typing import Optional
 from sqlmodel import Session, or_, select
 
 from app import outbox
+from app.forwards import requester_text
 from app.identity import addresses_of
 from app.models import InboundMail, Message, MessageDirection, MessageVisibility, OutboundEmail, Ticket
 from app.subscriptions import parse_graph_time
@@ -117,7 +118,8 @@ def reply_target(session: Session, row: OutboundEmail, recipients: list[str]) ->
             Message.deleted_at.is_(None),
         )
     ).all():
-        if mail.graph_message_id:
+        if mail.graph_message_id and requester_text(message) == message.body:
+            # An opening forward cut for the requester (#535) is never quoted to them: Graph would quote the whole forward, the agents' words included.
             candidates.append((_aware(mail.received_at or mail.created_at), mail.graph_message_id, _addresses(mail.sender, mail.to_addresses, mail.cc_addresses)))
     # What this app sent about it, once Sent Items has told us the id.
     for sent in session.exec(

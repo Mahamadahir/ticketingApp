@@ -814,6 +814,10 @@ def ingest_mail(
         session, new, sender=sender, body=_body_of(mail, opening=True), author_id=author_id, action="created_by_email",
         channel=EMAIL, graph_message_id=mail.graph_message_id,
     )
+    if forward is not None and forward.block_index is not None:
+        message.forward_block, message.forward_wrote = forward.block_index, forward.forwarder_wrote  # how the thread shows it (#531)
+        message.forward_agent, message.forward_noted = forward.forwarder_agent, forward.forwarder_noted  # and what the requester sees (#535)
+        session.add(message)
     if forward is not None:
         # What agents in a forwarded chain wrote above it (#523): an internal note each, naming the agent, never emailed. A system note
         # (no author): the agent never wrote it in the app, so it is not their work in the activity feed.
