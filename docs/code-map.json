@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/b531f0a2c7d4_message_forward_display.py",
+        "revision": "b531f0a2c7d4"
+      },
+      {
         "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
         "revision": "d7b2e4a9c316"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/dd2cbc772264_request_icons.py",
         "revision": "dd2cbc772264"
-      },
-      {
-        "file": "migrations/versions/b3f9d1a6e824_problem_next_review_date.py",
-        "revision": "b3f9d1a6e824"
       }
     ],
-    "count": 103,
+    "count": 104,
     "heads": [
       {
-        "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
-        "revision": "d7b2e4a9c316"
+        "file": "migrations/versions/b531f0a2c7d4_message_forward_display.py",
+        "revision": "b531f0a2c7d4"
       }
     ]
   },
@@ -668,6 +668,7 @@
         "tests/test_anonymisation.py",
         "tests/test_attach_control.py",
         "tests/test_attachments.py",
+        "tests/test_forward_chains.py",
         "tests/test_inbound_mail.py",
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
@@ -1886,7 +1887,8 @@
       "imported_by": [
         "app.inbound",
         "app.logged_resolved",
-        "app.mail"
+        "app.mail",
+        "app.thread"
       ],
       "imports": [
         "app.config",
@@ -3073,6 +3075,7 @@
         "tests/test_email_reactions.py",
         "tests/test_escalation_tidy.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_inbound_mail.py",
         "tests/test_mail_threading.py",
@@ -8116,6 +8119,7 @@
         "tests/test_attach_control.py",
         "tests/test_attachments.py",
         "tests/test_card_refusals.py",
+        "tests/test_forward_chains.py",
         "tests/test_inbound_mail.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
@@ -8901,17 +8905,20 @@
     {
       "classes": [
         "Box",
+        "ForwardView",
         "Names",
         "ReactionLine"
       ],
       "file": "app/thread.py",
       "functions": [
-        "build_thread"
+        "build_thread",
+        "forward_view"
       ],
       "imported_by": [
         "app.routers.tickets"
       ],
       "imports": [
+        "app.forwards",
         "app.messages",
         "app.models",
         "app.quoted_text",
@@ -8925,6 +8932,7 @@
       "summary": "The activity thread of the agent ticket page (#255): the boxes, newest first.",
       "tables": [],
       "tests": [
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_sr_no_priority.py",
         "tests/test_ticket_thread.py"
@@ -9470,6 +9478,7 @@
         "tests/test_access_context.py",
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",

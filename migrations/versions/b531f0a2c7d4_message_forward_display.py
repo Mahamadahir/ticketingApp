@@ -1,7 +1,7 @@
 """messages: how a forward that opened a ticket is shown (#531)
 
 Revision ID: b531f0a2c7d4
-Revises: a491c7e5b3d2
+Revises: d7b2e4a9c316
 Create Date: 2026-12-18 12:00:00.000000
 
 Two small facts about the message a forward opened a ticket with, written once by ingest (app/inbound.py) from the forward decision
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b531f0a2c7d4'
-down_revision: Union[str, Sequence[str], None] = 'a491c7e5b3d2'
+down_revision: Union[str, Sequence[str], None] = 'd7b2e4a9c316'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
