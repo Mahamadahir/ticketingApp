@@ -265,6 +265,7 @@ def test_the_hourly_limit_applies_to_the_invoking_agent(public, agent, ann, db_s
     submit(public, message=payload(id="1"))
     submit(public, message=payload(id="2"))
     assert "logged a lot of tickets" in refusal(submit(public, message=payload(id="3")))
+    assert "logged a lot of tickets" in refusal(fetch(public, message=payload(id="4")))  # no form to fill in only to be refused
     assert len(tickets(db_session)) == 2
 
 

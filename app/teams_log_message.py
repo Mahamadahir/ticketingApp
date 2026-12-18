@@ -46,7 +46,7 @@ from app.rate_limit import TEAMS_PERSON
 from app.reply_channel import TEAMS_CHANNEL
 from app.settings_store import TEAMS_MAX_PER_PERSON_HOUR, count_setting
 from app.teams import AUDIENCE_AGENT, MARKDOWN_CHARACTERS, can_message_requester, link_for
-from app.teams_bot import Handled, _sub, _text
+from app.teams_bot import FETCH_TASK, Handled, _sub, _text
 from app.teams_conversations import conversation_ref, reference_for
 from app.teams_intake import TICKET_CREATED, _claim, requester_of
 from app.ticket_service import record_event
@@ -54,9 +54,6 @@ from app.visibility import ASSIGNEE_ROLES
 
 log = logging.getLogger("app.teams_bot")
 
-FETCH_TASK = "composeExtension/fetchTask"
-SUBMIT_ACTION = "composeExtension/submitAction"
-INVOKES = (FETCH_TASK, SUBMIT_ACTION)
 COMMAND_ID = "logAsTicket"
 EVENT_LOGGED = "logged_from_teams_message"  # on the ticket, by the agent; the hourly limit counts these
 CARD = "application/vnd.microsoft.card.adaptive"
@@ -267,12 +264,16 @@ def _already(session: Session, source: _Source) -> Optional[Ticket]:
     return session.get(Ticket, row.ticket_id) if row is not None and row.ticket_id is not None else None
 
 
-def _logged_this_hour(session: Session, agent: User, now: datetime) -> int:
-    return session.exec(
+def _check_hourly_cap(session: Session, agent: User, now: datetime) -> None:
+    """Refuses when the agent has logged as many tickets this hour as one person may make (`teams_max_per_person_hour`)."""
+    logged = session.exec(
         select(func.count()).select_from(TicketEvent).where(
             TicketEvent.event_type == EVENT_LOGGED, TicketEvent.actor_email == agent.email, TicketEvent.created_at >= now - timedelta(hours=1),
         )
     ).one()
+    if logged >= count_setting(session, TEAMS_MAX_PER_PERSON_HOUR):
+        log.warning("Teams log as ticket: one agent's tickets set aside, too many in an hour")
+        raise _Refused(SLOW_DOWN)
 
 
 # ---- The two invokes ---------------------------------------------------------------------------------
@@ -285,9 +286,6 @@ def answer(session: Session, activity: dict) -> Optional[Handled]:
         return None
     try:
         agent = _agent(session, activity)
-        oid = normal_oid(_text(_sub(activity, "from", "aadObjectId"))) or ""
-        if TEAMS_PERSON.hit(oid) is not None:
-            return Handled(body=_task_message(SLOW_DOWN))
         if name == FETCH_TASK:
             return Handled(body=_open(session, activity, agent))
         return _submit(session, activity, agent)
@@ -307,6 +305,7 @@ def _open(session: Session, activity: dict, agent: User) -> dict:
     existing = _already(session, source)
     if existing is not None:
         return _result(existing, "Already logged as")
+    _check_hourly_cap(session, agent, datetime.now(timezone.utc))  # so the agent is not asked to fill in a form that will be refused
     known = person_for_object_id(session, source.author_oid)
     if known is not None and is_listed(session, known.email):
         raise _Refused(NEVER_FOLLOW)
@@ -321,14 +320,14 @@ def _submit(session: Session, activity: dict, agent: User) -> Optional[Handled]:
     data = data if isinstance(data, dict) else {}
     if _text(data.get("verb")) == "cancel":
         return None  # an empty answer closes the dialog
+    if TEAMS_PERSON.hit(normal_oid(_text(_sub(activity, "from", "aadObjectId"))) or "") is not None:
+        raise _Refused(SLOW_DOWN)  # a burst: the per-minute limit of the bot's other answers, counted for real submits only
     source = _checked(session, activity, agent)
     existing = _already(session, source)
     if existing is not None:
         return Handled(body=_result(existing, "Already logged as"))
     now = datetime.now(timezone.utc)
-    if _logged_this_hour(session, agent, now) >= count_setting(session, TEAMS_MAX_PER_PERSON_HOUR):
-        log.warning("Teams log as ticket: one agent's tickets set aside, too many in an hour")
-        raise _Refused(SLOW_DOWN)
+    _check_hourly_cap(session, agent, now)
     # Who wrote it: the author's own account (matched on the object id), or made as for their first message to the bot. The
     # lookup of an unknown person calls Teams, so it is done before the claim (no lock is held while Teams answers).
     asked = {"serviceUrl": _text(activity.get("serviceUrl")), "conversation": {"id": source.conversation_id.split(";", 1)[0]}, "from": {"id": source.author_oid, "name": source.author_name}}
