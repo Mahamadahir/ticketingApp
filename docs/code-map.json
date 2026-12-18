@@ -41,7 +41,7 @@
       "name": "scheduled-jobs"
     },
     {
-      "every": "TEAMS_POSTS_EVERY_SECONDS",
+      "every": "TEAMS_COPIES_EVERY_SECONDS",
       "function": "teams_copies",
       "name": "teams-copies"
     },
@@ -8622,6 +8622,7 @@
         "clean_body_of",
         "is_mailbox_request",
         "load_files",
+        "offer_window_days",
         "offered_files",
         "plan_for",
         "requester_of",

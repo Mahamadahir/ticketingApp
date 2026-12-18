@@ -272,14 +272,14 @@ def test_a_process_that_cannot_send_says_so_when_posts_are_waiting(client, db_se
     assert "TEAMS_NEW_TICKET_WEBHOOK_URL is not set" in caplog.text
 
 
-def test_the_worker_runs_the_teams_job_every_minute_and_it_sends_what_is_waiting(
+def test_the_worker_runs_the_teams_job_every_15_seconds_and_it_sends_what_is_waiting(
     client, db_session, teams_on, monkeypatch
 ):
     from app import teams
     from app.jobs import JOBS
 
     [job] = [j for j in JOBS if j.name == "teams-posts"]
-    assert job.every_seconds == 60
+    assert job.every_seconds == 15
     new_ticket(db_session, "Waiting for the worker")
     sender = Sender()
     monkeypatch.setattr(teams, "post_card", sender)
@@ -289,6 +289,13 @@ def test_the_worker_runs_the_teams_job_every_minute_and_it_sends_what_is_waiting
 
     assert len(sender.sent) == 1 and "Waiting for the worker" in str(sender.sent[0])
     assert posts(db_session)[0].sent_at is not None
+
+
+def test_the_teams_copies_job_still_runs_every_minute():
+    from app.jobs import JOBS
+
+    [job] = [j for j in JOBS if j.name == "teams-copies"]
+    assert job.every_seconds == 60
 
 
 def test_a_kind_of_post_is_sent_by_its_builder(client, db_session, teams_on, monkeypatch):

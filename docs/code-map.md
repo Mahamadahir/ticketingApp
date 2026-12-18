@@ -374,7 +374,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 | `presence` | `CHECK_EVERY_SECONDS` | `presence` |
 | `requester-time-zones` | `TIME_ZONES_EVERY_SECONDS` | `requester_time_zones` |
 | `scheduled-jobs` | `TICK_EVERY_SECONDS` | `scheduled_jobs_tick` |
-| `teams-copies` | `TEAMS_POSTS_EVERY_SECONDS` | `teams_copies` |
+| `teams-copies` | `TEAMS_COPIES_EVERY_SECONDS` | `teams_copies` |
 | `teams-posts` | `TEAMS_POSTS_EVERY_SECONDS` | `teams_posts` |
 
 ## Settings (`app/config.py`)
@@ -1901,7 +1901,7 @@ Ticket intake from Teams (phase 8D): a person messages the bot and a ticket is r
 File: `app/teams_intake.py`
 
 - Classes: `Plan`, `Result`
-- Functions: `act`, `activity_key`, `answer`, `answer_card`, `clean_body_of`, `is_mailbox_request`, `load_files`, `offered_files`, `plan_for`, `requester_of`, `teams_tickets`
+- Functions: `act`, `activity_key`, `answer`, `answer_card`, `clean_body_of`, `is_mailbox_request`, `load_files`, `offer_window_days`, `offered_files`, `plan_for`, `requester_of`, `teams_tickets`
 - Imports: `app.attachments`, `app.audit`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.config`, `app.database`, `app.email_templates`, `app.follower_updates`, `app.followers`, `app.forms`, `app.identity`, `app.intake`, `app.models`, `app.outbox`, `app.person_data`, `app.rate_limit`, `app.reactions`, `app.reply_channel`, `app.settings_store`, `app.storage`, `app.teams_approvals`, `app.teams_bot`, `app.teams_conversations`, `app.teams_mailbox`, `app.teams_pending`, `app.thanks_rules`, `app.ticket_service`
 - Imported by: `app.teams_bot`, `app.teams_log_message`, `app.teams_mailbox`
 - Tests: `test_schema_values.py`, `test_teams_followups.py`, `test_teams_intake.py`
