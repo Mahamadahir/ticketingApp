@@ -43,6 +43,7 @@ RETRY_WAITS_SECONDS = (1.0, 3.0)
 MAX_RETRY_AFTER_SECONDS = 5.0
 TOKEN_EARLY_SECONDS = 300  # renew this long before the token runs out
 TEXT_FORMAT = "plain"
+MARKDOWN_FORMAT = "markdown"  # only for a message built to be markdown (an agent's reply to a requester, #549)
 
 
 @dataclass(frozen=True)
@@ -189,8 +190,8 @@ def send(ref: ConversationRef, activity: dict) -> Optional[str]:
     return result.get("id") if isinstance(result, dict) else None
 
 
-def send_text(ref: ConversationRef, text: str) -> Optional[str]:
-    return send(ref, {"type": "message", "text": text, "textFormat": TEXT_FORMAT})
+def send_text(ref: ConversationRef, text: str, markdown: bool = False) -> Optional[str]:
+    return send(ref, {"type": "message", "text": text, "textFormat": MARKDOWN_FORMAT if markdown else TEXT_FORMAT})
 
 
 def send_card(ref: ConversationRef, card: dict) -> Optional[str]:

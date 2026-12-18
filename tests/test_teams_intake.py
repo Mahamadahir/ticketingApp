@@ -3,6 +3,7 @@ endpoint; tickets, replies, files and agent replies go through the real code. Th
 test_teams_bot.py, and the file download is replaced where a test needs a file. Nothing here touches the network."""
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -531,6 +532,98 @@ def triaged(db_session, ticket):
     return ticket
 
 
+def reply_text(public, db_session, body, status=None, subject="Printer is jammed"):
+    """The text a reply with this body sends to the requester in Teams, and its delivery."""
+    say(public, subject)
+    ticket = triaged(db_session, tickets(db_session)[0])
+    if status is not None:
+        ticket.status = status
+        db_session.add(ticket)
+        db_session.commit()
+    messages.email_requester(db_session, ticket, an_agent(db_session), body)
+    db_session.commit()
+    sent = Sent()
+    assert sent.deliver(db_session) == (1, 0)
+    return sent.direct[0], ticket
+
+
+def test_a_reply_is_a_markdown_message_with_a_bold_header_and_no_email_subject_or_raw_address(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Please power it off and on")
+    assert delivery.markdown is True
+    assert delivery.text.startswith(f"**{ticket.reference} · Printer is jammed**\n\nPlease power it off and on")
+    assert f"[{ticket.reference}]" not in delivery.text and "portal: https" not in delivery.text
+    assert delivery.text.endswith(f"[Open in the portal](https://tickets.example.org/portal/{ticket.number})")
+
+
+def test_the_reply_goes_out_with_text_format_markdown_and_other_texts_stay_plain(connector):
+    bot_connector.send_text(bot_connector.ConversationRef(SERVICE, "a:conv-1"), "**x**", markdown=True)
+    assert connector.body()["textFormat"] == "markdown"
+    bot_connector.send_text(bot_connector.ConversationRef(SERVICE, "a:conv-1"), "**x**")
+    assert connector.body()["textFormat"] == "plain"
+    assert teams.BotDelivery("s", "c", text="x").markdown is False
+
+
+def test_markdown_in_the_agents_words_and_subject_shows_as_typed(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "Try *this* or [click](https://evil.example) or # not a heading", subject="Fix [x](https://evil.example)")
+    assert "Try \\*this\\* or \\[click\\]\\(https://evil\\.example\\) or \\# not a heading" in delivery.text
+    assert "\\[x\\]\\(https://evil\\.example\\)**" in delivery.text.split("\n")[0]
+    assert "[click](" not in delivery.text and "[x](" not in delivery.text
+
+
+def test_line_breaks_in_the_agents_words_are_kept_as_hard_breaks(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "Line one\nLine two\n\nNew paragraph\nlast")
+    assert "Line one  \nLine two\n\nNew paragraph  \nlast" in delivery.text
+
+
+def test_a_long_reply_is_not_cut_short(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "word " * 300)
+    assert delivery.text.count("word") == 300
+
+
+def test_nothing_is_added_to_the_agents_words_no_greeting_or_signature(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Just this")
+    assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nJust this\n\n[Open in the portal](https://tickets.example.org/portal/{ticket.number})"
+
+
+def test_the_feedback_and_reopen_links_stay_working_links(public, db_session, ann, dev_mail):
+    from app.action_links import FEEDBACK_MARKER, REOPEN_MARKER
+
+    delivery, _ = reply_text(
+        public, db_session, f"Fixed. Rate it {FEEDBACK_MARKER}\nOr {REOPEN_MARKER}", status=TicketStatus.RESOLVED,
+    )
+    assert re.search(r"Rate it \[Give feedback\]\(https://tickets\.example\.org/feedback/[\w-]+\)", delivery.text)
+    assert re.search(r"Or \[Reopen this request\]\(https://tickets\.example\.org/reopen/[\w-]+\)", delivery.text)
+    assert "(your personal" not in delivery.text
+
+
+def test_files_are_named_escaped_and_linked_and_more_than_the_limit_are_counted(public, db_session, ann, dev_mail, tmp_path, monkeypatch):
+    from app.attachments import NewFile
+    from app.main import app as web_app
+    from app.storage import get_storage
+
+    storage = LocalStorage(tmp_path)
+    web_app.dependency_overrides[get_storage] = lambda: storage
+    try:
+        say(public, "Printer is jammed")
+        ticket = triaged(db_session, tickets(db_session)[0])
+        files = [NewFile(f"a_{i}.pdf", b"%PDF-1.4 " + str(i).encode()) for i in range(7)]
+        messages.email_requester(db_session, ticket, an_agent(db_session), "See files", files=files, storage=storage)
+        db_session.commit()
+    finally:
+        web_app.dependency_overrides.pop(get_storage, None)
+    sent = Sent()
+    sent.deliver(db_session)
+    text = sent.direct[0].text
+    assert "Files: a\\_0\\.pdf, a\\_1\\.pdf, a\\_2\\.pdf, a\\_3\\.pdf, a\\_4\\.pdf and 2 more. [Open them in the portal](" in text
+    assert "a\\_5" not in text and "Open in the portal" not in text
+
+
+def test_with_no_web_address_there_is_no_portal_line(public, db_session, ann, dev_mail, monkeypatch):
+    monkeypatch.setattr(settings, "public_base_url", "")
+    delivery, ticket = reply_text(public, db_session, "Words")
+    assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nWords"
+
+
 def test_an_agents_email_to_a_teams_requester_goes_to_teams_and_by_email_and_is_the_first_response(public, db_session, ann, dev_mail):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
@@ -546,12 +639,13 @@ def test_an_agents_email_to_a_teams_requester_goes_to_teams_and_by_email_and_is_
     assert sent.deliver(db_session) == (1, 0)
     [delivery] = sent.direct
     assert (delivery.service_url, delivery.conversation_id, delivery.card) == (SERVICE, "a:conv-1", None)
-    assert delivery.text == f"[{ticket.reference}] Printer is jammed\n\nPlease power it off and on\n\nOpen in the portal: https://tickets.example.org/portal/{ticket.number}"
+    assert delivery.markdown is True
+    assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nPlease power it off and on\n\n[Open in the portal](https://tickets.example.org/portal/{ticket.number})"
     assert db_session.get(Ticket, ticket.id).first_responded_at is not None
     assert db_session.exec(select(TeamsPost)).one().sent_at is not None
 
 
-def test_the_text_is_sent_as_a_plain_message_into_the_persons_chat(public, connector, db_session, ann, dev_mail):
+def test_the_reply_is_sent_as_an_escaped_markdown_message_into_the_persons_chat(public, connector, db_session, ann, dev_mail):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
     messages.email_requester(db_session, ticket, an_agent(db_session), "See *this* [link](https://x.example)")
@@ -563,7 +657,7 @@ def test_the_text_is_sent_as_a_plain_message_into_the_persons_chat(public, conne
     request = connector.requests[0]
     assert str(request.url) == "https://smba.example.net/emea/v3/conversations/a%3Aconv-1/activities"
     body = json.loads(request.content)
-    assert body["textFormat"] == "plain" and "See *this* [link](https://x.example)" in body["text"]
+    assert body["textFormat"] == "markdown" and "See \\*this\\* \\[link\\]\\(https://x\\.example\\)" in body["text"]
 
 
 def test_with_mail_off_the_teams_message_still_goes(public, db_session, ann):
@@ -1203,3 +1297,9 @@ def test_no_database_transaction_is_held_open_while_files_download(public, db_se
     monkeypatch.setattr(bot_connector, "fetch_file", watching)
     say(public, "See the report", attachments=[file_info()])
     assert idle == [0] and len(db_session.exec(select(Attachment)).all()) == 1
+
+
+def test_indented_lines_do_not_become_a_code_block(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Steps:\n    one\n\ttwo")
+    assert "Steps:  \none  \ntwo" in delivery.text  # no leading spaces: four of them would make a code block
+    assert teams.markdown_lines("a\n  b") == "a  \nb"
