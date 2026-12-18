@@ -77,7 +77,15 @@ from app.audit import log_action
 from app.outbox import FOLLOWER_UPDATE
 from app.rate_limit import TEAMS_PERSON, TEAMS_PERSON_NOTICE
 from app.reply_channel import TEAMS_CHANNEL, is_the_requester
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, count_setting
+from app.settings_store import (
+    AUTO_CLOSE_AFTER_DAYS,
+    AUTO_CLOSE_ENABLED,
+    INBOUND_MAX_ATTACHMENTS,
+    TEAMS_MAX_PER_PERSON_HOUR,
+    TEAMS_OFFER_RESOLVED_DAYS,
+    count_setting,
+    get_flag,
+)
 from app.storage import Storage
 from app.teams_approvals import ACTION_NAME, card_response, message_response
 from app.teams_bot import Handled, _person, _sub, _text
@@ -211,23 +219,34 @@ def _over_limit(session: Session, person: User, now: datetime) -> bool:
 # ---- Which ticket --------------------------------------------------------------------------------------
 
 
-def teams_tickets(session: Session, person: User, resolved: bool = False) -> list[Ticket]:
+def teams_tickets(session: Session, person: User, resolved: bool = False, any_age: bool = False) -> list[Ticket]:
     """The one place that says which tickets the bot considers for a person: those where they are the requester (any address
     of theirs), whatever the source (email, portal or Teams), that are open (or, with `resolved`, Resolved), the most recently
     updated first. A ticket they only follow is not one of them, nor is a Closed one, nor a part of a split request or an
-    automatic sub-request (`split_from_id` set: not a conversation of its own)."""
+    automatic sub-request (`split_from_id` set: not a conversation of its own).
+
+    With `resolved`, only those resolved within `offer_window_days` (from `resolved_at`, which the auto-close job reads).
+    `any_age` lifts that for a message that names a ticket or presses a card button."""
     status = Ticket.status == TicketStatus.RESOLVED if resolved else Ticket.status.not_in(FINISHED_STATUSES)
-    return list(
-        session.exec(
-            select(Ticket)
-            .where(
-                Ticket.split_from_id.is_(None),
-                func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
-                status,
-            )
-            .order_by(Ticket.updated_at.desc(), Ticket.id.desc())
-        ).all()
-    )
+    conditions = [
+        Ticket.split_from_id.is_(None),
+        func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
+        status,
+    ]
+    if resolved and not any_age:
+        days = offer_window_days(session)
+        if days <= 0:
+            return []
+        # `resolved_at` is set by every move to Resolved; a row without one falls back to `updated_at` rather than vanishing.
+        conditions.append(func.coalesce(Ticket.resolved_at, Ticket.updated_at) >= datetime.now(timezone.utc) - timedelta(days=days))
+    return list(session.exec(select(Ticket).where(*conditions).order_by(Ticket.updated_at.desc(), Ticket.id.desc())).all())
+
+
+def offer_window_days(session: Session) -> int:
+    """How recently a Resolved request must have been resolved for the bot to offer it: the Teams setting, never more than
+    Auto-close's days when auto-close is on (a Resolved request older than that is closed anyway). 0 is never."""
+    days = count_setting(session, TEAMS_OFFER_RESOLVED_DAYS)
+    return min(days, count_setting(session, AUTO_CLOSE_AFTER_DAYS)) if get_flag(session, AUTO_CLOSE_ENABLED) else days
 
 
 NEW, REPLY, ASK, REFUSE = "new", "reply", "ask", "refuse"
@@ -255,7 +274,7 @@ def plan_for(session: Session, person: User, text: str, has_files: bool) -> Plan
         wanted = get_by_number(session, int(reference.partition("-")[2]))
         # Only a request the person could be asked about anyway (open, or Resolved), and theirs: for anything else the
         # answer is the same, so it tells them nothing about a ticket that is not theirs.
-        mine = next((t for t in teams_tickets(session, person) + teams_tickets(session, person, resolved=True) if wanted and t.id == wanted.id), None)
+        mine = next((t for t in teams_tickets(session, person) + teams_tickets(session, person, resolved=True, any_age=True) if wanted and t.id == wanted.id), None)
         if mine is None:
             return Plan(REFUSE, refusal=NOT_YOURS.format(reference=reference))
         if not rest and not has_files:
@@ -603,7 +622,7 @@ def answer_card(session: Session, activity: dict, storage: Optional[Storage] = N
         plan = None
         if verb == VERB_PICK:
             number = data.get("n")
-            candidates = teams_tickets(session, person) + teams_tickets(session, person, resolved=True)
+            candidates = teams_tickets(session, person) + teams_tickets(session, person, resolved=True, any_age=True)
             ticket = next((t for t in candidates if isinstance(number, int) and not isinstance(number, bool) and t.number == number), None)
             if ticket is None:
                 session.rollback()

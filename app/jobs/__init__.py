@@ -117,14 +117,15 @@ def mail_in(session: Session) -> None:
         process_notifications(session)
 
 
-TEAMS_POSTS_EVERY_SECONDS = 60
+TEAMS_POSTS_EVERY_SECONDS = 15  # Teams is a chat, so a queued post or reply should not wait a minute
+TEAMS_COPIES_EVERY_SECONDS = 60  # copies wait minutes for an unread bell, so more often gains nothing
 TIME_ZONES_EVERY_SECONDS = 300
 MAIL_OUT_EVERY_SECONDS = 30
 MAIL_IN_EVERY_SECONDS = 15
 
 JOBS: list[Job] = [
     Job("heartbeat", settings.worker_heartbeat_seconds, heartbeat),
-    Job("teams-copies", TEAMS_POSTS_EVERY_SECONDS, teams_copies),
+    Job("teams-copies", TEAMS_COPIES_EVERY_SECONDS, teams_copies),
     Job("teams-posts", TEAMS_POSTS_EVERY_SECONDS, teams_posts),
     Job("presence", CHECK_EVERY_SECONDS, presence),
     Job("requester-time-zones", TIME_ZONES_EVERY_SECONDS, requester_time_zones),
