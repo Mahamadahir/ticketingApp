@@ -76,11 +76,13 @@ def _stand_in_allowed() -> None:
 
 
 def _log_graph_failure(what: str, error: Exception) -> None:
+    """Logs the status and the kind of error, not the text: an httpx error carries the URL, which holds a person's id or search term."""
     status = getattr(getattr(error, "response", None), "status_code", None)
-    if status == 403:
-        log.warning("%s failed: Graph refused it (403). If the app reads the directory as its managed identity, check it has the User.Read.All grant: %s", what, error)
+    if status == 403 and settings.graph_directory_by_identity and not settings.graph_configured:
+        log.warning("%s failed: Graph refused it (403). The app's managed identity is probably missing the User.Read.All grant, or holds "
+                    "a token from before it was made (restart the revision)", what)
     else:
-        log.warning("%s failed: %s", what, error)
+        log.warning("%s failed: %s%s", what, type(error).__name__, f" (HTTP {status})" if status else "")
 
 
 def _raw_from_user(user: User) -> dict:

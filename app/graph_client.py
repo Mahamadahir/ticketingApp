@@ -149,7 +149,7 @@ class GraphClient:
             with _identity_lock:
                 self._identity_token, self._identity_expires_at = None, 0.0
             with _credential_lock:
-                _identity_credential = None  # the credential's own cache would hand back the same token
+                _identity_credential = None  # best effort: the identity endpoint may still serve its own cached, role-less token (see infra/README.md)
             response = attempt()
         return response
 

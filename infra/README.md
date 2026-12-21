@@ -397,6 +397,8 @@ $role  = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query "appRol
 az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$mi/appRoleAssignments" --body "@grant.json" --headers "Content-Type=application/json"
 ```
 
+A token issued before the grant carries no Graph roles and Azure may keep serving it for up to about 24 hours. The app drops its cached token on a 403 and asks once more, but that is best effort: after making the grant, **restart the public app's revision** so it asks for a new token (unproved until staging).
+
 Until it is made, Log as ticket answers "I could not look the author up in the directory just now" for anyone with no account, and
 the public app's log says the identity is probably missing the `User.Read.All` grant. Outside development the app never falls back
 to its local stand-in directory: with no secret and no managed-identity mode, the directory is simply unavailable.
