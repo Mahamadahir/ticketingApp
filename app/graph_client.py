@@ -130,10 +130,8 @@ class GraphClient:
         """The Authorization header for a directory read. The client secret when there is one (web, worker); otherwise, with
         GRAPH_DIRECTORY_IDENTITY=managedIdentity, the managed identity's token. Only `get_user` and `search_users` call this:
         every other call goes through `_get_access_token`, which needs the secret."""
-        if settings.graph_configured:
-            return self._authorized()
-        if not settings.graph_directory_by_identity:
-            raise RuntimeError("Graph is not configured for directory reads")
+        if settings.graph_configured or not settings.graph_directory_by_identity:
+            return self._authorized()  # as before: the secret's token (people_directory only asks when one of the two is set up)
         with _identity_lock:
             if self._identity_token is None or time.time() >= self._identity_expires_at - TOKEN_EARLY_SECONDS:
                 self._identity_token, self._identity_expires_at = managed_identity_token()
@@ -146,7 +144,7 @@ class GraphClient:
             return httpx.get(url, params=params, headers={**self._directory_headers(), **(extra_headers or {})}, timeout=15)
 
         response = attempt()
-        if response.status_code in (401, 403) and not settings.graph_configured:
+        if response.status_code in (401, 403) and settings.graph_directory_by_identity and not settings.graph_configured:
             global _identity_credential
             with _identity_lock:
                 self._identity_token, self._identity_expires_at = None, 0.0
