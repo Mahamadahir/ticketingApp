@@ -13,8 +13,8 @@ extension action commands", "Create and send dialogs", "Respond to the dialog su
 
 Rules (the owner's, 18 Dec 2026): agents only; the requester is the author, matched by Entra object id through
 `identity.person_for_object_id` (never a name or an address comparison), or, for someone who has never signed in, found in the
-directory by object id (Graph, `people_directory.resolve`) and made into an account as the admin people picker does; never a guest, another tenant, an application or bot, a never-follow address, or the agent's own
-message. Text only. The ticket is `source=teams` in New for triage; the agent follows it; a note becomes an internal note; the
+directory by object id (Graph, `people_directory.resolve`) and made into an account as the admin people picker does; never a guest, another tenant, an application or bot, or a never-follow address. An agent's own message is allowed (#553): they are the requester and not also a follower.
+Text only. The ticket is `source=teams` in New for triage; the agent follows it (not for their own message); a note becomes an internal note; the
 author gets the normal acknowledgement (Teams if they have the app, otherwise email). The same message in the same conversation
 is one ticket (a `TeamsIntake` row keyed on both). It works in personal chats, group chats and channels: nothing here looks at
 the conversation type. The author's last requester channel is not set: they did not write to us.
