@@ -368,7 +368,13 @@ Build the Teams app package with the application id (`python teams-app/build_pac
 default to `<base>/legal/privacy`, `<base>/legal/terms` and `<base>/portal`, and each can be set by hand), upload it in the Teams
 admin center (Manage apps) and install it for a test user. An app installed for people by an admin setup policy cannot be
 uninstalled by them (Microsoft's documentation); if someone removes it themselves, the next message to them is refused with a 403
-or 404 and the bot falls back to the channel mention, where that is switched on. The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
+or 404 and the bot falls back to the channel mention, where that is switched on. **Files sent to the bot (#540).** Microsoft Learn ("Send and receive files", "Authenticate bot file requests"): the bot's token for a
+file download must come from a managed identity, certificate or federated credential; a client secret is not supported for file
+tokens (HTTP 401 from 1 March 2027). So with `clientSecret` the bot cannot download files once that date passes (until then it uses
+the `tempauth` parameter on the address) and answers that the file was not kept; use `managedIdentity` for files. The package also
+needs the RSC permission `File.ReadSelected.User` from 15 January 2027 (`build_package.py --file-permission`; Teams refuses it
+before that date). See `docs/teams-setup.md`.
+The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
 and secret.
 
 ### Directory reads for Log as ticket (by hand)

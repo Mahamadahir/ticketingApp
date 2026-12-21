@@ -25,7 +25,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
 
@@ -120,6 +120,49 @@ class TokenCache:
 
 
 TOKENS = TokenCache()
+
+
+class FileTokenUnavailable(Exception):
+    """The bot cannot get the token Microsoft wants on a file download. The text is what to tell the person."""
+
+
+class FileTokens:
+    """The app-only token the bot sends on a file download (Microsoft Learn, "Send and receive files", "Authenticate bot file
+    requests"): requested for `https://<host of the file address>/.default`, one per host, from a managed identity (or a
+    certificate or federated credential, which this app does not use). A client secret does not work for it: from 1 March 2027
+    a file request with a secret-based token gets HTTP 401, so with TEAMS_BOT_CLIENT_SECRET set there is no file token. A
+    managed identity gets tokens only for its own tenant, so a file that belongs to another tenant has none either."""
+
+    def __init__(self) -> None:
+        self._tokens: dict[str, tuple[str, float]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, host: str, tenant_id: str = "") -> str:
+        if settings.teams_bot_client_secret:
+            raise FileTokenUnavailable("the bot's identity cannot take files (a client secret does not work for file tokens)")
+        if tenant_id and tenant_id.lower() != (settings.teams_bot_tenant_id or "").lower():
+            raise FileTokenUnavailable("the file is in another tenant")
+        with self._lock:
+            kept = self._tokens.get(host)
+        if kept and time.time() < kept[1] - TOKEN_EARLY_SECONDS:
+            return kept[0]
+        try:  # not under the lock: a slow identity endpoint must not hold up every other download
+            from azure.identity import ManagedIdentityCredential
+
+            fresh = ManagedIdentityCredential(client_id=settings.teams_bot_app_id).get_token(f"https://{host}/.default")
+        except Exception as error:  # no identity here, or it was refused
+            log.warning("Teams file token could not be got (%s)", type(error).__name__)
+            raise FileTokenUnavailable("the bot could not get a file token") from None
+        with self._lock:
+            self._tokens[host] = (fresh.token, float(fresh.expires_on))
+        return fresh.token
+
+    def reset(self) -> None:
+        with self._lock:
+            self._tokens.clear()
+
+
+FILE_TOKENS = FileTokens()
 
 
 # ---- Calls ---------------------------------------------------------------------------------------------------
@@ -282,12 +325,17 @@ def _public_host(host: str) -> bool:
         return False
 
 
-def fetch_file(url: str, max_bytes: int, *, service_url: Optional[str] = None, with_token: bool = False) -> bytes:
+def fetch_file(
+    url: str, max_bytes: int, *, service_url: Optional[str] = None, with_token: bool = False, file_token: bool = False, tenant_id: str = ""
+) -> bytes:
     """Downloads a file a person sent the bot, never more than `max_bytes`. Raises FileRefused when it cannot be taken
     and the httpx error for a failure of the network. Redirects are not followed.
 
-    Teams gives two kinds of address. A file download address (`file.download.info`) is pre-authenticated and is fetched
-    with no credential at all, and only from a host on TEAMS_FILE_HOST_SUFFIXES (Microsoft's file hosts). A picture pasted
+    Teams gives two kinds of address. A file download address (`file.download.info`) is fetched only from a host on
+    TEAMS_FILE_HOST_SUFFIXES (Microsoft's file hosts) and, with `file_token`, with the bot's file token for that host (see
+    FileTokens; `tenant_id` is the tenant Teams gave with the file). Until 1 March 2027 these addresses carry a `tempauth`
+    parameter and also work with no token, so when no token can be had and the address has one it is fetched without; with
+    neither the file is refused. The address is used exactly as received. A picture pasted
     into the chat has a `contentUrl` on the Bot Connector's own host (the activity's service address) and is fetched with
     the bot's token (`with_token`), from that host only: the token is never sent to any other host. Both must be https and
     a public name (not an IP address, a single label, or one that resolves to a private address)."""
@@ -296,25 +344,42 @@ def fetch_file(url: str, max_bytes: int, *, service_url: Optional[str] = None, w
     if parts.scheme != "https" or not host or parts.username or parts.password or _is_ip(host):
         raise FileRefused("The file address is not an https address")
     headers = {}
+    has_tempauth = "tempauth" in {key.lower() for key in parse_qs(parts.query, keep_blank_values=True)}
     if with_token:
         if not service_url or host != (urlsplit(service_url).hostname or "").lower():
             raise FileRefused("The file is not on the Teams service address")
         headers["Authorization"] = f"Bearer {TOKENS.get()}"
-    elif not any(host.endswith(suffix) for suffix in settings.teams_file_hosts):
+    elif not any(host.endswith("." + suffix.lstrip(".")) for suffix in settings.teams_file_hosts):  # a whole name, not "evilsharepoint.com"
         raise FileRefused("The file is not on a Microsoft file host")
+    elif file_token:  # only ever to a Microsoft file host, never to the address of a picture or any other
+        try:
+            headers["Authorization"] = f"Bearer {FILE_TOKENS.get(host, tenant_id)}"
+        except FileTokenUnavailable as unavailable:
+            if not has_tempauth:
+                raise FileRefused(f"This bot cannot download files: {unavailable}") from None
     if not _public_host(host):
         raise FileRefused("The file address is not a public one")
-    data = bytearray()
-    with new_file_client() as client:
-        with client.stream("GET", url, headers=headers) as response:
-            if response.status_code in (404, 410):
-                raise FileRefused("no longer available")
-            response.raise_for_status()
-            declared = response.headers.get("Content-Length")
-            if declared and declared.isdigit() and int(declared) > max_bytes:
-                raise FileRefused("larger than the limit")
-            for chunk in response.iter_bytes(FILE_CHUNK):
-                data += chunk
-                if len(data) > max_bytes:
+
+    def download(with_headers: dict) -> bytes:
+        data = bytearray()
+        with new_file_client() as client:
+            with client.stream("GET", url, headers=with_headers) as response:
+                if response.status_code in (404, 410):
+                    raise FileRefused("no longer available")
+                response.raise_for_status()
+                declared = response.headers.get("Content-Length")
+                if declared and declared.isdigit() and int(declared) > max_bytes:
                     raise FileRefused("larger than the limit")
-    return bytes(data)
+                for chunk in response.iter_bytes(FILE_CHUNK):
+                    data += chunk
+                    if len(data) > max_bytes:
+                        raise FileRefused("larger than the limit")
+        return bytes(data)
+
+    try:
+        return download(headers)
+    except httpx.HTTPStatusError as error:
+        # The file token was refused but the address still carries its own authorisation (until 1 March 2027): use that.
+        if file_token and headers and has_tempauth and error.response.status_code in (401, 403):
+            return download({})
+        raise
