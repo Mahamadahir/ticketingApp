@@ -9879,6 +9879,12 @@
         "rule": "messages-via-messages-module"
       },
       {
+        "detail": "select() on Message",
+        "file": "app/pending_files.py",
+        "in": "release_for_tickets",
+        "rule": "messages-via-messages-module"
+      },
+      {
         "allowed": "Agent search matches message bodies inside a condition that visibility.visible_ticket_condition already narrowed; the requester never sees search.",
         "detail": "select() on Message",
         "file": "app/search.py",

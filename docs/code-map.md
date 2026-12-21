@@ -45,6 +45,7 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 - `messages-via-messages-module` app/msp.py in `forward_waiting_messages`: select() on Message
 - `messages-via-messages-module` app/msp.py in `pending_forwards`: select() on Message
 - `messages-via-messages-module` app/note_purge.py in `purge_deleted_notes`: select() on Message
+- `messages-via-messages-module` app/pending_files.py in `release_for_tickets`: select() on Message
 - `messages-via-messages-module` app/search.py in `search_condition`: select() on Message (allowed: Agent search matches message bodies inside a condition that visibility.visible_ticket_condition already narrowed; the requester never sees search.)
 - `messages-via-messages-module` app/splitting.py in `request_text`: select() on Message
 - `messages-via-messages-module` app/subject_access.py in `_staff_references`: select() on Message
