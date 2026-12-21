@@ -18,7 +18,7 @@ _EMOJI_TAGS = {"emoji", "customemoji"}
 _BLOCKS = {"p", "div", "li", "tr", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "pre"}
 _SKIP = {"script", "style", "attachment"}
 # An alt that is only pictographic characters (an emoji, with its joiners and selectors), for an <img> without the Emoji itemtype.
-_EMOJI_ALT = re.compile("^[\u200d\ufe0f\u20e3\U0001f1e6-\U0001f1ff\U0001f300-\U0001faff\u2190-\u21ff\u2300-\u23ff\u2600-\u27bf\u2900-\u297f\u2b00-\u2bff\u00a9\u00ae\u203c\u2049\u2122\u2139\u3030\u303d\u3297\u3299]+$")
+_EMOJI_ALT = re.compile("^(?:[0-9#*]\ufe0f?\u20e3|[\u200d\ufe0f\u20e3\U0001f1e6-\U0001f1ff\U0001f300-\U0001faff\u2190-\u21ff\u2300-\u23ff\u2600-\u27bf\u2900-\u297f\u2b00-\u2bff\u00a9\u00ae\u203c\u2049\u2122\u2139\u3030\u303d\u3297\u3299])+$")
 
 
 class _Text(HTMLParser):
@@ -26,6 +26,8 @@ class _Text(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.skipping = 0
+        self.quotes: list[int] = []  # the depth of each open reply quote
+        self.depth = 0
 
     def _new_line(self, always: bool = False) -> None:
         if always or (self.parts and not self.parts[-1].endswith("\n")):
@@ -33,6 +35,12 @@ class _Text(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = {k: (v or "") for k, v in attrs}
+        if tag == "blockquote":
+            self.depth += 1
+            if "schema.skype.com/reply" in attrs.get("itemtype", "").lower():
+                self.quotes.append(self.depth)  # a quoted earlier message is not the person's own words
+                self.skipping += 1
+                return
         if tag in _SKIP:
             self.skipping += 1
         elif self.skipping:
@@ -54,6 +62,14 @@ class _Text(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
+        if tag == "blockquote" and self.depth:
+            if self.quotes and self.quotes[-1] == self.depth:
+                self.quotes.pop()
+                self.skipping = max(0, self.skipping - 1)
+            self.depth -= 1
+            if not self.skipping:
+                self._new_line()
+            return
         if tag in _SKIP:
             self.skipping = max(0, self.skipping - 1)
         elif tag in _BLOCKS and not self.skipping:
@@ -70,6 +86,8 @@ def html_text(content: str) -> str:
     parser = _Text()
     parser.feed(content)
     parser.close()
+    if parser.skipping:
+        return ""  # a tag left open swallowed the rest: not to be trusted, the plain text is used
     text = "".join(parser.parts)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r" ?\n ?", "\n", text)

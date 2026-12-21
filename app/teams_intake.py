@@ -56,7 +56,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
-from app import bot_connector
+from app import bot_connector, teams_html
 from app.attachments import clean_filename
 from app.bot_cards import VERB_MORE, VERB_MOVE, VERB_NEW, VERB_PICK, added_card, choose_ticket_card, intake_result_card
 from app.config import settings
@@ -88,7 +88,6 @@ from app.settings_store import (
 )
 from app.storage import Storage
 from app.teams_approvals import ACTION_NAME, card_response, message_response
-from app import teams_html
 from app.teams_bot import Handled, _person, _sub, _text
 from app.teams_conversations import save_reference
 from app.teams_pending import ASKED, EXPIRED, hold_files, held_rows, release, take_files

@@ -106,3 +106,14 @@ def test_html_text_unit():
     assert teams_html.html_text("<p>a</p><p>b</p>") == "a\nb"
     assert teams_html.message_text({"attachments": html("<p>a</p>")}) == "a"
     assert teams_html.message_text({}) is None
+
+
+def test_a_quoted_reply_is_left_out_and_a_keycap_emoji_is_kept(public, db_session, ann):
+    say(public, "x", attachments=html(
+        '<blockquote itemscope itemtype="http://schema.skype.com/Reply"><p>Bob: the old text</p></blockquote><p>Option 1\ufe0f\u20e3 <img alt="1\ufe0f\u20e3"> ok</p>'))
+    assert stored(db_session) == "Option 1\ufe0f\u20e3 1\ufe0f\u20e3 ok"
+
+
+def test_an_unclosed_script_falls_back_to_the_plain_text(public, db_session, ann):
+    say(public, "plain words", attachments=html("<p>before</p><script>after"))
+    assert stored(db_session) == "plain words"
