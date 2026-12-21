@@ -40,7 +40,7 @@ from app.audit import log_action
 from app.linking import EVENT_CHILD_UNLINKED
 from app.models import (
     ActionToken, ApprovalVote, Attachment, AttachmentRetry, BotMessage, InboundMail, MailboxChange, Message, MessageVisibility,
-    MspUnmatchedMail, Notification, OutboundEmail, PendingBlobDelete, RelatedTicket, ReplyHeldFile, TeamsHeldFile, TeamsIntake, TeamsPost,
+    MspUnmatchedMail, Notification, OutboundEmail, PendingAttachment, PendingBlobDelete, RelatedTicket, ReplyHeldFile, TeamsHeldFile, TeamsIntake, TeamsPost,
     ThanksCandidate, Ticket, TicketAnswer, TicketApproval, TicketEscalator, TicketEvent, TicketFeedback, TicketFollower, TicketPresence,
     TicketReaction, TicketStatus, User,
 )
