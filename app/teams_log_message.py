@@ -36,7 +36,7 @@ from app.config import settings
 from app.email_templates import render_template, ticket_values
 from app.followers import InvalidEmail, NeverFollowListed, TooManyFollowers, add_follower
 from app import people_directory
-from app.identity import SsoRefused, normal_oid, object_ids_of, person_for_object_id, user_for_directory_person
+from app.identity import SsoRefused, normal_oid, person_for_object_id, user_for_directory_person
 from app.intake import clean_body, clean_subject, clean_text, ignored_as_never_follow, record_first_message
 from app.messages import add_note
 from app.models import Ticket, TicketEvent, TicketSource, TeamsIntake, User
@@ -68,7 +68,6 @@ CANNOT_READ = "Teams did not send this message, so nothing was logged. Please tr
 DELETED = "That message has been deleted, so nothing was logged."
 EMPTY = "That message has no text to log (attachments are not copied), so nothing was logged."
 NOT_A_PERSON = "Only a message written by a person in this organisation can be logged. This one was written by a guest, someone from another organisation, or an app, so nothing was logged."
-OWN_MESSAGE = "This is your own message. To raise a ticket for yourself, message the bot directly or use the ticketing site."
 NEVER_FOLLOW = "The author is on the never-follow list, so nothing was logged."
 UNKNOWN_AUTHOR = "I could not match the author of this message to a person on the ticketing site, so nothing was logged."
 SLOW_DOWN = "You have logged a lot of tickets in the last hour, so I have not logged this one. Please try again later."
@@ -252,7 +251,7 @@ def _agent(session: Session, activity: dict) -> User:
 
 def _checked(session: Session, activity: dict, agent: User) -> _Source:
     """The message, once it is one an agent may log: refuses a payload Teams did not give, a deleted or empty message, an
-    author who is not a person of this organisation, and the agent's own message."""
+    author who is not a person of this organisation."""
     source = _Source(activity)
     if not source.payload or not source.message_id or not source.conversation_id:
         raise _Refused(CANNOT_READ)
@@ -261,8 +260,6 @@ def _checked(session: Session, activity: dict, agent: User) -> _Source:
     # `from.user` is empty for an app, a bot or a connector; a guest or another organisation's person is a different identity type.
     if source.author_oid is None or _text(source.author.get("userIdentityType")) != "aadUser":
         raise _Refused(NOT_A_PERSON)
-    if source.author_oid in object_ids_of(session, agent):
-        raise _Refused(OWN_MESSAGE)
     if not source.text.replace("[image]", "").strip():
         raise _Refused(EMPTY)  # nothing but pictures and attachments
     return source
@@ -343,8 +340,6 @@ def _submit(session: Session, activity: dict, agent: User) -> Optional[Handled]:
     # agent's chat or channel, so it cannot ask that conversation about its members. The lookup calls Graph, so it is done
     # before the claim (no lock is held while Graph answers).
     author = _author_of(session, source, agent)
-    if author.id == agent.id:
-        raise _Refused(OWN_MESSAGE)
     if ignored_as_never_follow(session, author.email, "a Teams message an agent logged as a ticket", now):
         session.commit()
         raise _Refused(NEVER_FOLLOW)
@@ -396,10 +391,11 @@ def _make_ticket(session: Session, agent: User, author: User, source: _Source, s
     detail = f"Logged from a Teams message by {agent.display_name or agent.email}"
     record_event(session, ticket, EVENT_LOGGED, agent.email, to_value=sender, detail=detail)
     log_action(session, agent.email, "ticket", ticket.id, "logged_from_teams_message", f"requester {sender}")
-    try:  # as an email forward does (`inbound._join_forward`): the agent follows the ticket; a refusal is not a reason to log nothing
-        add_follower(session, ticket, agent.email, agent.email, internal_user=agent)
-    except (InvalidEmail, NeverFollowListed, TooManyFollowers):
-        pass
+    if author.id != agent.id:  # an agent's own message: they are the requester, so not copied a second time as a follower
+        try:  # as an email forward does (`inbound._join_forward`): the agent follows the ticket; a refusal is not a reason to log nothing
+            add_follower(session, ticket, agent.email, agent.email, internal_user=agent)
+        except (InvalidEmail, NeverFollowListed, TooManyFollowers):
+            pass
     if note:
         add_note(session, ticket, agent, note)
     return ticket
