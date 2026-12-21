@@ -1333,6 +1333,7 @@
         "tests/test_break_glass.py",
         "tests/test_bulk_resolve.py",
         "tests/test_closing_email.py",
+        "tests/test_directory_identity.py",
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_follower_updates.py",
@@ -1930,6 +1931,7 @@
       "file": "app/graph_client.py",
       "functions": [
         "end_with_blank_line",
+        "managed_identity_token",
         "plain_to_html"
       ],
       "imported_by": [
@@ -1953,6 +1955,7 @@
       "tables": [],
       "tests": [
         "tests/test_agent_signature.py",
+        "tests/test_directory_identity.py",
         "tests/test_email_reactions.py",
         "tests/test_entra_check.py",
         "tests/test_forward_mail.py",
@@ -3620,6 +3623,7 @@
         "tests/test_card_refusals.py",
         "tests/test_category_admin.py",
         "tests/test_closing_email.py",
+        "tests/test_directory_identity.py",
         "tests/test_due_date.py",
         "tests/test_due_date_review.py",
         "tests/test_email_header.py",
@@ -4428,6 +4432,7 @@
       "summary": "The people picker's directory (#309): who a person may choose as the other person of a mailbox change.",
       "tables": [],
       "tests": [
+        "tests/test_directory_identity.py",
         "tests/test_forward_chains.py",
         "tests/test_forward_mail.py",
         "tests/test_mailbox_owner.py",
@@ -9895,6 +9900,12 @@
       "type": "int"
     },
     {
+      "default": "''",
+      "env": "AZURE_CLIENT_ID",
+      "name": "azure_client_id",
+      "type": "str"
+    },
+    {
       "default": "(url with credentials)",
       "env": "DATABASE_URL",
       "name": "database_url",
@@ -9922,6 +9933,12 @@
       "default": "(secret)",
       "env": "GRAPH_CLIENT_SECRET",
       "name": "graph_client_secret",
+      "type": "str"
+    },
+    {
+      "default": "''",
+      "env": "GRAPH_DIRECTORY_IDENTITY",
+      "name": "graph_directory_identity",
       "type": "str"
     },
     {
@@ -10241,6 +10258,7 @@
     "tests/test_category_admin.py",
     "tests/test_closing_email.py",
     "tests/test_code_map.py",
+    "tests/test_directory_identity.py",
     "tests/test_due_date.py",
     "tests/test_due_date_review.py",
     "tests/test_email_header.py",

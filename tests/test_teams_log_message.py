@@ -251,6 +251,47 @@ def test_a_graph_failure_asks_the_agent_to_try_again(public, agent, db_session, 
     assert tickets(db_session) == []
 
 
+@pytest.fixture
+def identity_directory(monkeypatch):
+    """The public app as it is on staging: no Graph secret, directory reads by the managed identity (#547). The Graph call is mocked."""
+    for name, value in (("graph_tenant_id", ""), ("graph_client_id", ""), ("graph_client_secret", ""),
+                        ("graph_directory_identity", "managedIdentity"), ("azure_client_id", "public-client-id")):
+        monkeypatch.setattr(settings, name, value)
+    answer = {"value": None, "asked": []}
+
+    def get_user(object_id):
+        answer["asked"].append(object_id)
+        if isinstance(answer["value"], Exception):
+            raise answer["value"]
+        return answer["value"]
+
+    monkeypatch.setattr("app.graph_client.graph_client.get_user", get_user)
+    return answer
+
+
+def test_in_the_managed_identity_mode_an_author_with_no_account_is_looked_up_and_logged(public, agent, db_session, identity_directory):
+    identity_directory["value"] = entry()
+    submit(public)
+    [ticket] = tickets(db_session)
+    assert ticket.requester_email == "new.person@example.com"
+    assert identity_directory["asked"] == [AUTHOR_OID]
+
+
+def test_a_graph_403_in_the_managed_identity_mode_says_the_directory_is_down_not_unknown_author(public, agent, db_session, identity_directory):
+    import httpx
+
+    request = httpx.Request("GET", "https://graph.microsoft.com/v1.0/users/x")
+    identity_directory["value"] = httpx.HTTPStatusError("403", request=request, response=httpx.Response(403, request=request))
+    assert "try again in a minute" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
+def test_outside_development_with_no_directory_access_says_the_directory_is_down_not_unknown_author(public, agent, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "env", "production")
+    assert "try again in a minute" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
 def test_a_directory_address_held_by_another_object_id_is_refused_and_nothing_is_made(public, agent, db_session, graph):
     make_user(db_session, email="new.person@example.com", oid="ffffffff-0000-0000-0000-000000000006", name="Someone Else")
     graph["value"] = entry()
