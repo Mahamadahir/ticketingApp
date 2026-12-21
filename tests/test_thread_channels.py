@@ -162,3 +162,50 @@ def test_the_hint_with_one_follower_for_a_teams_and_email_requester_has_no_untic
     ticket = teams_ticket(client, db_session, monkeypatch, also_email=True, followers=1)
     html = card(client, ticket)
     assert "Goes to Ann Requester in Teams and by email, copied to 1 follower." in html and "Leave everyone unticked" not in html
+
+
+# ---- #538: a message's chip follows its channel ----------------------------------------------------------------------------
+
+
+def chip_box(db, client, channel, direction, body, **extra):
+    ticket, _ = triaged_ticket(client, db)
+    me = user_id(db, "agent@example.com")
+    author = me if direction == MessageDirection.OUTBOUND else None
+    add(db, ticket, body, direction, channel=channel, sender="Someone", author=author, **extra)
+    return next(b for b in boxes(thread_html(client, ticket)) if body in b)
+
+
+def test_a_teams_inbound_message_shows_a_grey_teams_chip(client, db_session):
+    box = chip_box(db_session, client, "teams", MessageDirection.INBOUND, "Hello from Teams")
+    assert "Raised in Teams" in box and ">Teams<" in box and ">Email<" not in box
+    assert "t-gray" in box and "t-blue" not in box
+
+
+def test_an_email_inbound_message_shows_a_grey_email_chip(client, db_session):
+    box = chip_box(db_session, client, EMAIL, MessageDirection.INBOUND, "Hello by email")
+    assert ">Email<" in box and ">Teams<" not in box and "t-gray" in box
+
+
+def test_a_portal_reply_shows_its_own_chip(client, db_session):
+    box = chip_box(db_session, client, "portal", MessageDirection.INBOUND, "Hello from the portal")
+    assert ">Portal reply<" in box and ">Email<" not in box
+
+
+def test_a_message_an_agent_logged_shows_its_own_chip(client, db_session):
+    box = chip_box(db_session, client, "agent", MessageDirection.INBOUND, "Logged for them")
+    assert ">Logged by an agent<" in box and ">Email<" not in box
+
+
+def test_a_row_with_no_channel_keeps_the_email_chip(client, db_session):
+    box = chip_box(db_session, client, None, MessageDirection.INBOUND, "Old row")
+    assert ">Email<" in box and ">Teams<" not in box
+
+
+def test_a_teams_reply_without_a_post_row_shows_a_blue_teams_chip(client, db_session):
+    box = chip_box(db_session, client, "teams", MessageDirection.OUTBOUND, "Replied in Teams")
+    assert "Replied to the requester in Teams" in box and ">Teams<" in box and ">Email<" not in box and "t-blue" in box
+
+
+def test_the_chip_words_come_from_the_one_mapping():
+    from app.thread import CHANNEL_CHIPS, CHIPS
+    assert CHANNEL_CHIPS["teams"][0] == "Teams" and CHIPS["email_out"][0] == CHIPS["email_in"][0] == CHANNEL_CHIPS[EMAIL][0]

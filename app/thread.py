@@ -20,7 +20,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.messages import TimelineItem, is_note
+from app.messages import TimelineItem, is_note, kind_label
 from app.models import (
     Message,
     MessageDirection,
@@ -393,6 +393,18 @@ def _sender_name(sender: str) -> tuple[str, Optional[str]]:
     return name or (address or "Someone"), address
 
 
+def _channel_chip(message: Message, kind: str, sender_kind: Optional[str] = None) -> tuple[str, str]:
+    """The chip of an email-style message box follows the message's channel (#538): Teams by `CHANNEL_CHIPS` (the one mapping),
+    a portal reply or a message an agent logged by the words of `messages.kind_label`. Email, a row with no recorded channel and an
+    automatic message keep the plain `CHIPS` entry. The tone stays that of the kind: blue going out, grey coming in."""
+    chip, tone = CHIPS[kind]
+    if message.channel == TEAMS_CHANNEL:
+        return CHANNEL_CHIPS[TEAMS_CHANNEL][0], tone
+    if message.channel in (PORTAL, AGENT):
+        return kind_label(message, sender_kind), tone
+    return chip, tone
+
+
 def _inbound_title(message: Message, first: bool, follower: bool) -> str:
     where = {EMAIL: "by email", PORTAL: "in the portal", TEAMS_CHANNEL: "in Teams"}.get(message.channel or "", "")
     if message.channel == AGENT:
@@ -443,11 +455,11 @@ def _message_box(
             alert="sender not verified" if m.msp_unverified else None, **base,
         )
     if m.direction == MessageDirection.OUTBOUND:
-        chip, tone = CHIPS[EMAIL_OUT]
+        chip, tone = _channel_chip(m, EMAIL_OUT)
         extra = [f"Copied: {m.cc}"] if m.cc else []
         return Box(kind=EMAIL_OUT, title=_outbound_title(m), chip=chip, tone=tone, body=m.body, extra=extra, **base)
     # Inbound: the requester or a follower.
-    chip, tone = CHIPS[EMAIL_IN]
+    chip, tone = _channel_chip(m, EMAIL_IN, item.sender_kind)
     title = _inbound_title(m, m.id == first_inbound_id, item.sender_kind == "follower")
     body, quoted = split_quoted(m.body) if m.channel == EMAIL else (m.body, None)
     return Box(kind=EMAIL_IN, title=title, chip=chip, tone=tone, body=body, quoted=quoted, **base)
