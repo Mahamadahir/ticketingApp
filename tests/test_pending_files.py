@@ -84,16 +84,32 @@ def skipped_events(db_session, ticket):
 # ---- Rule 1: a failed save never loses the message ------------------------------------------------------------
 
 
-def test_a_storage_error_loses_only_the_file(db_session, tmp_path):
+def test_a_storage_error_queues_the_file_and_names_nothing(db_session, tmp_path, storage):
     ticket, message = a_message(db_session)
     files = [IncomingAttachment("a.pdf", data=PDF), IncomingAttachment("b.pdf", data=PDF + b"b")]
 
     not_kept = store_files(db_session, Refusing(tmp_path), ticket, message, files)
     db_session.commit()
 
-    assert not_kept == ["a.pdf (could not be stored)", "b.pdf (could not be stored)"]
-    assert [e.to_value for e in skipped_events(db_session, ticket)] == ["a.pdf", "b.pdf"]
+    assert not_kept == [] and skipped_events(db_session, ticket) == []
+    assert [p.filename for p in db_session.exec(select(PendingAttachment).order_by(PendingAttachment.id)).all()] == ["a.pdf", "b.pdf"]
     assert db_session.get(Message, message.id) is not None and db_session.get(Ticket, ticket.id) is not None
+
+    assert pending_files.store_pending(db_session, storage=storage) == 2  # the job stores them later
+    assert sorted(a.filename for a in db_session.exec(select(Attachment)).all()) == ["a.pdf", "b.pdf"]
+
+
+def test_if_queuing_fails_too_the_file_is_named_as_not_kept(db_session, tmp_path, monkeypatch):
+    ticket, message = a_message(db_session)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(intake, "PendingAttachment", boom)
+    not_kept = store_files(db_session, Refusing(tmp_path), ticket, message, [IncomingAttachment("a.pdf", data=PDF)])
+    db_session.commit()
+    assert not_kept == ["a.pdf (could not be stored)"]
+    assert [e.detail for e in skipped_events(db_session, ticket)] == ["could not be stored"]
 
 
 def test_one_file_failing_keeps_the_others(db_session, tmp_path):
@@ -111,19 +127,41 @@ def test_one_file_failing_keeps_the_others(db_session, tmp_path):
     good.put = flaky
     not_kept = store_files(db_session, good, ticket, message, [IncomingAttachment("a.pdf", data=PDF), IncomingAttachment("b.pdf", data=PDF + b"b")])
     db_session.commit()
-    assert not_kept == ["a.pdf (could not be stored)"]
+    assert not_kept == []
     assert [a.filename for a in db_session.exec(select(Attachment)).all()] == ["b.pdf"]
+    assert [p.filename for p in db_session.exec(select(PendingAttachment)).all()] == ["a.pdf"]
 
 
-def test_a_teams_message_survives_a_storage_error_and_the_answer_names_the_file(public, connector, db_session, ann, downloads, tmp_path, monkeypatch):
+def test_email_intake_with_a_storage_error_processes_the_mail_and_queues_the_file(db_session, tmp_path, storage, monkeypatch):
+    from app.inbound import TICKET_CREATED, ingest_mail
+    from tests.test_inbound_mail import MAILBOX, mail as incoming
+
+    monkeypatch.setattr(settings, "graph_shared_mailbox", MAILBOX)
+    result = ingest_mail(
+        db_session, incoming("m1", sender="jo@example.com", to=[MAILBOX], subject="Printer"),
+        attachments=[IncomingAttachment("a.pdf", data=PDF)], storage=Refusing(tmp_path),
+    )
+    db_session.commit()
+    assert result.outcome == TICKET_CREATED
+    [row] = db_session.exec(select(PendingAttachment)).all()
+    assert row.filename == "a.pdf" and row.ticket_id == result.ticket.id
+    pending_files.store_pending(db_session, storage=storage)
+    [stored] = db_session.exec(select(Attachment)).all()
+    assert stored.message_id == row.message_id
+
+
+def test_a_teams_message_with_a_storage_error_is_kept_and_the_file_queued(public, connector, db_session, ann, downloads, tmp_path, monkeypatch, storage):
     monkeypatch.setattr(intake, "get_storage", lambda: Refusing(tmp_path))
     downloads.served["https://files.example.net/d/1"] = PDF
     say(public, "See the report", attachments=[file_info()])
 
     [ticket] = tickets(db_session)
     assert len(messages_of(db_session, ticket)) == 1
-    assert "Not kept: report.pdf (could not be stored)" in last_text(connector)
-    assert [e.detail for e in skipped_events(db_session, ticket)] == ["could not be stored"]
+    assert "Not kept" not in last_text(connector)
+    [row] = db_session.exec(select(PendingAttachment)).all()
+    assert (row.ticket_id, row.filename) == (ticket.id, "report.pdf")
+    pending_files.store_pending(db_session, storage=storage)
+    assert [a.filename for a in db_session.exec(select(Attachment)).all()] == ["report.pdf"]
 
 
 # ---- Rules 2 and 3: the public app queues ---------------------------------------------------------------------

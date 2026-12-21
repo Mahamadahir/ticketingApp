@@ -26,7 +26,7 @@ from app.attachments import AttachmentRejected, store_attachment
 from app.audit import log_action
 from app.forms import MAX_MESSAGE_LENGTH
 from app.messages import record_inbound
-from app.models import TICKET_TYPE_PREFIXES, AuditLog, Message, Ticket
+from app.models import TICKET_TYPE_PREFIXES, AuditLog, Message, PendingAttachment, Ticket
 from app.never_follow import listed_entry
 from app.raising import MAX_SUBJECT_LENGTH
 from app.reply_channel import is_the_requester, note_requester_wrote
@@ -160,8 +160,10 @@ def store_files(
     """Keeps the files that came with a message, each through `store_attachment`. A file that was skipped when it was
     fetched, or is refused now, leaves an `attachment_skipped` event naming it and why. Returns "name (why)" for each
     one not kept, so a channel that can answer straight away can say so. Whatever goes wrong storing a file (not only a
-    refusal) loses that file alone, never the message, the ticket or the other files; with `strict` a storage error is raised
-    instead, for a caller that retries the files on its own."""
+    refusal) loses that file alone, never the message, the ticket or the other files. A storage error queues the file as a
+    `PendingAttachment` for the worker's `pending-files` job (app/pending_files.py), so it is not named as not kept; only if
+    queuing fails too is it recorded as could not be stored. With `strict` a storage error is raised instead, for a caller that
+    retries the files on its own."""
     storage = storage or (get_storage() if any(item.data is not None for item in files) else None)
     not_kept: list[str] = []
     for item in files:
@@ -179,7 +181,16 @@ def store_files(
                 if strict:
                     raise  # the caller has its own retry (app/attachment_retries.py) and wants to see the failure
                 log.warning("A file could not be stored (%s)", type(error).__name__)
-                reason = "could not be stored"
+                try:
+                    with session.begin_nested():  # kept for the worker's `pending-files` job, which retries it and gives up in its own time
+                        session.flush()
+                        session.add(
+                            PendingAttachment(ticket_id=ticket.id, message_id=message.id, filename=item.filename, is_inline=item.inline, data=item.data)
+                        )
+                    continue
+                except Exception as queue_error:
+                    log.warning("A file could not be queued either (%s)", type(queue_error).__name__)
+                    reason = "could not be stored"
         if reason is not None:
             record_event(session, ticket, EVENT_ATTACHMENT_SKIPPED, None, to_value=item.filename[:200], detail=reason)
             not_kept.append(f"{item.filename} ({reason})")
