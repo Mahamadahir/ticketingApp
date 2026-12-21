@@ -368,8 +368,40 @@ Build the Teams app package with the application id (`python teams-app/build_pac
 default to `<base>/legal/privacy`, `<base>/legal/terms` and `<base>/portal`, and each can be set by hand), upload it in the Teams
 admin center (Manage apps) and install it for a test user. An app installed for people by an admin setup policy cannot be
 uninstalled by them (Microsoft's documentation); if someone removes it themselves, the next message to them is refused with a 403
-or 404 and the bot falls back to the channel mention, where that is switched on. The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
+or 404 and the bot falls back to the channel mention, where that is switched on. **Files sent to the bot (#540).** Microsoft Learn ("Send and receive files", "Authenticate bot file requests"): the bot's token for a
+file download must come from a managed identity, certificate or federated credential; a client secret is not supported for file
+tokens (HTTP 401 from 1 March 2027). So with `clientSecret` the bot cannot download files once that date passes (until then it uses
+the `tempauth` parameter on the address) and answers that the file was not kept; use `managedIdentity` for files. The package also
+needs the RSC permission `File.ReadSelected.User` from 15 January 2027 (`build_package.py --file-permission`; Teams refuses it
+before that date). See `docs/teams-setup.md`.
+The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
 and secret.
+
+### Directory reads for Log as ticket (by hand)
+
+Log as ticket looks up an author who has never signed in by their Entra object id. The Teams bot runs on the public app, which
+holds no Graph secret, so with `TEAMS_BOT_ENABLED=true` the Bicep sets `GRAPH_DIRECTORY_IDENTITY=managedIdentity` on the **public
+app only**. Directory reads (`get_user` and `search_users`, nothing else) then use the public app's user-assigned identity
+(`id-ticketing-<env>-public`, the app's `AZURE_CLIENT_ID`). Mail, subscriptions and every other Graph call still need the secret
+and stay off on the public app. No secret is added.
+
+The identity needs the Microsoft Graph **application** permission `User.Read.All` and nothing else. The Deploy workflow's identity
+cannot grant Graph app roles, so an Entra admin who can (Privileged Role Administrator or Global Administrator) makes the grant by
+hand, once per environment:
+
+```powershell
+$mi    = az identity show -g rg-ticketing-staging -n id-ticketing-staging-public --query principalId -o tsv
+$graph = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query id -o tsv
+$role  = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query "appRoles[?value=='User.Read.All'].id | [0]" -o tsv
+@{ principalId = $mi; resourceId = $graph; appRoleId = $role } | ConvertTo-Json | Set-Content grant.json
+az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$mi/appRoleAssignments" --body "@grant.json" --headers "Content-Type=application/json"
+```
+
+A token issued before the grant carries no Graph roles and Azure may keep serving it for up to about 24 hours. The app drops its cached token on a 403 and asks once more, but that is best effort: after making the grant, **restart the public app's revision** so it asks for a new token (unproved until staging).
+
+Until it is made, Log as ticket answers "I could not look the author up in the directory just now" for anyone with no account, and
+the public app's log says the identity is probably missing the `User.Read.All` grant. Outside development the app never falls back
+to its local stand-in directory: with no secret and no managed-identity mode, the directory is simply unavailable.
 
 ## Mailbox changes: the Automation account
 

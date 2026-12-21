@@ -57,6 +57,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.pending_files import has_pending
 from app.outbox import MERGE_NOTICE, ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, FORWARD_ALREADY_LOGGED, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY, REQUESTER_CHANGED
 from app.raising import should_tell_requester
 from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, FORWARD_JOIN_EMAIL_ENABLED, MERGE_EMAIL_ENABLED, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
@@ -69,7 +70,10 @@ log = logging.getLogger("app.mail")
 BATCH = 20
 CAP_WINDOW = timedelta(hours=24)
 NOT_READY_WAIT = timedelta(minutes=10)  # how long an email that cannot go yet waits before the next look
+FILES_WAIT = timedelta(minutes=10)  # the longest mail about a message waits for its files to be stored (#551, app/pending_files.py)
+FILES_RECHECK = timedelta(seconds=15)
 NOT_READY_LIMIT = timedelta(days=3)  # after this long since it was queued, it is given up on
+WAITING_FOR_FILES = "Waiting for the message's files to be stored"
 HELD_BACK = "Held back: the limit on automatic emails to this person on this ticket was reached"  # the row's last_error while held (the thread shows it, #349)
 MAX_QUOTED = 1500  # characters of the requester's own words put into an email to someone else
 # A 4xx means Graph refused the message itself, which retrying cannot fix, except: 401 and 403 are
@@ -781,6 +785,14 @@ def deliver_mail(
                 # Held back until the day's count allows it: not a failure and no try used.
                 row.last_error = HELD_BACK
                 row.next_attempt_at = release
+                session.add(row)
+                session.commit()
+                continue
+            if now - row.created_at < FILES_WAIT and has_pending(session, row.message_id, row.about_message_id):
+                # The message came with files the worker has not stored yet: the mail goes with them, or without after FILES_WAIT.
+                # Not a failure and no try used.
+                row.last_error = WAITING_FOR_FILES
+                row.next_attempt_at = now + FILES_RECHECK
                 session.add(row)
                 session.commit()
                 continue

@@ -188,7 +188,7 @@ def test_two_people_on_someone_elses_mailbox_are_one_request_with_one_approval_a
     assert not mail_to(db_session, BEE)
     answer(db_session, ticket, BEE, "approved", "")
     (summary,) = mail_to(db_session, BEE)
-    assert "Andy Lee: Full access" in summary.body and "hodhan@example.com: Full access" in summary.body
+    assert "Andy Lee: Full access" in summary.body and "Hodhan Ali: Full access" in summary.body  # the name the person was chosen with (#536)
     first = changes_all(db_session)[0]
     assert run(db_session, first.starts_at + timedelta(minutes=1)) == 2
     assert run(db_session, first.ends_at + timedelta(minutes=1)) == 2

@@ -1030,7 +1030,7 @@ def test_the_added_card_and_the_agent_reply_message_carry_the_portal_link(public
     db_session.commit()
     sent = Sent()
     assert sent.deliver(db_session) == (1, 0)
-    assert sent.direct[0].text.endswith(f"Open in the portal: https://web.example.org/portal/{ticket.number}")
+    assert sent.direct[0].text.endswith(f"[Open in the portal](https://web.example.org/portal/{ticket.number})")
 
 
 def test_with_no_address_known_there_is_no_link(public, db_session, ann, monkeypatch):

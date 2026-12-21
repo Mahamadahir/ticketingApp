@@ -1,7 +1,12 @@
 """Builds the Teams app package (a zip of manifest.json and two icons) for staging or production.
 
     python teams-app/build_package.py --environment staging --bot-app-id <guid> \\
-        --public-base-url https://... --developer-name "Vardags IT" [--version 1.0.0] [--out dist]
+        --public-base-url https://... --developer-name "Vardags IT" [--version 1.0.0] [--out dist] [--file-permission]
+
+`--file-permission` adds the resource-specific consent permission `File.ReadSelected.User` that Microsoft requires of a bot
+that downloads files. Microsoft Learn ("Send and receive files", Known issues): before 15 January 2027 Teams does not accept it
+("Requested permission is not recognized."; the app cannot be installed or updated), so leave the option off until that date and
+use it from then, and publish by 1 March 2027. The package always sets `supportsFiles`, which lets people attach files in the chat.
 
 The privacy, terms and website addresses default to pages of the environment's public base URL (PUBLIC_BASE_URL):
 `<base>/legal/privacy` and `<base>/legal/terms` (served by the app, text edited under Admin > Email templates) and
@@ -89,7 +94,12 @@ def default_urls(public_base_url: str) -> dict[str, str]:
     return {"website": f"{base}/portal", "privacy": f"{base}/legal/privacy", "terms": f"{base}/legal/terms"}
 
 
-def manifest(environment: str, bot_app_id: str, version: str, developer: str, website: str, privacy: str, terms: str) -> dict:
+FILE_PERMISSION = "File.ReadSelected.User"  # downloads only; the bot never uploads files
+
+
+def manifest(
+    environment: str, bot_app_id: str, version: str, developer: str, website: str, privacy: str, terms: str, file_permission: bool = False
+) -> dict:
     if environment not in NAMES:
         raise ValueError("The environment must be staging or production")
     if not GUID.match(bot_app_id.lower()):
@@ -100,13 +110,18 @@ def manifest(environment: str, bot_app_id: str, version: str, developer: str, we
         if not url.startswith("https://"):
             raise ValueError(f"The {label} URL must be an https address")
     short, full = NAMES[environment]
-    return fill(
+    body = fill(
         json.loads(TEMPLATE.read_text(encoding="utf-8")),
         {
             "VERSION": version, "BOT_APP_ID": bot_app_id.lower(), "DEVELOPER_NAME": developer, "WEBSITE_URL": website,
             "PRIVACY_URL": privacy, "TERMS_URL": terms, "SHORT_NAME": short, "FULL_NAME": full,
         },
     )
+    if file_permission:
+        # RSC needs the app's own id in webApplicationInfo (manifest v1.12 or later); the bot's application id is that id.
+        body["webApplicationInfo"] = {"id": bot_app_id.lower()}
+        body["authorization"] = {"permissions": {"resourceSpecific": [{"name": FILE_PERMISSION, "type": "Application"}]}}
+    return body
 
 
 def build(out_dir: Path, environment: str, **fields) -> Path:
@@ -129,6 +144,7 @@ def main(argv=None) -> int:
     parser.add_argument("--privacy-url", help="default: <public base URL>/legal/privacy")
     parser.add_argument("--terms-url", help="default: <public base URL>/legal/terms")
     parser.add_argument("--developer-name", default="IT Support", help='the publisher shown in Teams, for example "Vardags IT"')
+    parser.add_argument("--file-permission", action="store_true", help="add the File.ReadSelected.User permission (Teams accepts it from 15 January 2027)")
     parser.add_argument("--version", default="1.0.0")
     parser.add_argument("--out", default="dist")
     args = parser.parse_args(argv)
@@ -145,6 +161,7 @@ def main(argv=None) -> int:
         path = build(
             Path(args.out), args.environment, bot_app_id=args.bot_app_id, version=args.version, developer=args.developer_name,
             website=urls["website"], privacy=urls["privacy"], terms=urls["terms"],
+            file_permission=args.file_permission,
         )
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)

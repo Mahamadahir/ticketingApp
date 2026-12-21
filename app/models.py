@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import DDL, CheckConstraint, Column, Index, Integer, UniqueConstraint, event, text, update
+from sqlalchemy import DDL, CheckConstraint, Column, Index, Integer, LargeBinary, UniqueConstraint, event, text, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlmodel import Field, Relationship, SQLModel
@@ -1448,6 +1448,30 @@ class TeamsHeldFile(SQLModel, table=True):
     size: int = Field(default=0)
     blob_key: Optional[str] = Field(default=None)  # None when the file was not fetched (see `skipped`)
     skipped: Optional[str] = Field(default=None)  # why it was not fetched; becomes an event on the ticket chosen
+    # The bytes themselves, on the public app, which has no storage role (#551): then `blob_key` stays empty, and picking a request
+    # queues them as a `PendingAttachment`. Cleared with the row when the choice is answered or expires.
+    data: Optional[bytes] = Field(default=None, sa_column=Column(LargeBinary, nullable=True))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class PendingAttachment(SQLModel, table=True):
+    """A file the Teams bot received on the public app, which has no storage role, waiting for the worker to store it (#551,
+    app/pending_files.py, the `pending-files` job). Written in the same transaction as its message. The worker stores it on the
+    message's ticket and deletes the row; a file refused, or given up on (6 failures or 24 hours), leaves an `attachment_skipped`
+    event and the row goes. `last_error` is an exception class name, never text from the file. A row never outlives its
+    message: deleting a ticket, anonymising or a merge handle it (the ticket follows the message)."""
+
+    __tablename__ = "pending_attachment"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ticket_id: int = Field(foreign_key="ticket.id", index=True)
+    message_id: int = Field(foreign_key="message.id", index=True)
+    filename: str
+    is_inline: bool = Field(default=False)
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    attempts: int = Field(default=0)
+    next_attempt_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    last_error: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -1742,6 +1766,14 @@ class MailboxChange(SQLModel, table=True):
     # The "it has started" notice sent to the requester (a Message id, no foreign key: only a pointer). The Teams copy of that one
     # notice carries a Stop now button (app/teams.py requester_message_post, #454).
     started_message_id: Optional[int] = Field(default=None)
+    # The display names the two people were chosen with (the people picker or the Entra lookup), so an email names someone who has
+    # no account; null on a change made before this, which falls back to the account's name and then the address (#536).
+    owner_name: Optional[str] = Field(default=None)
+    target_name: Optional[str] = Field(default=None)
+    # When the "started" and the "stopped" emails of this change were sent. Changes on one request that start or end together share
+    # one email per person, sent when the last of them has settled; these say which have been told (#536).
+    started_notified_at: Optional[datetime] = Field(default=None)
+    stopped_notified_at: Optional[datetime] = Field(default=None)
     created_by: str  # the email of the person (or "system") who asked for it
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

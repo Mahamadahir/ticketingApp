@@ -203,6 +203,10 @@ COLUMNS: dict[str, ColumnUse] = {
         NOT_PERSON, LABEL, "a file name held (with the file) while the Teams bot asks which request a message is for; dropped when "
         "the question is answered or expires, and by anonymisation", anon=DELETE,
     ),
+    "pending_attachment.filename": _use(
+        NOT_PERSON, LABEL, "a file name waiting, with the file, for the worker to store a file the Teams bot received (#551); deleted "
+        "when it is stored or given up on (a minute or so), and by anonymisation", anon=DELETE,
+    ),
     "reply_held_file.filename": _use(
         NOT_PERSON, LABEL, "a file name held (with the file) while an agent checks the preview of an email to the requester; dropped "
         "when the preview is confirmed or expires, and by anonymisation", anon=DELETE,
@@ -288,6 +292,8 @@ COLUMNS: dict[str, ColumnUse] = {
     # scheduled mailbox changes (#307): the owner is the requester, the target is whoever it was shared with
     "mailbox_change.owner_address": _use(SUBJECT, EMAIL, "scheduled mailbox changes on their mailbox", anon=REPLACE),
     "mailbox_change.owner_object_id": _use(SUBJECT, USER_ID, "scheduled mailbox changes (found by this)", anon=NULL),
+    "mailbox_change.owner_name": _use(SUBJECT, NAME, "the name the owner was chosen with, for the emails (#536); cleared with the address", anon=NULL),
+    "mailbox_change.target_name": _use(SUBJECT, NAME, "the name the other person was chosen with, for the emails (#536); cleared with the address", anon=NULL),
     "mailbox_change.target_address": _use(SUBJECT, EMAIL, "scheduled mailbox changes made for them (forwarding, access)", anon=REPLACE),
     "mailbox_change.target_object_id": _use(SUBJECT, USER_ID, "scheduled mailbox changes made for them (found by this)", anon=NULL),
     "mailbox_change.created_by": _use(SUBJECT, EMAIL, "who asked for the change (usually the owner; an agent who set it up from the ticket, #364)", anon=SCRUB),

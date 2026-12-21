@@ -173,7 +173,7 @@ def normal_oid(oid: Optional[str]) -> Optional[str]:
     return oid.strip().lower() if oid and oid.strip() else None
 
 
-def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_name: str) -> User:
+def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_name: Optional[str]) -> User:
     """The person an Entra sign-in is, matched on the token's object id (`oid`), which never changes,
     and not on the email, which can (a rename, a re-hire, a recycled address). Does not commit.
 
@@ -232,7 +232,7 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
     return _create_user(session, oid, email, display_name)[0]
 
 
-def _create_user(session: Session, oid: str, email: str, display_name: str) -> tuple[User, bool]:
+def _create_user(session: Session, oid: str, email: str, display_name: Optional[str]) -> tuple[User, bool]:
     """A new account with the Entra object id stored (and whether this call made it): the one place a person is created from the directory, shared by a first
     sign-in and by an admin adding someone who has not signed in yet (`user_for_directory_person`). Does not commit."""
     role = UserRole.SUPER_ADMIN if email in settings.super_admin_email_list else UserRole.END_USER
@@ -377,7 +377,7 @@ def keep_as_alias(session: Session, user: User, old_email: str, actor_email: str
     log_action(session, actor_email, "user", user.id, "alias_added", f"{old_email} (their old address after an email change)")
 
 
-def _refresh_from_claims(session: Session, user: User, email: str, display_name: str) -> None:
+def _refresh_from_claims(session: Session, user: User, email: str, display_name: Optional[str]) -> None:
     if email and user.email != email:
         taken = session.exec(select(User.id).where(User.email == email, User.id != user.id)).first()
         other = person_for_address(session, email)

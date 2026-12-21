@@ -308,11 +308,11 @@ def test_both_made_resolves_the_request_once_and_tells_everyone(client, db_sessi
     assert "Full access to your mailbox" in ticket.resolution_notes and "can send email as you" in ticket.resolution_notes
     owner_mail = [m for m in mails(db_session) if m.to_address == OWNER]
     target_mail = [m for m in mails(db_session) if m.to_address == "jane@example.com"]
-    assert len(target_mail) == 2 and all(m.kind == MAILBOX_CHANGE for m in target_mail)
-    assert any("Full access to Alex Owner's mailbox" in m.body and "short while to appear in Outlook" in m.body for m in target_mail)
-    send_mail = [m for m in target_mail if "send email as Alex Owner" in m.body]
-    assert send_mail and "Outlook" not in send_mail[0].body and "until" in send_mail[0].body
-    assert owner_mail  # the requester's started notices
+    assert len(target_mail) == 1 and target_mail[0].kind == MAILBOX_CHANGE  # one email for both changes (#536)
+    body = target_mail[0].body
+    assert "Full access to Alex Owner's mailbox" in body and "short while to appear in Outlook" in body
+    assert "send email as Alex Owner" in body and "until" in body
+    assert owner_mail  # the requester's started notice
 
 
 def test_the_ticket_is_not_resolved_while_one_change_is_still_waiting(client, db_session, world, friend, fake_exchange, dev_mail):
@@ -403,7 +403,7 @@ def test_both_are_removed_at_the_end_with_emails_to_both_people(client, db_sessi
     full, send = reload(db_session, full, send)
     assert full.state == send.state == "ended" and not fake_exchange.holds(full) and not fake_exchange.holds(send)
     new = mails(db_session)[before:]
-    assert sorted(m.to_address for m in new if m.kind == MAILBOX_CHANGE) == ["jane@example.com", "jane@example.com"]
+    assert sorted(m.to_address for m in new if m.kind == MAILBOX_CHANGE) == ["jane@example.com"]  # one email for the two (#536)
     bodies = " ".join(m.body or "" for m in new)
     assert "no longer has Full access" in bodies or "no longer have Full access" in bodies
     assert "can no longer send email as" in bodies
