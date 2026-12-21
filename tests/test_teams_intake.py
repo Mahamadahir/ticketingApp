@@ -608,6 +608,15 @@ def test_markdown_link_syntax_and_other_schemes_the_agent_types_stay_plain(publi
     assert "](javascript" not in delivery.text and "](mailto" not in delivery.text and "](ftp" not in delivery.text
 
 
+def test_an_address_typed_as_its_own_link_text_and_odd_endings_link_cleanly(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "https://x.example/first [https://x.example/b](https://x.example/b) [see https://x.example/c] {https://x.example/d} https://x.example/e\\f")
+    body = delivery.text.split("\n\n")[1]
+    assert body.startswith("[https://x\\.example/first](https://x.example/first) ")
+    assert "](https://x.example/b)" in body and "](https://x.example/b]" not in body and "%28" not in body
+    assert "(https://x.example/c)" in body and "(https://x.example/d)" in body
+    assert "(https://x.example/e%5Cf)" in body
+
+
 def test_the_feedback_link_and_a_typed_address_both_work_in_one_reply(public, db_session, ann, dev_mail):
     from app.action_links import FEEDBACK_MARKER
 

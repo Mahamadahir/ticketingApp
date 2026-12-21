@@ -122,15 +122,15 @@ def markdown_lines(text: str) -> str:
     return "\n\n".join("  \n".join(line.strip() for line in paragraph.split("\n")) for paragraph in paragraphs)
 
 
-BARE_ADDRESS = r"(?i:https?)://[^\s<>]+"
-TRAILING_PUNCTUATION = ".,;:!?'\"\u2018\u2019\u201c\u201d"
+BARE_ADDRESS = r"(?i:https?)://[^\s<>\[\]]+"  # stops at a bracket, so `[https://x](https://x)` is two addresses, not one
+TRAILING_PUNCTUATION = ".,;:!?*'\"\u2018\u2019\u201c\u201d\u2026"
 
 
 def trim_address(address: str) -> str:
     """An address as typed in a sentence, without what follows it: final punctuation, a closing quote, or a `)` that has no
     `(` in the address."""
     while address:
-        if address[-1] in TRAILING_PUNCTUATION or (address[-1] == ")" and address.count(")") > address.count("(")):
+        if address[-1] in TRAILING_PUNCTUATION or any(address[-1] == close and address.count(close) > address.count(open_) for open_, close in ("()", "{}")):
             address = address[:-1]
         else:
             break
@@ -139,7 +139,7 @@ def trim_address(address: str) -> str:
 
 def link_target(address: str) -> str:
     """An address as the target of a markdown link: the characters that would end the link are percent-encoded."""
-    return "".join(f"%{ord(c):02X}" if c in " ()<>" else c for c in address)
+    return "".join(f"%{ord(c):02X}" if c in " ()<>\\" else c for c in address)
 
 
 def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
@@ -167,7 +167,7 @@ def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
         label = patterns[int(m.lastgroup[1:])][1]
         if label is None:
             address = trim_address(m.group(0))
-            if address.lower() in ("http://", "https://") or text.startswith("](", m.start() - 2):
+            if address.lower() in ("http://", "https://") or text[:m.start()].endswith("]("):
                 continue  # nothing after the scheme, or the target of markdown link syntax the agent typed: shown as typed
             out.append(escape_markdown(text[last:m.start()]) + f"[{escape_markdown(address)}]({link_target(address)})")
             last = m.start() + len(address)  # the trimmed punctuation is escaped with the text after it
