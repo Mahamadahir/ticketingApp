@@ -144,7 +144,7 @@ class GraphClient:
             return httpx.get(url, params=params, headers={**self._directory_headers(), **(extra_headers or {})}, timeout=15)
 
         response = attempt()
-        if response.status_code in (401, 403) and settings.graph_directory_by_identity and not settings.graph_configured:
+        if settings.graph_directory_by_identity and not settings.graph_configured and response.status_code in (401, 403):
             global _identity_credential
             with _identity_lock:
                 self._identity_token, self._identity_expires_at = None, 0.0
