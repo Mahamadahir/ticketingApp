@@ -180,7 +180,7 @@ def store_files(
             except Exception as error:  # storage refused or was down (#551): the message and the other files are kept
                 if strict:
                     raise  # the caller has its own retry (app/attachment_retries.py) and wants to see the failure
-                log.warning("A file could not be stored (%s)", type(error).__name__)
+                log.warning("A file could not be stored (%s)", type(error).__name__, exc_info=True)
                 try:
                     with session.begin_nested():  # kept for the worker's `pending-files` job, which retries it and gives up in its own time
                         session.flush()

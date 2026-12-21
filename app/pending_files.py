@@ -19,7 +19,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, or_, update
 from sqlmodel import Session, select
 
 from app.attachments import AttachmentRejected, check_file, store_attachment
@@ -74,7 +74,9 @@ def release_for_tickets(session: Session, ticket_ids: list[int]) -> int:
     """Drops the pending files of these tickets (deleting a ticket, anonymising its requester). Returns how many went."""
     if not ticket_ids:
         return 0
-    return session.exec(delete(PendingAttachment).where(PendingAttachment.ticket_id.in_(ticket_ids))).rowcount or 0
+    on_these = select(Message.id).where(Message.ticket_id.in_(ticket_ids))  # where the message is now, whatever moved it
+    condition = or_(PendingAttachment.ticket_id.in_(ticket_ids), PendingAttachment.message_id.in_(on_these))
+    return session.exec(delete(PendingAttachment).where(condition)).rowcount or 0
 
 
 def move_to_ticket(session: Session, message_ids: list[int], ticket_id: int) -> None:
@@ -134,7 +136,8 @@ def store_pending(session: Session, now: Optional[datetime] = None, storage: Opt
             row.attempts += 1
             row.last_error = type(error).__name__
             if row.attempts >= MAX_FAILURES or now - row.created_at >= GIVE_UP_AFTER:
-                _skip(session, row, session.get(Ticket, row.ticket_id), COULD_NOT_BE_STORED)
+                message = session.get(Message, row.message_id)
+                _skip(session, row, session.get(Ticket, message.ticket_id if message is not None else row.ticket_id), COULD_NOT_BE_STORED)
                 session.delete(row)
                 finished += 1
             else:
