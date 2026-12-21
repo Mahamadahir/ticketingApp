@@ -4,7 +4,8 @@ Plain text only is stored."""
 import pytest
 
 from app import teams_html
-from tests.test_teams_intake import OID, ann, connector, isolate, messages_of, public, say, tickets  # noqa: F401  (fixtures)
+from tests.test_teams_bot import bot, connector, metadata, public  # noqa: F401  (fixtures)
+from tests.test_teams_intake import ann, isolate, last_text, messages_of, say, tickets  # noqa: F401  (fixtures)
 
 
 def html(content, kind="text/html"):
@@ -91,7 +92,7 @@ def test_an_oversized_copy_is_ignored(public, db_session, ann):
 def test_help_sent_as_html_still_gives_the_help(public, db_session, ann, connector):
     say(public, "help", attachments=html("<p>help</p>"))
     assert tickets(db_session) == []
-    assert "help" in str(connector.requests[-1].content).lower()
+    assert last_text(connector).startswith("Message me what you need")
 
 
 def test_a_reply_to_an_open_ticket_gets_the_same_treatment(public, db_session, ann):
