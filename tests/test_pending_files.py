@@ -422,3 +422,10 @@ def test_anonymising_drops_pending_files_and_the_column_has_a_step(db_session):
     assert pending_files.release_for_tickets(db_session, [ticket.id]) == 1
     assert [p.filename for p in db_session.exec(select(PendingAttachment)).all()] == ["keep.pdf"]
     assert COLUMNS["pending_attachment.filename"].anon == "delete" and "pending_attachment.filename" in anonymisation.STEPS
+
+
+def test_a_caller_that_retries_on_its_own_sees_the_storage_error(db_session, tmp_path):
+    ticket, message = a_message(db_session)
+    with pytest.raises(RuntimeError):
+        store_files(db_session, Refusing(tmp_path), ticket, message, [IncomingAttachment("a.pdf", data=PDF)], strict=True)
+    assert skipped_events(db_session, ticket) == []

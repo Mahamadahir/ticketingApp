@@ -154,12 +154,14 @@ class IncomingAttachment:
 
 
 def store_files(
-    session: Session, storage: Optional[Storage], ticket: Ticket, message: Message, files: list[IncomingAttachment]
+    session: Session, storage: Optional[Storage], ticket: Ticket, message: Message, files: list[IncomingAttachment],
+    strict: bool = False,
 ) -> list[str]:
     """Keeps the files that came with a message, each through `store_attachment`. A file that was skipped when it was
     fetched, or is refused now, leaves an `attachment_skipped` event naming it and why. Returns "name (why)" for each
     one not kept, so a channel that can answer straight away can say so. Whatever goes wrong storing a file (not only a
-    refusal) loses that file alone, never the message, the ticket or the other files."""
+    refusal) loses that file alone, never the message, the ticket or the other files; with `strict` a storage error is raised
+    instead, for a caller that retries the files on its own."""
     storage = storage or (get_storage() if any(item.data is not None for item in files) else None)
     not_kept: list[str] = []
     for item in files:
@@ -174,6 +176,8 @@ def store_files(
             except AttachmentRejected as error:
                 reason = str(error)
             except Exception as error:  # storage refused or was down (#551): the message and the other files are kept
+                if strict:
+                    raise  # the caller has its own retry (app/attachment_retries.py) and wants to see the failure
                 log.warning("A file could not be stored (%s)", type(error).__name__)
                 reason = "could not be stored"
         if reason is not None:
