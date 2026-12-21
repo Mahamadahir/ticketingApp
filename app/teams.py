@@ -122,10 +122,31 @@ def markdown_lines(text: str) -> str:
     return "\n\n".join("  \n".join(line.strip() for line in paragraph.split("\n")) for paragraph in paragraphs)
 
 
+BARE_ADDRESS = r"(?i:https?)://[^\s<>]+"
+TRAILING_PUNCTUATION = ".,;:!?'\"\u2018\u2019\u201c\u201d"
+
+
+def trim_address(address: str) -> str:
+    """An address as typed in a sentence, without what follows it: final punctuation, a closing quote, or a `)` that has no
+    `(` in the address."""
+    while address:
+        if address[-1] in TRAILING_PUNCTUATION or (address[-1] == ")" and address.count(")") > address.count("(")):
+            address = address[:-1]
+        else:
+            break
+    return address
+
+
+def link_target(address: str) -> str:
+    """An address as the target of a markdown link: the characters that would end the link are percent-encoded."""
+    return "".join(f"%{ord(c):02X}" if c in " ()<>" else c for c in address)
+
+
 def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
     """The agent's words for a markdown message: escaped, with the feedback, reopen and new-request links that
-    `put_links_in` inserts kept as working links with readable text (they are found after that, and the rest escaped
-    around them, so a link is never escaped itself)."""
+    `put_links_in` inserts kept as working links with readable text, and each http(s) address the agent typed made a
+    link whose text is the address (#559). All are found in one pass and the rest escaped around them, so a link is never
+    escaped itself. Only for the agent's words: a requester's text goes through `escape_markdown` or `plain`."""
     from app.action_links import FEEDBACK, PATHS, REOPEN, new_request_url, put_links_in
 
     text = put_links_in(session, ticket, body)
@@ -138,13 +159,21 @@ def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
     new_request = new_request_url(ticket)
     if new_request:
         patterns.append(("(?:" + re.escape(new_request_prefix) + ")?" + re.escape(new_request), "Make a new request"))
-    if not patterns:
-        return markdown_lines(escape_markdown(text))
+    # Last, so the readable links above win at the same place: any http(s) address the agent typed (#559).
+    patterns.append((BARE_ADDRESS, None))
     found = re.compile("|".join(f"(?P<l{i}>{pattern})" for i, (pattern, _) in enumerate(patterns)))
     out, last = [], 0
     for m in found.finditer(text):
+        label = patterns[int(m.lastgroup[1:])][1]
+        if label is None:
+            address = trim_address(m.group(0))
+            if address.lower() in ("http://", "https://") or text.startswith("](", m.start() - 2):
+                continue  # nothing after the scheme, or the target of markdown link syntax the agent typed: shown as typed
+            out.append(escape_markdown(text[last:m.start()]) + f"[{escape_markdown(address)}]({link_target(address)})")
+            last = m.start() + len(address)  # the trimmed punctuation is escaped with the text after it
+            continue
         url = m.group(0).removeprefix(new_request_prefix)
-        out.append(escape_markdown(text[last:m.start()]) + f"[{patterns[int(m.lastgroup[1:])][1]}]({url})")
+        out.append(escape_markdown(text[last:m.start()]) + f"[{label}]({url})")
         last = m.end()
     out.append(escape_markdown(text[last:]))
     return markdown_lines("".join(out))
