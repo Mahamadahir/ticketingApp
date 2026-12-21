@@ -68,7 +68,7 @@ def retry_attachments(
         try:
             with session.begin_nested():
                 files = load_attachments(session, client, retry.graph_message_id)
-                store_files(session, storage, ticket, message, files)
+                store_files(session, storage, ticket, message, files, strict=True)  # a storage error counts as a failed try
                 record_event(session, ticket, EVENT_ATTACHMENTS_ADDED, None, detail=ADDED_TEXT if files else NONE_FOUND_TEXT)
         except Exception as error:
             reason = error.reason if isinstance(error, AttachmentsUnreadable) else describe_failure(error)
