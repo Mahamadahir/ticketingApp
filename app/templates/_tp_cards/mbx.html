@@ -7,7 +7,7 @@
     {% set c = row.change %}
     <li>
       <label>
-        <input type="checkbox" name="change_id" value="{{ c.id }}" {{ "checked" if not (card_error and card_values.get("mbx_form")) or (c.id|string) in card_values.get("change_id", []) else "" }} />
+        <input type="checkbox" name="change_id" value="{{ c.id }}" {{ "checked" if (not (card_error and card_values.get("mbx_form")) and (card != "mbx_cancel" or row.phase == "start")) or (c.id|string) in card_values.get("change_id", []) else "" }} />
         {{ row.kind }} for {{ row.person }}{% if c.kind == "forwarding" %} (from {{ c.owner_address }}){% endif %}:
         {{ "the start" if row.phase == "start" else "the removal" }} failed, {{ c.attempts }} attempt{{ "" if c.attempts == 1 else "s" }}{% if c.last_error_category %}, {{ c.last_error_category|replace("_", " ") }}{% endif %}
       </label>

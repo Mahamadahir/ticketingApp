@@ -2565,6 +2565,7 @@ def mailbox_try_again(
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     change_id: list[str] = Form(default=[]),
+    mbx_form: str = Form(default=""),  # only so a refused post redraws the card with the ticks the agent left (card_errors)
 ):
     """One more attempt at each ticked mailbox change that failed for good: the worker makes (or removes) them on its next run."""
     ticket = _settle_mailbox_changes(session, number, user, change_id, lambda s, changes, agent: mailbox_changes.try_again_many(s, changes, agent) or True)
@@ -2579,6 +2580,7 @@ def mailbox_done_by_hand(
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     change_id: list[str] = Form(default=[]),
+    mbx_form: str = Form(default=""),  # only so a refused post redraws the card with the ticks the agent left (card_errors)
 ):
     """The agent made (or removed) the ticked changes in the Exchange admin centre: record them. A hand-made start still gets its
     automatic removal at the end time."""
@@ -2594,6 +2596,7 @@ def mailbox_cancel(
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
     change_id: list[str] = Form(default=[]),
+    mbx_form: str = Form(default=""),  # only so a refused post redraws the card with the ticks the agent left (card_errors)
 ):
     """Drops the ticked mailbox changes that could not be started: the request is resolved as cancelled and the requester told."""
     ticket = _settle_mailbox_changes(session, number, user, change_id, lambda s, changes, agent: mailbox_changes.cancel_many(s, changes, agent))

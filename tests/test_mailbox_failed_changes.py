@@ -34,7 +34,7 @@ def failed_pair(db_session, fake_exchange):
 
 
 def post(client, ticket, action, *changes):
-    return client.post(f"/tickets/{ticket.number}/mailbox/{action}", data={"change_id": [str(c.id) for c in changes]})
+    return client.post(f"/tickets/{ticket.number}/mailbox/{action}", data={"mbx_form": "1", "change_id": [str(c.id) for c in changes]})
 
 
 def test_the_panel_lists_every_failed_change_with_kind_person_phase_attempts_and_error(client, db_session, failed_pair):
@@ -178,3 +178,24 @@ def test_a_change_that_is_not_failed_cannot_be_ticked(client, db_session, failed
     agent_client(client, db_session, team)
     assert post(client, ticket, "done-by-hand", other).status_code == 400
     assert reload(db_session, other).state == "scheduled"
+
+
+def test_a_refused_action_keeps_the_ticks_the_agent_left(client, db_session, failed_pair):
+    team, ticket, full, send_as = failed_pair
+    send_as.ends_at = now() - timedelta(minutes=1)  # its start can no longer be retried
+    db_session.add(send_as)
+    db_session.commit()
+    agent_client(client, db_session, team)
+    answer = post(client, ticket, "try-again", send_as)  # only Send As ticked: refused
+    assert answer.status_code == 400
+    assert f'value="{send_as.id}" checked' in answer.text and f'value="{full.id}" checked' not in answer.text
+
+
+def test_the_cancel_card_ticks_only_the_failed_starts_by_default(client, db_session, failed_pair):
+    team, ticket, full, send_as = failed_pair
+    full.applied_at = now()  # its removal failed, not its start
+    db_session.add(full)
+    db_session.commit()
+    agent_client(client, db_session, team)
+    page = client.get(f"/tickets/{ticket.number}?action=mbx_cancel").text
+    assert f'value="{send_as.id}" checked' in page and f'value="{full.id}" checked' not in page
