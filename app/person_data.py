@@ -203,6 +203,10 @@ COLUMNS: dict[str, ColumnUse] = {
         NOT_PERSON, LABEL, "a file name held (with the file) while the Teams bot asks which request a message is for; dropped when "
         "the question is answered or expires, and by anonymisation", anon=DELETE,
     ),
+    "pending_attachment.filename": _use(
+        NOT_PERSON, LABEL, "a file name waiting, with the file, for the worker to store a file the Teams bot received (#551); deleted "
+        "when it is stored or given up on (a minute or so), and by anonymisation", anon=DELETE,
+    ),
     "reply_held_file.filename": _use(
         NOT_PERSON, LABEL, "a file name held (with the file) while an agent checks the preview of an email to the requester; dropped "
         "when the preview is confirmed or expires, and by anonymisation", anon=DELETE,

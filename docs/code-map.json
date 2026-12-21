@@ -26,6 +26,11 @@
       "name": "mail-out"
     },
     {
+      "every": "PENDING_FILES_EVERY_SECONDS",
+      "function": "pending_files",
+      "name": "pending-files"
+    },
+    {
       "every": "CHECK_EVERY_SECONDS",
       "function": "presence",
       "name": "presence"
@@ -54,6 +59,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/a551b3c4d5e6_pending_teams_files.py",
+        "revision": "a551b3c4d5e6"
+      },
+      {
         "file": "migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py",
         "revision": "e5a1c7d93b42"
       },
@@ -68,17 +77,13 @@
       {
         "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
         "revision": "d7e2a9b4c615"
-      },
-      {
-        "file": "migrations/versions/dd2cbc772264_request_icons.py",
-        "revision": "dd2cbc772264"
       }
     ],
-    "count": 104,
+    "count": 105,
     "heads": [
       {
-        "file": "migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py",
-        "revision": "e5a1c7d93b42"
+        "file": "migrations/versions/a551b3c4d5e6_pending_teams_files.py",
+        "revision": "a551b3c4d5e6"
       }
     ]
   },
@@ -354,6 +359,7 @@
         "app.closing",
         "app.config",
         "app.models",
+        "app.pending_files",
         "app.person_data",
         "app.reply_files",
         "app.run_summary",
@@ -369,6 +375,7 @@
         "tests/test_anonymisation.py",
         "tests/test_mailbox_changes.py",
         "tests/test_merging.py",
+        "tests/test_pending_files.py",
         "tests/test_reactions.py",
         "tests/test_requester_change.py",
         "tests/test_teams_followups.py",
@@ -643,6 +650,7 @@
         "app.intake",
         "app.messages",
         "app.note_purge",
+        "app.pending_files",
         "app.raising",
         "app.reply_files",
         "app.routers.attachments",
@@ -1311,6 +1319,7 @@
         "app.teams_bot_auth",
         "app.teams_intake",
         "app.teams_log_message",
+        "app.teams_pending",
         "app.telemetry",
         "app.worker"
       ],
@@ -1360,6 +1369,7 @@
         "tests/test_msp_real_mail.py",
         "tests/test_outage_mode.py",
         "tests/test_outbound_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_people_picker.py",
         "tests/test_picker_followers_raise.py",
         "tests/test_portal_home.py",
@@ -1467,6 +1477,7 @@
         "tests/test_notification_dismiss.py",
         "tests/test_notification_followup.py",
         "tests/test_outbound_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_portal_mailbox.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
@@ -2165,6 +2176,7 @@
         "tests/test_msp_mail.py",
         "tests/test_msp_real_mail.py",
         "tests/test_never_follow.py",
+        "tests/test_pending_files.py",
         "tests/test_reopening.py",
         "tests/test_schema_values.py",
         "tests/test_thanks_rules.py",
@@ -2190,6 +2202,7 @@
         "app.attachment_retries",
         "app.forwards",
         "app.inbound",
+        "app.pending_files",
         "app.teams_intake",
         "app.teams_log_message",
         "app.teams_pending"
@@ -2216,6 +2229,7 @@
       "tests": [
         "tests/test_forward_mail.py",
         "tests/test_inbound_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py"
       ]
@@ -2292,6 +2306,7 @@
         "mail_catch_up",
         "mail_in",
         "mail_out",
+        "pending_files",
         "presence",
         "requester_time_zones",
         "teams_copies",
@@ -2305,6 +2320,7 @@
         "app.inbound",
         "app.mail",
         "app.notifications",
+        "app.pending_files",
         "app.presence",
         "app.scheduled_jobs",
         "app.subscriptions",
@@ -2319,6 +2335,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_mail_subscriptions.py",
         "tests/test_outbound_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_presence.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_teams.py",
@@ -2579,6 +2596,7 @@
         "app.notification_settings",
         "app.outage",
         "app.outbox",
+        "app.pending_files",
         "app.person_data",
         "app.raising",
         "app.reactions",
@@ -2614,6 +2632,7 @@
         "tests/test_msp_mail.py",
         "tests/test_outage_mode.py",
         "tests/test_outbound_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_reopening.py",
         "tests/test_reply_files.py",
         "tests/test_requester_change.py",
@@ -3169,6 +3188,7 @@
         "NotificationPreference",
         "NumberCounter",
         "OutboundEmail",
+        "PendingAttachment",
         "PendingBlobDelete",
         "RelatedTicket",
         "ReplyHeldFile",
@@ -3273,6 +3293,7 @@
         "app.notifications",
         "app.outage",
         "app.outbox",
+        "app.pending_files",
         "app.people_directory",
         "app.permissions",
         "app.person_data",
@@ -3461,6 +3482,10 @@
         {
           "class": "OutboundEmail",
           "table": "outboundemail"
+        },
+        {
+          "class": "PendingAttachment",
+          "table": "pending_attachment"
         },
         {
           "class": "PendingBlobDelete",
@@ -3692,6 +3717,7 @@
         "tests/test_outbound_mail.py",
         "tests/test_page_head.py",
         "tests/test_pagination_and_limits.py",
+        "tests/test_pending_files.py",
         "tests/test_people_picker.py",
         "tests/test_permissions.py",
         "tests/test_picker_followers_raise.py",
@@ -4403,6 +4429,37 @@
       ]
     },
     {
+      "classes": [],
+      "file": "app/pending_files.py",
+      "functions": [
+        "has_pending",
+        "move_to_ticket",
+        "queue_files",
+        "release_for_tickets",
+        "store_pending"
+      ],
+      "imported_by": [
+        "app.anonymisation",
+        "app.jobs",
+        "app.mail",
+        "app.teams_intake"
+      ],
+      "imports": [
+        "app.attachments",
+        "app.intake",
+        "app.models",
+        "app.storage",
+        "app.ticket_service"
+      ],
+      "module": "app.pending_files",
+      "routes": [],
+      "summary": "Files the Teams bot received on the public app, stored by the worker (#551).",
+      "tables": [],
+      "tests": [
+        "tests/test_pending_files.py"
+      ]
+    },
+    {
       "classes": [
         "DirectoryError",
         "DirectoryUnavailable",
@@ -4530,6 +4587,7 @@
         "tests/test_job_runs.py",
         "tests/test_mailbox_changes.py",
         "tests/test_merging.py",
+        "tests/test_pending_files.py",
         "tests/test_reactions.py",
         "tests/test_requester_change.py",
         "tests/test_subject_access.py",
@@ -7862,6 +7920,7 @@
         "tests/test_notification_followup.py",
         "tests/test_outage_mode.py",
         "tests/test_outbound_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -8143,6 +8202,7 @@
         "app.mail",
         "app.messages",
         "app.note_purge",
+        "app.pending_files",
         "app.raising",
         "app.reply_files",
         "app.routers.attachments",
@@ -8172,6 +8232,7 @@
         "tests/test_mailbox_on_behalf.py",
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
+        "tests/test_pending_files.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_reply_files.py",
@@ -8644,6 +8705,7 @@
         "answer_card",
         "clean_body_of",
         "is_mailbox_request",
+        "keep_files",
         "load_files",
         "offer_window_days",
         "offered_files",
@@ -8672,6 +8734,7 @@
         "app.intake",
         "app.models",
         "app.outbox",
+        "app.pending_files",
         "app.person_data",
         "app.rate_limit",
         "app.reactions",
@@ -8691,6 +8754,7 @@
       "summary": "Ticket intake from Teams (phase 8D): a person messages the bot and a ticket is raised or added to.",
       "tables": [],
       "tests": [
+        "tests/test_pending_files.py",
         "tests/test_schema_values.py",
         "tests/test_teams_followups.py",
         "tests/test_teams_intake.py"
@@ -8805,6 +8869,7 @@
       ],
       "imports": [
         "app.attachments",
+        "app.config",
         "app.intake",
         "app.models",
         "app.settings_store",
@@ -8815,6 +8880,7 @@
       "summary": "Files held while the Teams bot asks which request a message is for (phase 8F, #193).",
       "tables": [],
       "tests": [
+        "tests/test_pending_files.py",
         "tests/test_teams_followups.py"
       ]
     },
@@ -9099,6 +9165,7 @@
       "summary": "Deleting tickets permanently (#395). Super admins only (`visibility.may_delete_tickets`); nothing here commits, the route does.",
       "tables": [],
       "tests": [
+        "tests/test_pending_files.py",
         "tests/test_ticket_deletion.py"
       ]
     },
@@ -9210,6 +9277,7 @@
         "app.messages",
         "app.msp",
         "app.msp_actions",
+        "app.pending_files",
         "app.problem_reviews",
         "app.raising",
         "app.reactions",
@@ -9821,6 +9889,12 @@
         "rule": "messages-via-messages-module"
       },
       {
+        "detail": "select() on Message",
+        "file": "app/pending_files.py",
+        "in": "release_for_tickets",
+        "rule": "messages-via-messages-module"
+      },
+      {
         "allowed": "Agent search matches message bodies inside a condition that visibility.visible_ticket_condition already narrowed; the requester never sees search.",
         "detail": "select() on Message",
         "file": "app/search.py",
@@ -10338,6 +10412,7 @@
     "tests/test_outbound_mail.py",
     "tests/test_page_head.py",
     "tests/test_pagination_and_limits.py",
+    "tests/test_pending_files.py",
     "tests/test_people_picker.py",
     "tests/test_permissions.py",
     "tests/test_picker_followers_raise.py",
