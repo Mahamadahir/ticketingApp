@@ -1875,6 +1875,7 @@
         "app.routers.feedback",
         "app.routers.portal",
         "app.routers.tickets",
+        "app.teams_html",
         "app.teams_intake",
         "app.templating"
       ],
@@ -8695,6 +8696,27 @@
       ]
     },
     {
+      "classes": [],
+      "file": "app/teams_html.py",
+      "functions": [
+        "html_text",
+        "message_text"
+      ],
+      "imported_by": [
+        "app.teams_intake"
+      ],
+      "imports": [
+        "app.forms"
+      ],
+      "module": "app.teams_html",
+      "routes": [],
+      "summary": "The text of a Teams message from its HTML copy. Teams puts an emoji in the plain `text` field as \"[image]\" but keeps the",
+      "tables": [],
+      "tests": [
+        "tests/test_teams_html.py"
+      ]
+    },
+    {
       "classes": [
         "Plan",
         "Result"
@@ -8746,6 +8768,7 @@
         "app.teams_approvals",
         "app.teams_bot",
         "app.teams_conversations",
+        "app.teams_html",
         "app.teams_mailbox",
         "app.teams_pending",
         "app.thanks_rules",
@@ -10489,6 +10512,7 @@
     "tests/test_teams_dm.py",
     "tests/test_teams_followups.py",
     "tests/test_teams_hold.py",
+    "tests/test_teams_html.py",
     "tests/test_teams_intake.py",
     "tests/test_teams_log_message.py",
     "tests/test_teams_mailbox.py",
