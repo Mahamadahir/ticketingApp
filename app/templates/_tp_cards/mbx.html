@@ -1,27 +1,41 @@
-{% if mailbox_change %}
+{% if mailbox_failed %}
   {% set mbx_start = mailbox_phase == "start" %}
-  <dl class="dl tp-dl">
-    <dt>Change</dt><dd>{{ mailbox_change.kind|replace("_", " ") }} on {{ mailbox_change.owner_address }} for {{ mailbox_change.target_address }}</dd>
-    <dt>Failed at</dt><dd>{{ "the start" if mbx_start else "the removal" }}, after {{ mailbox_change.attempts }} attempt{{ "" if mailbox_change.attempts == 1 else "s" }}</dd>
-  </dl>
-  <p class="note">The Exchange message is in the internal note on the ticket.</p>
+  {% macro mbx_list() %}
+  <input type="hidden" name="mbx_form" value="1" />
+  <ul class="tp-mbx-list">
+    {% for row in mailbox_failed %}
+    {% set c = row.change %}
+    <li>
+      <label>
+        <input type="checkbox" name="change_id" value="{{ c.id }}" {{ "checked" if (not (card_error and card_values.get("mbx_form")) and (card != "mbx_cancel" or row.phase == "start")) or (c.id|string) in card_values.get("change_id", []) else "" }} />
+        {{ row.kind }} for {{ row.person }}{% if c.kind == "forwarding" %} (from {{ c.owner_address }}){% endif %}:
+        {{ "the start" if row.phase == "start" else "the removal" }} failed, {{ c.attempts }} attempt{{ "" if c.attempts == 1 else "s" }}{% if c.last_error_category %}, {{ c.last_error_category|replace("_", " ") }}{% endif %}
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="note">The action below applies to the ticked changes. The Exchange message is in the internal note on the ticket.</p>
+  {% endmacro %}
   {% if card == "mbx_retry" %}
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/try-again" hx-post="/tickets/{{ ticket.number }}/mailbox/try-again" hx-target="main" hx-swap="innerHTML">
-    <p class="note">One more attempt, made by the worker within a minute or so. If it fails again the change comes back here, and the requester is not emailed a second time.</p>
+    {{ mbx_list() }}
+    <p class="note">One more attempt at each ticked change, made by the worker within a minute or so. If one fails again it comes back here, and the requester is not emailed a second time.</p>
     <button type="submit" class="btn btn-primary">Try again</button>
   </form>
   {% elif card == "mbx_done" %}
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/done-by-hand" hx-post="/tickets/{{ ticket.number }}/mailbox/done-by-hand" hx-target="main" hx-swap="innerHTML">
+    {{ mbx_list() }}
     {% if mbx_start %}
-    <p class="note">Use this once you have made the change in the Exchange admin centre. The request is resolved, the requester and the other person are told it is on, and the change is still removed automatically at its end time.</p>
+    <p class="note">Use this once you have made the ticked changes in the Exchange admin centre. When none is left waiting the request is resolved, the requester and the other person are told (one email each for the lot), and each change is still removed automatically at its end time.</p>
     {% else %}
-    <p class="note">Use this once you have removed the change in the Exchange admin centre. The requester and the other person are told it has stopped.</p>
+    <p class="note">Use this once you have removed the ticked changes in the Exchange admin centre. The requester and the other person are told they have stopped.</p>
     {% endif %}
     <button type="submit" class="btn btn-primary">Done by hand</button>
   </form>
   {% else %}
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/cancel" hx-post="/tickets/{{ ticket.number }}/mailbox/cancel" hx-target="main" hx-swap="innerHTML">
-    <p class="note">Nothing was changed in Exchange. The change is dropped, the request is resolved as cancelled and the requester is emailed that nothing was changed.</p>
+    {{ mbx_list() }}
+    <p class="note">Nothing was changed in Exchange for a failed start. The ticked changes are dropped and the requester is emailed once, saying which. A failed removal cannot be cancelled.</p>
     <button type="submit" class="btn btn-primary">Cancel the change</button>
   </form>
   {% endif %}
