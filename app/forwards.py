@@ -35,7 +35,7 @@ The ticket page (app/thread.py) shows the opening message as a forward (#531): `
 block's To and Cc and where its header ends.
 
 What the requester reads of that message (#535) is `requester_text`: when the forward came through agents (the requester's block is not the
-first, or the outer forwarder is an agent: `Message.forward_agent`) only their own block's original, `original_text`, the same cut the
+first, or the outer forwarder is anyone but the requester, agent or not: `Message.forward_agent`, `forward_relayed`, #558) only their own block's original, `original_text`, the same cut the
 agent page shows open; an agent's words above the forward are the internal note (`Message.forward_noted`, so the box shows a muted line).
 
 Nothing here writes; it only reads the mail and the directory. Only the real text of Graph forwards is unproved: the staging
@@ -247,7 +247,7 @@ def requester_text(message) -> str:
     """What the requester may read of `message` (#535). An opening forward that came through agents (the requester's block is not the
     first, or the outer forwarder is an agent) is cut to their own block's original text: their email, without an agent's words, an
     agent's signature or the agents' forward headers. A requester who forwarded their own email, and any other message, whole."""
-    if message.forward_block is None or (message.forward_block == 0 and not message.forward_agent):
+    if message.forward_block is None or (message.forward_block == 0 and not message.forward_agent and not message.forward_relayed):
         return message.body
     cut = original_text(message)
     return "" if cut is None else cut  # never fails open: a body that no longer reads as the decided chain shows the requester nothing of the agents' words
@@ -284,6 +284,9 @@ class ForwardDecision:
     # block), and their words were kept as an internal note (a logged job's words are its notes instead, so not this).
     forwarder_agent: bool = False
     forwarder_noted: bool = False
+    # (#558) The outer forwarder is not the requester (agent or not): the requester reads only their own block, never the forwarder's words,
+    # signature or the header above it. False when the requester forwarded their own email.
+    forwarder_relayed: bool = False
 
 
 def original_address(session: Session, from_text: str) -> tuple[Optional[str], str]:
@@ -485,7 +488,7 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
             requester=senders[requester_at], followers=followers, notes=notes, applied=True, never_reply=True, fingerprint=fingerprint,
             logged=logged, detail=" ".join(x for x in (ignored.strip(), extra, chain_note.strip()) if x),
             block_index=max(requester_at - 1, 0), forwarder_wrote=bool(first_words),
-            forwarder_agent=0 in agents and requester_at != 0,
+            forwarder_agent=0 in agents and requester_at != 0, forwarder_relayed=requester_at != 0,
         )
     passed = senders[1:requester_at] if requester_at > 1 else []
     head = f"Forwarded by {forwarder}"
@@ -508,6 +511,7 @@ def _decide_chain(session: Session, forwarder: str, who, chain: list[ForwardPart
         empty=not any(w.text for w in judged), fingerprint=fingerprint,
         block_index=max(requester_at - 1, 0), forwarder_wrote=bool(first_words),
         forwarder_agent=0 in agents and requester_at != 0, forwarder_noted=0 in agents and requester_at != 0 and bool(first_words),
+        forwarder_relayed=requester_at != 0,
         detail=f"{head}{clause}{ignored}.{kept}{doubt}{chain_note}",
     )
 

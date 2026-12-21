@@ -216,6 +216,7 @@ COLUMNS: dict[str, ColumnUse] = {
     "ticket_presence.action_name": _use(NOT_PERSON, LABEL, "the name of the action panel an agent has open (\"Re-assign\"); names no one"),
     "message.forward_block": _use(NOT_PERSON, LABEL, "a position (which forwarded block is the requester's, #531); names no one", anon=KEEP),
     "message.forward_wrote": _use(NOT_PERSON, LABEL, "whether the forwarder wrote above the forwarded mail (#531); a yes or no", anon=KEEP),
+    "message.forward_relayed": _use(NOT_PERSON, LABEL, "whether the outer forwarder is not the requester (#558); a yes or no", anon=KEEP),
     "message.forward_agent": _use(NOT_PERSON, LABEL, "whether the forwarder is an agent and not the requester (#535); a yes or no", anon=KEEP),
     "message.forward_noted": _use(NOT_PERSON, LABEL, "whether the forwarder's words were kept as an internal note (#535); a yes or no", anon=KEEP),
     "message.channel": _use(NOT_PERSON, LABEL, "where the message came from or went (email, portal, teams, agent, system); names no one", anon=KEEP),

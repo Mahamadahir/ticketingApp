@@ -817,6 +817,7 @@ def ingest_mail(
     if forward is not None and forward.block_index is not None:
         message.forward_block, message.forward_wrote = forward.block_index, forward.forwarder_wrote  # how the thread shows it (#531)
         message.forward_agent, message.forward_noted = forward.forwarder_agent, forward.forwarder_noted  # and what the requester sees (#535)
+        message.forward_relayed = forward.forwarder_relayed  # also when the outer forwarder is not an agent (#558)
         session.add(message)
     if forward is not None:
         # What agents in a forwarded chain wrote above it (#523): an internal note each, naming the agent, never emailed. A system note

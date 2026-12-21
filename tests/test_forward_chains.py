@@ -495,3 +495,37 @@ def test_an_opening_forward_cut_for_the_requester_is_never_the_message_a_reply_q
     db_session.commit()
     row = OutboundEmail(kind=outbox.REPLY, ticket_id=ticket.id, to_address=INSIDER)
     assert mail_threading.reply_target(db_session, row, [INSIDER]) is None
+
+
+def test_a_non_agent_forwarder_who_wrote_nothing_is_cut_from_the_requesters_portal_but_kept_on_the_agent_page(client, db_session, world, titled):
+    ticket = send(db_session, nest((named(INSIDER), ORIGINAL), above_first="Mia Manager\nIT Support"), sender=MANAGER)
+    assert ticket.requester_email == INSIDER
+    message = ticket.messages[0]
+    assert message.forward_relayed and not message.forward_agent
+    page = portal_page(client, ticket, INSIDER)
+    assert ORIGINAL in page
+    for hidden in ("Mia Manager", "________", "Subject: Printer jam", "Wednesday, 2 December"):
+        assert hidden not in page
+    assert forwards.requester_text(message).strip() == ORIGINAL
+    assert "Mia Manager" in message.body  # the stored body is whole: the agent page shows it
+    login_as(client, AGENT_C)
+    assert "Printer jam" in client.get(f"/tickets/{ticket.number}").text
+
+
+def test_the_forwarder_who_follows_sees_the_same_cut_in_the_portal(client, db_session, world):
+    ticket = send(db_session, nest((named(INSIDER), ORIGINAL), above_first="Mia Manager\nIT Support"), sender=MANAGER)
+    assert MANAGER in followers(db_session, ticket)
+    page = portal_page(client, ticket, MANAGER)
+    assert ORIGINAL in page and "________" not in page
+
+
+def test_a_requester_who_forwarded_their_own_email_sees_it_whole(client, db_session, world):
+    ticket = send(db_session, nest((named(SUPPLIER), "Your invoice is overdue."), above_first="FYI, please deal with this"), sender=MANAGER)
+    message = ticket.messages[0]
+    assert not message.forward_relayed
+    assert forwards.requester_text(message) == message.body
+
+
+def test_the_relayed_flag_alone_cuts_and_never_fails_open(db_session, world):
+    assert forwards.requester_text(Message(body="whole", forward_block=0, forward_relayed=True)) == ""  # unreadable: nothing, not the body
+    assert forwards.requester_text(Message(body="whole", forward_block=0, forward_relayed=False)) == "whole"

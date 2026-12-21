@@ -54,6 +54,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/c558f0a1d9e2_message_forward_relayed.py",
+        "revision": "c558f0a1d9e2"
+      },
+      {
         "file": "migrations/versions/b531f0a2c7d4_message_forward_display.py",
         "revision": "b531f0a2c7d4"
       },
@@ -68,17 +72,13 @@
       {
         "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
         "revision": "d7e2a9b4c615"
-      },
-      {
-        "file": "migrations/versions/dd2cbc772264_request_icons.py",
-        "revision": "dd2cbc772264"
       }
     ],
-    "count": 104,
+    "count": 105,
     "heads": [
       {
-        "file": "migrations/versions/b531f0a2c7d4_message_forward_display.py",
-        "revision": "b531f0a2c7d4"
+        "file": "migrations/versions/c558f0a1d9e2_message_forward_relayed.py",
+        "revision": "c558f0a1d9e2"
       }
     ]
   },
