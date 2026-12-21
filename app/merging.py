@@ -39,7 +39,7 @@ from app.followers import MAX_EXTERNAL_FOLLOWERS, InvalidEmail, NeverFollowListe
 from app.identity import addresses_of, person_for_address
 from app.messages import merge_notice_text, record_merge_notice
 from app.models import (
-    FINISHED_STATUSES, Attachment, AttachmentRetry, Message, MessageDirection, OutboundEmail, Ticket, TicketFollower, TicketStatus, TicketType, User,
+    FINISHED_STATUSES, Attachment, AttachmentRetry, Message, PendingAttachment, MessageDirection, OutboundEmail, Ticket, TicketFollower, TicketStatus, TicketType, User,
 )
 from app.notifications import REF, TICKET_MERGED, notify
 from app.settings_store import MERGE_EMAIL_ENABLED, get_flag
@@ -433,6 +433,7 @@ def _repoint_pending(session: Session, source: Ticket, survivor: Ticket) -> None
         .values(ticket_id=survivor.id)
     )
     session.exec(update(AttachmentRetry).where(AttachmentRetry.message_id.in_(moving)).values(ticket_id=survivor.id))
+    session.exec(update(PendingAttachment).where(PendingAttachment.message_id.in_(moving)).values(ticket_id=survivor.id))
 
 
 def _close_as_merged(source: Ticket, survivor: Ticket, user: User, now: datetime) -> None:

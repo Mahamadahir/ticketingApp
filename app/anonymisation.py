@@ -253,10 +253,12 @@ def step_held_files(ctx: Context) -> None:
     """Files held while the Teams bot asks which request a message is for, on questions about their tickets (8F): the
     held rows go and the stored files nothing else uses are queued for deletion. Runs before `step_attachments`, so a file
     the person also attached somewhere is still counted as used here and queued by that step."""
+    from app.pending_files import release_for_tickets as release_pending_files
     from app.reply_files import release_for_tickets as release_reply_files
     from app.teams_pending import release_for_tickets
 
     ctx.count("Held Teams files deleted", release_for_tickets(ctx.session, sorted(ctx.ticket_ids)))
+    ctx.count("Teams files waiting for the worker deleted", release_pending_files(ctx.session, sorted(ctx.ticket_ids)))
     ctx.count("Files held for an agent's reply deleted", release_reply_files(ctx.session, sorted(ctx.ticket_ids)))
 
 
@@ -580,6 +582,7 @@ _delete_teams_conversations = _delete_rows(
 STEPS: dict[str, Callable[[Context], None]] = {
     # files and the messages they hang off
     "teams_held_file.filename": step_held_files,
+    "pending_attachment.filename": step_held_files,
     "reply_held_file.filename": step_held_files,
     "attachment.uploaded_by_id": step_attachments,
     "message.body": step_message_body,

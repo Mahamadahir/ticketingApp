@@ -13,6 +13,7 @@ for both is here, so the two cannot drift:
 Nothing here commits; the caller does.
 """
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -38,6 +39,8 @@ NO_SUBJECT = "(no subject)"
 NO_TEXT = "(no message text)"
 CUT = "\n\n[cut short]"
 MAX_AUDIT_DETAIL = 500  # of an audit entry about ignored words
+log = logging.getLogger("app.intake")
+
 EVENT_ATTACHMENT_SKIPPED = "attachment_skipped"
 
 
@@ -155,19 +158,24 @@ def store_files(
 ) -> list[str]:
     """Keeps the files that came with a message, each through `store_attachment`. A file that was skipped when it was
     fetched, or is refused now, leaves an `attachment_skipped` event naming it and why. Returns "name (why)" for each
-    one not kept, so a channel that can answer straight away can say so."""
+    one not kept, so a channel that can answer straight away can say so. Whatever goes wrong storing a file (not only a
+    refusal) loses that file alone, never the message, the ticket or the other files."""
     storage = storage or (get_storage() if any(item.data is not None for item in files) else None)
     not_kept: list[str] = []
     for item in files:
         reason = item.skipped
         if reason is None and item.data is not None:
             try:
-                store_attachment(
-                    session, storage, ticket=ticket, filename=item.filename, data=item.data,
-                    message=message, inline=item.inline,
-                )
+                with session.begin_nested():  # a failed save must not poison the transaction the message is in
+                    store_attachment(
+                        session, storage, ticket=ticket, filename=item.filename, data=item.data,
+                        message=message, inline=item.inline,
+                    )
             except AttachmentRejected as error:
                 reason = str(error)
+            except Exception as error:  # storage refused or was down (#551): the message and the other files are kept
+                log.warning("A file could not be stored (%s)", type(error).__name__)
+                reason = "could not be stored"
         if reason is not None:
             record_event(session, ticket, EVENT_ATTACHMENT_SKIPPED, None, to_value=item.filename[:200], detail=reason)
             not_kept.append(f"{item.filename} ({reason})")
