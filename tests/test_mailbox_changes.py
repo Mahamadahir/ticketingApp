@@ -700,7 +700,7 @@ def test_a_person_with_an_unfinished_change_is_not_anonymised_until_it_has_ended
     from app.anonymisation import Refused, anonymise
     from app.person_data import find_person
 
-    ticket, change = schedule(db_session)
+    ticket, change = schedule(db_session, owner_name="Alex Owner", target_name="Jane Smith")
     admin = User(email="dpo@example.com", display_name="DPO", role=UserRole.SUPER_ADMIN)
     db_session.add(admin)
     db_session.commit()
@@ -718,6 +718,7 @@ def test_a_person_with_an_unfinished_change_is_not_anonymised_until_it_has_ended
     change = reload(db_session, change)
     assert change.target_address == "anonymised-7@invalid" and change.target_object_id is None
     assert change.owner_address == OWNER and change.owner_object_id == "oid-owner"  # the owner is not the person asked about
+    assert change.target_name is None and change.owner_name == "Alex Owner"  # the stored name goes with the address (#536)
 
 
 def test_a_second_final_removal_failure_goes_to_the_same_incident(client, db_session, fake_exchange, dev_mail):
