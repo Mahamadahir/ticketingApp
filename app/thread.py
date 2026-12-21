@@ -400,6 +400,8 @@ def _channel_chip(message: Message, kind: str, sender_kind: Optional[str] = None
     chip, tone = CHIPS[kind]
     if message.channel == TEAMS_CHANNEL:
         return CHANNEL_CHIPS[TEAMS_CHANNEL][0], tone
+    if kind == EMAIL_OUT:
+        return ("Portal reply" if message.channel == PORTAL else chip), tone  # the words of the title "Replied ... in the portal"
     if message.channel in (PORTAL, AGENT):
         return kind_label(message, sender_kind), tone
     return chip, tone

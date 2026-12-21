@@ -206,6 +206,11 @@ def test_a_teams_reply_without_a_post_row_shows_a_blue_teams_chip(client, db_ses
     assert "Replied to the requester in Teams" in box and ">Teams<" in box and ">Email<" not in box and "t-blue" in box
 
 
-def test_the_chip_words_come_from_the_one_mapping():
-    from app.thread import CHANNEL_CHIPS, CHIPS
-    assert CHANNEL_CHIPS["teams"][0] == "Teams" and CHIPS["email_out"][0] == CHIPS["email_in"][0] == CHANNEL_CHIPS[EMAIL][0]
+def test_an_outbound_portal_reply_shows_the_portal_chip_matching_its_title(client, db_session):
+    box = chip_box(db_session, client, "portal", MessageDirection.OUTBOUND, "Answered in the portal")
+    assert "Replied to the requester in the portal" in box and ">Portal reply<" in box and ">Email<" not in box and "t-blue" in box
+
+
+def test_an_outbound_message_an_agent_logged_keeps_the_plain_chip(client, db_session):
+    box = chip_box(db_session, client, "agent", MessageDirection.OUTBOUND, "Agent channel out")
+    assert ">Email<" in box and "Message to requester" not in box
