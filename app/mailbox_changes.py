@@ -271,14 +271,23 @@ def changes_for_ticket(session: Session, ticket: Ticket) -> list[MailboxChange]:
 
 
 def failed_change_for_ticket(session: Session, ticket: Ticket) -> Optional[MailboxChange]:
-    """The oldest change on the request (or on the incident raised for its failed removal) that is waiting for an agent. An agent
-    settles them one at a time: the next one shows once this one is dealt with."""
+    """The oldest change on the request (or on the incident raised for its failed removal) that is waiting for an agent. The agent's
+    actions act on every ticked one (`failed_changes_for_ticket`, #542)."""
     return session.exec(
         select(MailboxChange)
         .where(or_(MailboxChange.ticket_id == ticket.id, MailboxChange.incident_ticket_id == ticket.id), MailboxChange.state == MAILBOX_FAILED)
         .order_by(MailboxChange.id)
         .limit(1)
     ).first()
+
+
+def failed_changes_for_ticket(session: Session, ticket: Ticket) -> list[MailboxChange]:
+    """Every change on the request (or on the incident raised for its failed removal) that is waiting for an agent, oldest first (#542)."""
+    return list(session.exec(
+        select(MailboxChange)
+        .where(or_(MailboxChange.ticket_id == ticket.id, MailboxChange.incident_ticket_id == ticket.id), MailboxChange.state == MAILBOX_FAILED)
+        .order_by(MailboxChange.id)
+    ).all())
 
 
 def failed_phase(change: MailboxChange) -> Optional[str]:
@@ -507,11 +516,18 @@ def _applied_note(session: Session, change: MailboxChange, others: list[MailboxC
     return ". ".join(lines)
 
 
-def _cancelled_part_note(session: Session, change: MailboxChange, others: list[MailboxChange]) -> str:
-    """The resolution note for a request with several changes when one was dropped: it says which, and what is in place instead."""
-    word = KIND_WORDS.get(change.kind, change.kind)
+def _kind_words(dropped) -> str:
+    """The kind of one change, or of several dropped together, in words: "Full access and Send As"."""
+    return _and_list([KIND_WORDS.get(c.kind, c.kind) for c in (dropped if isinstance(dropped, list) else [dropped])])
+
+
+def _cancelled_part_note(session: Session, change, others: list[MailboxChange]) -> str:
+    """The resolution note for a request with several changes when some were dropped (`change` is one, or the list dropped together):
+    it says which, and what is in place instead."""
+    many = isinstance(change, list) and len(change) > 1
+    word = _kind_words(change)
     made = [o for o in others if o.applied_at is not None and o.state != MAILBOX_CANCELLED]
-    text = f"The {word} part of this request was cancelled, so nothing was changed for it."
+    text = f"The {word} parts of this request were cancelled, so nothing was changed for them." if many else f"The {word} part of this request was cancelled, so nothing was changed for it."
     return text + (" " + _applied_note(session, made[0], made[1:]) + "." if made else "")
 
 
@@ -588,6 +604,12 @@ def _send_batch(session: Session, change: MailboxChange, phase: str, now: dateti
     ends = [f", until {values[m.id]['until_requester']}." if starting else "." for m in ready]
     if starting:
         copy = next((values[m.id]["copy_text"] for m in ready if m.kind == "forwarding"), "")
+        outstanding = [  # a change of this request still with an agent: the requester is told it is not forgotten (#542)
+            f"{KIND_WORDS.get(o.kind, o.kind)} for {_target_name(session, o)} is still with IT Support."
+            for o in changes_for_ticket(session, ticket) if o.state == MAILBOX_FAILED and o.applied_at is None
+        ]
+        if outstanding:
+            copy = "\n".join(([copy] if copy else []) + outstanding)
         body = render_template(
             session, "mailbox_started_requester",
             {
@@ -705,7 +727,7 @@ def tell_owners_set_up(session: Session, ticket: Ticket, changes: list[MailboxCh
     return sent
 
 
-def _on_applied(session: Session, change: MailboxChange, ticket: Ticket, now: datetime, actor: Optional[User] = None) -> None:
+def _on_applied(session: Session, change: MailboxChange, ticket: Ticket, now: datetime, actor: Optional[User] = None, send: bool = True) -> None:
     """The change is in Exchange: resolve the request with a note the requester sees, and tell both people."""
     change.state, change.applied_at, change.attempts, change.next_attempt_at = MAILBOX_ACTIVE, now, 0, None
     change.last_error_category = change.last_error = None
@@ -715,10 +737,11 @@ def _on_applied(session: Session, change: MailboxChange, ticket: Ticket, now: da
     note = _applied_note(session, change, others)
     record_event(session, ticket, EVENT_STARTED, actor.email if actor else "system", to_value=change.kind, detail=("done by hand" if actor else None))
     _resolve(session, ticket, note, actor, others)
-    _send_batch(session, change, "start", now)  # held until the last change that starts with this one has settled (#536)
+    if send:  # not when an agent settles several by hand: the caller sends once for the lot (#542)
+        _send_batch(session, change, "start", now)  # held until the last change that starts with this one has settled (#536)
 
 
-def _on_removed(session: Session, change: MailboxChange, ticket: Ticket, now: datetime, actor: Optional[User] = None) -> None:
+def _on_removed(session: Session, change: MailboxChange, ticket: Ticket, now: datetime, actor: Optional[User] = None, send: bool = True) -> None:
     """The change is out of Exchange: an event and a note on the original ticket, even if it is closed (a note does not reopen
     it), and the stopped emails."""
     change.state, change.removed_at, change.attempts, change.next_attempt_at = MAILBOX_ENDED, now, 0, None
@@ -726,7 +749,8 @@ def _on_removed(session: Session, change: MailboxChange, ticket: Ticket, now: da
     change.updated_at = now
     session.add(change)
     record_event(session, ticket, EVENT_ENDED, actor.email if actor else "system", to_value=change.kind, detail=("done by hand" if actor else None))
-    _send_batch(session, change, "removal", now)  # held until the last change that ends with this one has been removed (#536)
+    if send:
+        _send_batch(session, change, "removal", now)  # held until the last change that ends with this one has been removed (#536)
     _settle_incident(session, change, now, actor)
 
 
@@ -1128,10 +1152,11 @@ def try_again(session: Session, change: MailboxChange, actor: User, now: Optiona
     record_event(session, ticket, EVENT_TRY_AGAIN, actor.email, to_value=change.kind, detail=phase)
 
 
-def done_by_hand(session: Session, change: MailboxChange, actor: User, now: Optional[datetime] = None) -> None:
+def done_by_hand(session: Session, change: MailboxChange, actor: User, now: Optional[datetime] = None, send: bool = True) -> str:
     """The agent made (start) or removed (removal) the change in the Exchange admin centre. A hand-made start becomes active, so it
     still gets its automatic removal at the end time; the request is resolved and both people are told it is on. A hand-made removal
-    ends it and both people are told it stopped. Records an event and an audit entry. Does not commit."""
+    ends it and both people are told it stopped (with `send` False the caller sends once for several, #542). Returns the phase. Records
+    an event and an audit entry. Does not commit."""
     now = now or utcnow()
     change = _locked(session, change)
     phase = _require_failed(change)
@@ -1139,16 +1164,14 @@ def done_by_hand(session: Session, change: MailboxChange, actor: User, now: Opti
     _audit(session, actor.email, change, "done_by_hand", phase)
     record_event(session, ticket, EVENT_DONE_BY_HAND, actor.email, to_value=change.kind, detail=phase)
     if phase == "start":
-        _on_applied(session, change, ticket, now, actor)
+        _on_applied(session, change, ticket, now, actor, send)
     else:
-        _on_removed(session, change, ticket, now, actor)
+        _on_removed(session, change, ticket, now, actor, send)
+    return phase
 
 
-def cancel(session: Session, change: MailboxChange, actor: User, now: Optional[datetime] = None) -> None:
-    """Drops a change that could not be started: the request is resolved as cancelled and the requester is told. Only for a failed
-    start; after a failed removal Exchange may still hold the change, so it is settled with Try again or Done by hand. Records an
-    event and an audit entry. Does not commit."""
-    now = now or utcnow()
+def _cancel_one(session: Session, change: MailboxChange, actor: User, now: datetime) -> MailboxChange:
+    """Drops one change that could not be started: state, event and audit entry. The resolution and the notice are the caller's."""
     change = _locked(session, change)
     phase = _require_failed(change)
     if phase != "start":
@@ -1158,12 +1181,75 @@ def cancel(session: Session, change: MailboxChange, actor: User, now: Optional[d
     session.add(change)
     _audit(session, actor.email, change, "cancelled", "by an agent")
     record_event(session, ticket, EVENT_CANCELLED, actor.email, to_value=change.kind, detail="by an agent")
-    others = _others(session, ticket, change)
-    if others:  # one of several changes on the request: say which was dropped; the others carry on and settle the request
-        _resolve(session, ticket, _cancelled_part_note(session, change, others), actor, others)
+    return change
+
+
+def cancel(session: Session, change: MailboxChange, actor: User, now: Optional[datetime] = None) -> None:
+    """Drops a change that could not be started: the request is resolved as cancelled and the requester is told. Only for a failed
+    start; after a failed removal Exchange may still hold the change, so it is settled with Try again or Done by hand. Records an
+    event and an audit entry. Does not commit."""
+    cancel_many(session, [change], actor, now)
+
+
+# ---- The agent's actions on several failed changes at once (#542) -----------------------------------------------------
+
+
+def person_name(session: Session, change: MailboxChange) -> str:
+    """The person a change is for, for the failed-change panel: the other person (forwarding: who the mail goes to)."""
+    return _target_name(session, change)
+
+
+def _short(session: Session, change: MailboxChange) -> str:
+    return f"{KIND_WORDS.get(change.kind, change.kind)} for {_target_name(session, change)}"
+
+
+def _each(session: Session, changes: list[MailboxChange], step) -> list:
+    """Runs `step(change)` for each, oldest first. The first refusal stops it, naming the change when there are several; the caller
+    rolls the transaction back, so nothing is changed. The rule for each change stays in its own function."""
+    if not changes:
+        raise MailboxChangeError("Tick at least one change")
+    results = []
+    for change in sorted(changes, key=lambda c: c.id):
+        try:
+            results.append(step(change))
+        except MailboxChangeError as error:
+            raise MailboxChangeError(f"{_short(session, change)}: {error}" if len(changes) > 1 else str(error))
+    return results
+
+
+def try_again_many(session: Session, changes: list[MailboxChange], actor: User, now: Optional[datetime] = None) -> None:
+    """Try again for each change. They keep their start, so once the worker has settled them they are one batch for the emails (#536).
+    The caller asks the job to run once. Does not commit."""
+    now = now or utcnow()
+    _each(session, changes, lambda c: try_again(session, c, actor, now))
+
+
+def done_by_hand_many(session: Session, changes: list[MailboxChange], actor: User, now: Optional[datetime] = None) -> None:
+    """Done by hand for each change: one notice to the requester and one email to each other person for the lot (#536's batch).
+    Does not commit."""
+    now = now or utcnow()
+    done = _each(session, changes, lambda c: (c, done_by_hand(session, c, actor, now, send=False)))
+    sent = set()
+    for change, phase in done:
+        moment = _aware(change.starts_at if phase == "start" else change.ends_at)
+        if (phase, moment) not in sent:
+            sent.add((phase, moment))
+            _send_batch(session, change, phase, now)
+
+
+def cancel_many(session: Session, changes: list[MailboxChange], actor: User, now: Optional[datetime] = None) -> None:
+    """Drops every one of these failed starts: one resolution note and one notice to the requester say which parts were dropped.
+    Refused as a whole if any is a failed removal. Does not commit."""
+    now = now or utcnow()
+    dropped = _each(session, changes, lambda c: _cancel_one(session, c, actor, now))
+    ticket = session.get(Ticket, dropped[0].ticket_id)
+    ids = {c.id for c in dropped}
+    others = [o for o in _others(session, ticket, dropped[0]) if o.id not in ids]
+    if others:  # some of the request's changes are not dropped: say which were; the others carry on and settle the request
+        _resolve(session, ticket, _cancelled_part_note(session, dropped, others), actor, others)
     else:
         _resolve(session, ticket, "This request was cancelled by IT Support. Nothing was changed on the mailbox.", actor)
-    _tell_cancelled(session, ticket, change, others)
+    _tell_cancelled(session, ticket, dropped, others)
 
 
 # ---- What the requester can do (the portal, #309) -------------------------------------------------------------------
@@ -1186,10 +1272,10 @@ def _tell_cancelled_by_owner(session: Session, ticket: Ticket, change: MailboxCh
     ).body)
 
 
-def _tell_cancelled(session: Session, ticket: Ticket, change: MailboxChange, others: list[MailboxChange]) -> None:
+def _tell_cancelled(session: Session, ticket: Ticket, change, others: list[MailboxChange]) -> None:
     """Emails the requester that an agent dropped a change before it started (the requester's own cancel needs none, they did it)."""
     if others:
-        body = render_template(session, "mailbox_part_cancelled_requester", {**ticket_values(ticket), "kind": KIND_WORDS.get(change.kind, change.kind)}).body
+        body = render_template(session, "mailbox_part_cancelled_requester", {**ticket_values(ticket), "kind": _kind_words(change)}).body
     else:
         body = render_template(session, "mailbox_cancelled_requester", ticket_values(ticket)).body
     record_notice(session, ticket, body)
