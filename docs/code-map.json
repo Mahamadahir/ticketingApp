@@ -2176,6 +2176,7 @@
         "tests/test_msp_mail.py",
         "tests/test_msp_real_mail.py",
         "tests/test_never_follow.py",
+        "tests/test_pending_files.py",
         "tests/test_reopening.py",
         "tests/test_schema_values.py",
         "tests/test_thanks_rules.py",
