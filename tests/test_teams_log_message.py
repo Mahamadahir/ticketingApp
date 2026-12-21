@@ -333,11 +333,20 @@ def test_a_never_follow_author_is_refused_and_audited(public, agent, ann, db_ses
     assert db_session.exec(select(AuditLog).where(AuditLog.action == "mail_ignored")).first() is not None
 
 
-def test_the_agents_own_message_is_refused(public, agent, db_session):
+def test_the_agents_own_message_is_logged_with_the_agent_as_requester_and_not_a_follower(public, agent, db_session, connector):
     own = payload(user={"userIdentityType": "aadUser", "id": AGENT_OID, "displayName": "Alex Agent"})
-    assert "your own message" in refusal(fetch(public, message=own))
-    assert "your own message" in refusal(submit(public, message=own))
-    assert tickets(db_session) == []
+    assert "Printer on 3 is jammed" in str(fetch(public, message=own))
+    answer = submit(public, message=own)
+    [ticket] = tickets(db_session)
+    assert (ticket.source, ticket.requester_email) == (TicketSource.TEAMS, "agent@example.com")
+    assert db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id)).all() == []
+    event = db_session.exec(select(TicketEvent).where(TicketEvent.event_type == EVENT_LOGGED)).one()
+    assert event.detail == "Logged from a Teams message by Alex Agent"
+    assert db_session.exec(select(AuditLog).where(AuditLog.action == "logged_from_teams_message")).one().entity_id == ticket.id
+    assert f"Logged as {ticket.reference}" in card_texts(answer)[0]
+    again = submit(public, message=own)
+    assert f"Already logged as {ticket.reference}" in card_texts(again)[0]
+    assert len(tickets(db_session)) == 1
 
 
 def test_a_deleted_or_empty_message_or_a_missing_payload_is_refused(public, agent, ann, db_session):
