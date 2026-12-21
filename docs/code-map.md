@@ -854,7 +854,7 @@ File: `app/followers.py`
 File: `app/forms.py`
 - Functions: `answers_from_pairs`, `form_answers`, `optional_int`
 - Imports: none
-- Imported by: `app.canned`, `app.closing`, `app.intake`, `app.logged_resolved`, `app.resolution`, `app.routers.admin`, `app.routers.bulk_resolve`, `app.routers.feedback`, `app.routers.portal`, `app.routers.tickets`, `app.teams_intake`, `app.templating`
+- Imported by: `app.canned`, `app.closing`, `app.intake`, `app.logged_resolved`, `app.resolution`, `app.routers.admin`, `app.routers.bulk_resolve`, `app.routers.feedback`, `app.routers.portal`, `app.routers.tickets`, `app.teams_html`, `app.teams_intake`, `app.templating`
 - Tests: `test_canned.py`, `test_htmx_errors.py`, `test_pagination_and_limits.py`, `test_portal_new.py`, `test_resolution.py`
 
 ### `app.forwards`
@@ -1895,6 +1895,15 @@ File: `app/teams_conversations.py`
 - Imported by: `app.routers.my_settings`, `app.teams`, `app.teams_bot`, `app.teams_intake`, `app.teams_log_message`
 - Tests: `test_teams_bot.py`, `test_teams_followups.py`, `test_teams_log_message.py`
 
+### `app.teams_html`
+
+The text of a Teams message from its HTML copy. Teams puts an emoji in the plain `text` field as "[image]" but keeps the  
+File: `app/teams_html.py`
+- Functions: `html_text`, `message_text`
+- Imports: `app.forms`
+- Imported by: `app.teams_intake`
+- Tests: `test_teams_html.py`
+
 ### `app.teams_intake`
 
 Ticket intake from Teams (phase 8D): a person messages the bot and a ticket is raised or added to.  
@@ -1902,7 +1911,7 @@ File: `app/teams_intake.py`
 
 - Classes: `Plan`, `Result`
 - Functions: `act`, `activity_key`, `answer`, `answer_card`, `clean_body_of`, `is_mailbox_request`, `load_files`, `offer_window_days`, `offered_files`, `plan_for`, `requester_of`, `teams_tickets`
-- Imports: `app.attachments`, `app.audit`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.config`, `app.database`, `app.email_templates`, `app.follower_updates`, `app.followers`, `app.forms`, `app.identity`, `app.intake`, `app.models`, `app.outbox`, `app.person_data`, `app.rate_limit`, `app.reactions`, `app.reply_channel`, `app.settings_store`, `app.storage`, `app.teams_approvals`, `app.teams_bot`, `app.teams_conversations`, `app.teams_mailbox`, `app.teams_pending`, `app.thanks_rules`, `app.ticket_service`
+- Imports: `app.attachments`, `app.audit`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.config`, `app.database`, `app.email_templates`, `app.follower_updates`, `app.followers`, `app.forms`, `app.identity`, `app.intake`, `app.models`, `app.outbox`, `app.person_data`, `app.rate_limit`, `app.reactions`, `app.reply_channel`, `app.settings_store`, `app.storage`, `app.teams_approvals`, `app.teams_bot`, `app.teams_conversations`, `app.teams_html`, `app.teams_mailbox`, `app.teams_pending`, `app.thanks_rules`, `app.ticket_service`
 - Imported by: `app.teams_bot`, `app.teams_log_message`, `app.teams_mailbox`
 - Tests: `test_schema_values.py`, `test_teams_followups.py`, `test_teams_intake.py`
 

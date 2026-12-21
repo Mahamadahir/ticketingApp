@@ -88,6 +88,7 @@ from app.settings_store import (
 )
 from app.storage import Storage
 from app.teams_approvals import ACTION_NAME, card_response, message_response
+from app import teams_html
 from app.teams_bot import Handled, _person, _sub, _text
 from app.teams_conversations import save_reference
 from app.teams_pending import ASKED, EXPIRED, hold_files, held_rows, release, take_files
@@ -457,7 +458,7 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
     once the conversation is stored. Returns what to answer after the response, or None for nothing."""
     oid = normal_oid(_person(activity)[0])
     activity_id = _text(activity.get("id"))
-    text = clean_text(activity.get("text")).strip()
+    text = clean_text(teams_html.message_text(activity) or activity.get("text")).strip()  # the HTML copy keeps emoji (#555)
     if oid is None or not activity_id:
         return None
     if TEAMS_PERSON.hit(oid) is not None:
