@@ -90,6 +90,7 @@ from app.storage import Storage
 from app.teams_approvals import ACTION_NAME, card_response, message_response
 from app.teams_bot import Handled, _person, _sub, _text
 from app.teams_conversations import save_reference
+from app.pending_files import move_to_ticket, queue_files
 from app.teams_pending import ASKED, EXPIRED, hold_files, held_rows, release, take_files
 from app.thanks_rules import is_thanks_reply
 from app.ticket_service import create_ticket, get_by_number, record_event, set_status
@@ -379,6 +380,16 @@ def _not_kept_note(not_kept: list[str]) -> str:
     return f"\n\nNot kept: {shown}{more}."
 
 
+def keep_files(session: Session, storage: Optional[Storage], ticket: Ticket, message: Message, files: list[IncomingAttachment]) -> list[str]:
+    """Keeps a message's files. The public app has no storage role, so there (`APP_ROLE=public`) they are queued for the
+    worker's `pending-files` job, in the transaction of the message (app/pending_files.py); anywhere else they are stored now.
+    Either way, what is refused straight away is named in the returned list and the answer. Decided by the role, never by
+    catching a refused write (#551)."""
+    if settings.app_role == "public":
+        return queue_files(session, ticket, message, files)
+    return store_files(session, storage, ticket, message, files)
+
+
 def act(
     session: Session, person: User, row: TeamsIntake, plan: Plan, files: list[IncomingAttachment], storage: Optional[Storage] = None,
     activity_id: str = "",
@@ -395,7 +406,7 @@ def act(
             session, ticket, sender=sender, body=clean_body_of(body, files), author_id=person.id, text=body,
             has_attachment=bool(files), action="replied_by_teams", how="from a message to the bot", channel=TEAMS_CHANNEL,
         )
-        not_kept = store_files(session, storage, ticket, message, files)
+        not_kept = keep_files(session, storage, ticket, message, files)
         queue_follower_updates(session, ticket, message, sender)
         row.outcome = REPLY_ADDED
         row.previous_status = before.value if before == TicketStatus.AWAITING_USER and ticket.status != before else None
@@ -410,7 +421,7 @@ def act(
             session, ticket, sender=sender, body=clean_body_of(body, files), author_id=person.id, action="created_by_teams",
             channel=TEAMS_CHANNEL,
         )
-        not_kept = store_files(session, storage, ticket, message, files)
+        not_kept = keep_files(session, storage, ticket, message, files)
         row.outcome = TICKET_CREATED
         text = render_template(session, "acknowledgement", ticket_values(ticket)).body
     row.ticket_id, row.message_id = ticket.id, message.id
@@ -683,6 +694,7 @@ def _move_to_new(session: Session, person: User, row: Optional[TeamsIntake], now
     message.ticket_id = new.id
     session.add(message)
     session.exec(update(Attachment).where(Attachment.message_id == message.id).values(ticket_id=new.id))
+    move_to_ticket(session, [message.id], new.id)  # files the worker has not stored yet follow the message
     session.exec(delete(OutboundEmail).where(OutboundEmail.about_message_id == message.id, OutboundEmail.kind == FOLLOWER_UPDATE, OutboundEmail.sent_at.is_(None)))
     if row.previous_status == TicketStatus.AWAITING_USER.value and old.status == TicketStatus.IN_PROGRESS:
         set_status(session, old, TicketStatus.AWAITING_USER, sender, detail="Put back: the message was moved to a new request")

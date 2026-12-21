@@ -23,7 +23,8 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.attachments import keys_in_use, store_blob
+from app.attachments import AttachmentRejected, check_file, keys_in_use, store_blob
+from app.config import settings
 from app.intake import IncomingAttachment
 from app.models import PendingBlobDelete, TeamsHeldFile, TeamsIntake
 from app.settings_store import TEAMS_PENDING_CHOICE_HOURS, count_setting
@@ -38,11 +39,21 @@ EXPIRED = "expired"
 def hold_files(session: Session, storage: Optional[Storage], row: TeamsIntake, files: list[IncomingAttachment]) -> int:
     """Stores the files that were fetched and records every file (a skipped one with the reason) against the pending choice.
     Returns how many are held. The row must have an id."""
-    storage = storage or (get_storage() if any(item.data is not None for item in files) else None)
+    in_database = settings.app_role == "public"  # no storage role there (#551): the bytes wait in the row itself
+    storage = storage or (get_storage() if not in_database and any(item.data is not None for item in files) else None)
     held = 0
     for item in files:
         if item.data is None:
             session.add(TeamsHeldFile(intake_id=row.id, filename=item.filename, skipped=item.skipped or "could not be downloaded"))
+            continue
+        if in_database:
+            try:
+                check_file(item.filename, item.data)  # the checks that need no storage, so the answer can name a refusal
+            except AttachmentRejected as error:
+                session.add(TeamsHeldFile(intake_id=row.id, filename=item.filename, skipped=str(error)))
+                continue
+            session.add(TeamsHeldFile(intake_id=row.id, filename=item.filename, size=len(item.data), data=item.data))
+            held += 1
             continue
         _, key = store_blob(session, storage, item.data)
         session.add(TeamsHeldFile(intake_id=row.id, filename=item.filename, size=len(item.data), blob_key=key))
@@ -61,6 +72,9 @@ def take_files(session: Session, storage: Optional[Storage], intake_id: int) -> 
     storage = storage or (get_storage() if any(r.blob_key for r in rows) else None)
     files = []
     for held in rows:
+        if held.data is not None:  # held in the database by the public app; `act` queues it for the worker
+            files.append(IncomingAttachment(held.filename, data=held.data))
+            continue
         if held.blob_key is None:
             files.append(IncomingAttachment(held.filename, skipped=held.skipped or "could not be downloaded"))
             continue

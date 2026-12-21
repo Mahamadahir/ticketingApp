@@ -13,6 +13,7 @@ for both is here, so the two cannot drift:
 Nothing here commits; the caller does.
 """
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ from app.attachments import AttachmentRejected, store_attachment
 from app.audit import log_action
 from app.forms import MAX_MESSAGE_LENGTH
 from app.messages import record_inbound
-from app.models import TICKET_TYPE_PREFIXES, AuditLog, Message, Ticket
+from app.models import TICKET_TYPE_PREFIXES, AuditLog, Message, PendingAttachment, Ticket
 from app.never_follow import listed_entry
 from app.raising import MAX_SUBJECT_LENGTH
 from app.reply_channel import is_the_requester, note_requester_wrote
@@ -38,6 +39,8 @@ NO_SUBJECT = "(no subject)"
 NO_TEXT = "(no message text)"
 CUT = "\n\n[cut short]"
 MAX_AUDIT_DETAIL = 500  # of an audit entry about ignored words
+log = logging.getLogger("app.intake")
+
 EVENT_ATTACHMENT_SKIPPED = "attachment_skipped"
 
 
@@ -151,23 +154,43 @@ class IncomingAttachment:
 
 
 def store_files(
-    session: Session, storage: Optional[Storage], ticket: Ticket, message: Message, files: list[IncomingAttachment]
+    session: Session, storage: Optional[Storage], ticket: Ticket, message: Message, files: list[IncomingAttachment],
+    strict: bool = False,
 ) -> list[str]:
     """Keeps the files that came with a message, each through `store_attachment`. A file that was skipped when it was
     fetched, or is refused now, leaves an `attachment_skipped` event naming it and why. Returns "name (why)" for each
-    one not kept, so a channel that can answer straight away can say so."""
+    one not kept, so a channel that can answer straight away can say so. Whatever goes wrong storing a file (not only a
+    refusal) loses that file alone, never the message, the ticket or the other files. A storage error queues the file as a
+    `PendingAttachment` for the worker's `pending-files` job (app/pending_files.py), so it is not named as not kept; only if
+    queuing fails too is it recorded as could not be stored. With `strict` a storage error is raised instead, for a caller that
+    retries the files on its own."""
     storage = storage or (get_storage() if any(item.data is not None for item in files) else None)
     not_kept: list[str] = []
     for item in files:
         reason = item.skipped
         if reason is None and item.data is not None:
             try:
-                store_attachment(
-                    session, storage, ticket=ticket, filename=item.filename, data=item.data,
-                    message=message, inline=item.inline,
-                )
+                with session.begin_nested():  # a failed save must not poison the transaction the message is in
+                    store_attachment(
+                        session, storage, ticket=ticket, filename=item.filename, data=item.data,
+                        message=message, inline=item.inline,
+                    )
             except AttachmentRejected as error:
                 reason = str(error)
+            except Exception as error:  # storage refused or was down (#551): the message and the other files are kept
+                if strict:
+                    raise  # the caller has its own retry (app/attachment_retries.py) and wants to see the failure
+                log.warning("A file could not be stored (%s)", type(error).__name__, exc_info=True)
+                try:
+                    with session.begin_nested():  # kept for the worker's `pending-files` job, which retries it and gives up in its own time
+                        session.flush()
+                        session.add(
+                            PendingAttachment(ticket_id=ticket.id, message_id=message.id, filename=item.filename, is_inline=item.inline, data=item.data)
+                        )
+                    continue
+                except Exception as queue_error:
+                    log.warning("A file could not be queued either (%s)", type(queue_error).__name__)
+                    reason = "could not be stored"
         if reason is not None:
             record_event(session, ticket, EVENT_ATTACHMENT_SKIPPED, None, to_value=item.filename[:200], detail=reason)
             not_kept.append(f"{item.filename} ({reason})")

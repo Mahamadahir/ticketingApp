@@ -14,7 +14,7 @@ from app.database import engine
 from app.main import app
 from app.models import (
     ActionToken, ApprovalGroup, ApprovalVote, AuditLog, AttachmentRetry, Attachment, BotMessage, InboundMail, MailboxChange, Message,
-    MessageDirection, MessageVisibility, MspUnmatchedMail, Notification, OutboundEmail, PendingBlobDelete, RelatedTicket, ReplyHeldFile,
+    MessageDirection, MessageVisibility, MspUnmatchedMail, Notification, OutboundEmail, PendingAttachment, PendingBlobDelete, RelatedTicket, ReplyHeldFile,
     RequestType, RequestTypeQuestion, TeamsHeldFile, TeamsIntake, TeamsPost, ThanksCandidate, Ticket, TicketAnswer, TicketApproval,
     TicketEscalator, TicketEvent, TicketFeedback, TicketFollower, TicketPresence, TicketReaction, TicketSource, TicketStatus, TicketType,
     User, UserRole,
@@ -134,6 +134,7 @@ def populate(db, storage, ticket, tag, other, agent, group, question, unique_fil
     held_key = blob_key(hashlib.sha256(f"held-{tag}".encode()).hexdigest())
     storage.put(held_key, b"held", "application/pdf")
     db.add(ReplyHeldFile(ticket_id=ticket.id, user_id=agent.id, token=f"tok-{tag}", filename="held.pdf", size=4, blob_key=held_key))
+    db.add(PendingAttachment(ticket_id=ticket.id, message_id=inbound.id, filename="waiting.pdf", data=b"%PDF-1.4"))
     db.add(
         MailboxChange(
             ticket_id=ticket.id, kind="forwarding", owner_address="ann@a.example", target_address="bob@a.example", starts_at=now,
@@ -715,7 +716,7 @@ def test_every_table_with_a_ticket_foreign_key_is_known_to_the_deletion(db_sessi
     this test (and the walk above), so someone decides what happens to its rows."""
     handled = {
         "actiontoken", "approvalvote", "attachment", "attachment_retry", "bot_message", "inboundmail", "mailbox_change", "message",
-        "mspunmatchedmail", "notification", "outboundemail", "relatedticket", "reply_held_file", "teamsintake", "teamspost",
+        "mspunmatchedmail", "notification", "outboundemail", "pending_attachment", "relatedticket", "reply_held_file", "teamsintake", "teamspost",
         "thankscandidate", "ticket", "ticket_presence", "ticket_reaction", "ticketanswer", "ticketapproval", "ticketescalator",
         "ticketevent", "ticketfeedback", "ticketfollower",
     }
