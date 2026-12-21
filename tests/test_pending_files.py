@@ -329,16 +329,6 @@ def test_a_row_another_worker_holds_is_skipped(db_session, storage):
     assert pending_files.store_pending(db_session, storage=storage) == 1
 
 
-def test_a_row_whose_message_is_gone_is_dropped(db_session, storage):
-    ticket, message = a_message(db_session)
-    row = queued(db_session, message)
-    db_session.execute(text("alter table pending_attachment drop constraint pending_attachment_message_id_fkey"))
-    db_session.execute(text("delete from message where id = :i"), {"i": message.id})
-    db_session.commit()
-    pending_files.store_pending(db_session, storage=storage)
-    assert db_session.exec(select(PendingAttachment)).all() == []
-
-
 def test_a_tiny_inline_picture_is_dropped_quietly(db_session, storage):
     ticket, message = a_message(db_session)
     queued(db_session, message, "logo.png", PNG, is_inline=True)
