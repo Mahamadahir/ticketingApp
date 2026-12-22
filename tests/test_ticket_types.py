@@ -3,11 +3,12 @@ are measured by impact x urgency, and may be Scheduled for a day (`Ticket.schedu
 clock paused meanwhile; one capitalised label per ticket type."""
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlmodel import select
 
-from app import sla
+from app import required_by, sla
 from app.due_today import wake_scheduled_tickets
 from app.models import TICKET_TYPE_LABELS, Ticket, TicketEvent, TicketStatus, TicketType
 from app.required_by import RequiredByError, parse_required_by, set_due, set_required_by
@@ -16,7 +17,7 @@ from app.sla import Level
 from app.ticket_service import ScheduledNeedsDate, set_status
 from app.ticket_types import pauses_sla, scheduled_date, takes_due_date
 from app.triage import change_type
-from tests.conftest import create_category, create_team
+from tests.conftest import create_category, create_team, freeze_now
 from tests.test_message_channel_migration import rows, scratch  # noqa: F401  (scratch is a fixture)
 from tests.test_reports import admin_user, at, make_ticket, notes, run, table
 from tests.test_request_types import make
@@ -532,14 +533,40 @@ def test_moving_the_scheduled_for_date_needs_a_fresh_reason(client, db_session):
     assert second.from_value == day(3) and second.detail == "Back a day later"
 
 
-def test_a_scheduled_incident_cannot_become_a_service_request_on_a_day_that_has_started(client, db_session):
+# Scheduled for today: the change is refused only once the morning (07:00 by default) has started where the requester is.
+@pytest.mark.parametrize(
+    "zone, moment, started",
+    [
+        ("UTC", "2026-12-15T00:30", False),
+        ("UTC", "2026-12-15T05:30", False),
+        ("UTC", "2026-12-15T06:59", False),
+        ("UTC", "2026-12-15T07:00", True),
+        ("UTC", "2026-12-15T23:30", True),
+        ("Europe/London", "2026-07-15T00:30", False),
+        ("Europe/London", "2026-07-15T05:30", False),
+        ("Europe/London", "2026-07-15T06:00", True),  # 07:00 BST
+        ("Europe/London", "2026-07-15T23:30", False),  # already 00:30 on the 16th
+    ],
+)
+def test_a_scheduled_incident_cannot_become_a_service_request_on_a_day_that_has_started(
+    client, db_session, monkeypatch, zone, moment, started
+):
+    set_setting(db_session, DEFAULT_TIME_ZONE, zone)
+    db_session.commit()
+    now = datetime.fromisoformat(f"{moment}+00:00")
+    freeze_now(monkeypatch, now, required_by)
+    today = now.astimezone(ZoneInfo(zone)).date()
     team = desk(client, db_session)
-    ticket = worked(db_session, team, INC, scheduled_for=datetime.now(timezone.utc).date(), scheduled_reason="x")
+    ticket = worked(db_session, team, INC, scheduled_for=today, scheduled_reason="x")
     set_status(db_session, ticket, TicketStatus.SCHEDULED, "agent@example.com")
     db_session.commit()
 
     response = client.post(f"/tickets/{ticket.number}/type", data={"ticket_type": "service_request"})
 
-    assert response.status_code == 400 and "Take the ticket out of Scheduled" in response.text
     db_session.refresh(ticket)
-    assert ticket.type == INC and ticket.due_on is None and ticket.sla_paused_at is not None
+    if started:
+        assert response.status_code == 400 and "Take the ticket out of Scheduled" in response.text
+        assert ticket.type == INC and ticket.due_on is None and ticket.sla_paused_at is not None
+    else:
+        assert response.status_code == 200
+        assert ticket.type == SR and ticket.due_on == today

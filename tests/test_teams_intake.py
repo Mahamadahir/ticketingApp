@@ -587,6 +587,46 @@ def test_nothing_is_added_to_the_agents_words_no_greeting_or_signature(public, d
     assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nJust this\n\n[Open in the portal](https://tickets.example.org/portal/{ticket.number})"
 
 
+def test_an_address_the_agent_types_is_a_link_with_the_address_as_its_text(public, db_session, ann, dev_mail):
+    url = "https://vardags.sharepoint.com/sites/IT/Shared%20Documents/vpn_guide.pdf"
+    delivery, _ = reply_text(public, db_session, f"Follow {url} please")
+    assert f"Follow [{url.replace('_', chr(92) + '_').replace('.', chr(92) + '.')}]({url}) please" in delivery.text
+    assert "_guide" in delivery.text and "%20" in delivery.text
+
+
+def test_punctuation_after_an_address_stays_outside_the_link(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "Try https://x.example/a. Or (see https://x.example/page). Or https://x.example/w_(1)!")
+    assert "[https://x\\.example/a](https://x.example/a)\\." in delivery.text
+    assert "(https://x.example/page)" in delivery.text and "[https://x\\.example/page](https://x.example/page)\\)\\." in delivery.text
+    assert "](https://x.example/w_%281%29)" in delivery.text
+
+
+def test_markdown_link_syntax_and_other_schemes_the_agent_types_stay_plain(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "[click](https://evil.example) javascript:alert(1) mailto:a@b.c ftp://x.example")
+    assert "](https://evil.example)" not in delivery.text.replace("\\]\\(", "")
+    assert "javascript:alert\\(1\\)" in delivery.text and "mailto:a@b\\.c" in delivery.text
+    assert "](javascript" not in delivery.text and "](mailto" not in delivery.text and "](ftp" not in delivery.text
+
+
+def test_an_address_typed_as_its_own_link_text_and_odd_endings_link_cleanly(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "https://x.example/first [https://x.example/b](https://x.example/b) [see https://x.example/c] {https://x.example/d} https://x.example/e\\f")
+    body = delivery.text.split("\n\n")[1]
+    assert body.startswith("[https://x\\.example/first](https://x.example/first) ")
+    assert "](https://x.example/b)" in body and "](https://x.example/b]" not in body and "%28" not in body
+    assert "(https://x.example/c)" in body and "(https://x.example/d)" in body
+    assert "(https://x.example/e%5Cf)" in body
+
+
+def test_the_feedback_link_and_a_typed_address_both_work_in_one_reply(public, db_session, ann, dev_mail):
+    from app.action_links import FEEDBACK_MARKER
+
+    delivery, _ = reply_text(
+        public, db_session, f"Guide: https://x.example/g\nRate it {FEEDBACK_MARKER}", status=TicketStatus.RESOLVED,
+    )
+    assert "[https://x\\.example/g](https://x.example/g)" in delivery.text
+    assert re.search(r"Rate it \[Give feedback\]\(https://tickets\.example\.org/feedback/[\w-]+\)", delivery.text)
+
+
 def test_the_feedback_and_reopen_links_stay_working_links(public, db_session, ann, dev_mail):
     from app.action_links import FEEDBACK_MARKER, REOPEN_MARKER
 

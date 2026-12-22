@@ -590,6 +590,17 @@ class Message(SQLModel, table=True):
     msp_forward: Optional[str] = Field(default=None)
     # An MSP message whose sender check did not pass (Microsoft's compauth was not "pass"): never forwarded automatically.
     msp_unverified: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Set only on the message a forward opened a ticket with (#531, app/forwards.py `decide`): the position in the chain of forwarded
+    # blocks of the one that is the requester's, and whether the forwarder wrote anything above it. The thread reads both
+    # (app/thread.py); null on every other message.
+    forward_block: Optional[int] = Field(default=None)
+    forward_wrote: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # Also only on that message (#535): the forwarder is an agent and not the requester (so the requester never sees the opening message
+    # above their own block, `forwards.requester_text`), and whether the forwarder's words were kept as an internal note.
+    forward_agent: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    forward_noted: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    # (#558) The outer forwarder is not the requester, agent or not: the requester's view is cut the same way. Rows from before are not backfilled.
+    forward_relayed: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     author_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
     # Where the message came from, or for an agent's reply where it went (app/reply_channel.py MESSAGE_CHANNELS: email,
     # portal, teams, agent = typed in the console, system = an automatic notice). Display only, never access; set by
@@ -1406,14 +1417,15 @@ class TeamsIntake(SQLModel, table=True):
 
     __table_args__ = (
         one_of(  # app.teams_intake.OUTCOMES
-            "teamsintake", "outcome", ("processing", "ticket_created", "reply_added", "asked", "expired", "moved"), prefix="ignored_",
+            "teamsintake", "outcome", ("processing", "ticket_created", "reply_added", "asked", "expired", "moved", "message_added"), prefix="ignored_",
         ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     activity_key: str = Field(unique=True)
     # processing (being handled), ticket_created, reply_added, asked (a card is waiting for the choice), expired (it waited too
-    # long), moved ("Not this one?" moved the reply to a new ticket) or ignored_*
+    # long), moved ("Not this one?" moved the reply to a new ticket), message_added (Log as ticket added a Teams message to a
+    # ticket, app/teams_log_message.py) or ignored_*
     outcome: str
     ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     message_id: Optional[int] = Field(default=None, foreign_key="message.id")

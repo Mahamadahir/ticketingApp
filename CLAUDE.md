@@ -139,8 +139,9 @@ starting a phase, and `README.md` for how to run it.
   Sonnet. The sub-agent branches off `main` (or the branch it builds on), opens a draft PR, builds
   and tests it under the working agreement in `docs/build-plan.md`, then runs `/code-review <PR>`
   itself and fixes the real findings, then re-runs the full test suite. It reports back to the orchestrator: what it built, the test
-  results, and every review finding, accepted (fixed) or rejected (with the reason). The orchestrator
-  checks the report, relays it to the user and marks the PR ready. Sub-agents work in their own worktrees, so their
+  results, every review finding, accepted (fixed) or rejected (with the reason), and the Azure-only checks
+  for staging. The orchestrator checks the report, relays it to the user, marks the PR ready and adds
+  those checks to the user's todo app (see "Flag Azure-only checks" below). Sub-agents work in their own worktrees, so their
   changes never reach the user's checkout (`C:\Projects\ticketingApp`), which the local WSL app serves with auto-reload.
   So when a PR is ready, the orchestrator puts the user's checkout on that PR's latest commit (`git fetch` then
   `git switch --detach origin/<branch>`) for them to preview, says what to look at, and after the decision puts it back
@@ -160,7 +161,10 @@ starting a phase, and `README.md` for how to run it.
 
 Some things cannot be proved locally. When a task touches one of these, say so
 explicitly, say what was and was not tested, and add it to the user's
-staging checklist. The full list is under "Azure-only verification" in
+staging checklist: the **Ticketing app: staging tests** list in the user's todo
+app, through the `todo` skill (`--source ticketingApp`), one section per piece
+of work. Do not add to `staging-tests-2026-11-27.md`; it was frozen on
+21 Dec 2026. The full list is under "Azure-only verification" in
 `docs/plan.md`. The ones most likely to come up:
 
 - Entra sign-in against a real redirect URI (the dev login is not the same code path).

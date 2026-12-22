@@ -11,16 +11,20 @@ what: the requester's view is still only `messages.requester_visible_messages`, 
   is a "Changed" box with a sentence per change.
 - Every sentence is written here, in plain words: names, never addresses or raw stored values.
 - A requester's emailed reply has its quoted earlier conversation split off (`quoted_text.split_quoted`) so the page can fold it.
+- The message a forward opened the ticket with (`Message.forward_block`, set by ingest, #531) is not split that way: it is titled
+  "Forwarded by <forwarder>", has one line from the forwarded block's header, shows the forwarded original open, and shows what the
+  forwarder wrote (or "Forwarded with no message") above it.
 """
 
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
+from email.utils import getaddresses
 from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.messages import TimelineItem, is_note
+from app.messages import TimelineItem, is_note, kind_label
 from app.models import (
     Message,
     MessageDirection,
@@ -29,6 +33,7 @@ from app.models import (
     TicketEvent,
     User,
 )
+from app.forwards import original_text, read_chain
 from app.quoted_text import split_quoted
 from app.reactions import NEGATIVE, POSITIVE, display_of, reactions_for_ticket
 from app.reply_channel import AGENT, EMAIL, PORTAL, SYSTEM, TEAMS_CHANNEL
@@ -107,6 +112,7 @@ class Box:
     waits_for_triage: bool = False  # a visible note on an untriaged ticket: the requester sees it once triaged
     reactions: list = field(default_factory=list)  # ReactionLines: reactions to this message (#298)
     delivery: Optional[Delivery] = None  # the email this box is or carries: its kind, recipients and state (#349)
+    forward: Optional["ForwardView"] = None  # the message a forward opened the ticket with (#531)
     channels: list = field(default_factory=list)  # a reply that used Teams: one (label, tone) chip per channel, replacing `chip` (#495)
     teams_delivery: Optional["TeamsDelivery"] = None  # the Teams copy of that reply: its state, and whether email took its place (#495)
 
@@ -157,6 +163,18 @@ REPLY_TITLES = {
 def reply_title(teams_state: str, used_email: bool) -> str:
     """The title of an agent's reply that went by Teams, from the state of its Teams copy and whether an email carried it too."""
     return REPLY_TITLES[(teams_state, used_email)]
+
+
+@dataclass
+class ForwardView:
+    """How the message a forward opened the ticket with is drawn (#531)."""
+
+    header: str  # "From Sophie Smith · Wednesday, 2 December 2026 09:10 · To: Brandon · Cc: ..." (only the parts that were found)
+    original: str  # the forwarded mail from its header down, shown open
+    forwarder: str
+    wrote: Optional[str] = None  # what the forwarder wrote above it ("" never; None when they wrote nothing that counts)
+    noted: bool = False  # the forwarder is an agent and what they wrote is an internal note above: a muted line says so, no words
+    above: Optional[str] = None  # nothing that counts was written: the lines that were above the block, kept in a fold
 
 
 # ---- names -----------------------------------------------------------------------------------------------------
@@ -353,6 +371,8 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f'A thank-you reply did not reopen the ticket: "{detail}"' if detail else "A thank-you reply did not reopen the ticket."
     if t == "reply_not_reopened":
         return "A reply to this finished mailbox request did not reopen it (that would change nothing in Exchange)" + (f': "{detail}"' if detail else ".")
+    if t == "added_from_teams_message":
+        return (detail + ".") if detail else "Added a Teams message."
     if t == "mail_forward_joined":
         return (detail + ".") if detail else "The same email was forwarded again."
     if t == "mail_reference_not_used":
@@ -391,6 +411,70 @@ def _sender_name(sender: str) -> tuple[str, Optional[str]]:
     if "@" in name and not address:
         address, name = name, name.split("@")[0].replace(".", " ").replace("_", " ").title()
     return name or (address or "Someone"), address
+
+
+def _one_person(part: str) -> tuple[str, str]:
+    """(name, address) of one "Name <a@b.c>" (the name may hold a comma), a bare name or a bare address."""
+    angled = re.match(r"^\s*(.*?)\s*<([^>]*)>\s*$", part)
+    name, address = (angled.group(1), angled.group(2)) if angled else ("", part)
+    return name.strip().strip("\"'"), address.strip()
+
+
+def _people(text: str) -> str:
+    """A From, To or Cc value as names: each person by their name as written, else their address; never "Name <address>". Outlook
+    separates people with ";" (and may write "Smith, John <a@b.c>" unquoted), Gmail with "," and quotes a name that has one."""
+    text = re.sub(r"\[mailto:([^\]]*)\]", r"<\1>", (text or "").replace("*", ""))
+    found = [_one_person(part) for part in text.split(";")] if ";" in text else getaddresses([text])
+    return ", ".join(name.strip() or address.strip() for name, address in found if name.strip() or address.strip())
+
+
+def forward_view(message: Message, forwarder: str) -> Optional[ForwardView]:
+    """The parts of the opening forwarded message (see the module note), or None when its text no longer reads as the forward that
+    was decided (it then shows as any mail). The block is the requester's (`forward_block`); the forwarder's own words are the ones
+    above the outermost block, and whether they count was decided once at ingest (`forward_wrote`: it needs the directory)."""
+    chain, _ = read_chain("FW:", message.body)  # the ticket was opened by a forward: the subject was checked then
+    if message.forward_block is None or message.forward_block >= len(chain):
+        return None
+    block = chain[message.forward_block]
+    header = " · ".join(
+        x for x in (
+            f"From {_people(block.from_text)}" if _people(block.from_text) else "", block.sent.strip(),
+            f"To: {_people(block.to)}" if _people(block.to) else "", f"Cc: {_people(block.cc)}" if _people(block.cc) else "",
+        ) if x
+    )
+    original = original_text(message) or ""
+    above = chain[0].above
+    view = ForwardView(header=header, original=original, forwarder=forwarder)
+    if message.forward_noted:
+        view.noted = True  # kept as an internal note above (#535): not shown twice
+    elif message.forward_wrote:
+        view.wrote = above
+    elif above.strip():
+        view.above = above
+    return view
+
+
+def _without_signature_pictures(files: list, view: ForwardView) -> list:
+    """Inline pictures that only the forwarder's ignored lines point at (their signature logo, `[cid:image001.jpg@...]`) are not listed
+    under the message; they stay in the Attachments box. A picture is matched by its file name, which is the part of the cid before
+    the "@"; one that the forwarded original also points at, or that is named nowhere above, is kept."""
+    cids = lambda text: {c.lower() for c in re.findall(r"\[cid:([^@\]\s]+)", text or "", re.IGNORECASE)}  # noqa: E731
+    signature = cids(view.above) - cids(view.original) if view.above else set()
+    return [f for f in files if not (f.is_inline and f.filename.lower() in signature)]
+
+
+def _channel_chip(message: Message, kind: str, sender_kind: Optional[str] = None) -> tuple[str, str]:
+    """The chip of an email-style message box follows the message's channel (#538): Teams by `CHANNEL_CHIPS` (the one mapping),
+    a portal reply or a message an agent logged by the words of `messages.kind_label`. Email, a row with no recorded channel and an
+    automatic message keep the plain `CHIPS` entry. The tone stays that of the kind: blue going out, grey coming in."""
+    chip, tone = CHIPS[kind]
+    if message.channel == TEAMS_CHANNEL:
+        return CHANNEL_CHIPS[TEAMS_CHANNEL][0], tone
+    if kind == EMAIL_OUT:
+        return ("Portal reply" if message.channel == PORTAL else chip), tone  # the words of the title "Replied ... in the portal"
+    if message.channel in (PORTAL, AGENT):
+        return kind_label(message, sender_kind), tone
+    return chip, tone
 
 
 def _inbound_title(message: Message, first: bool, follower: bool) -> str:
@@ -443,11 +527,16 @@ def _message_box(
             alert="sender not verified" if m.msp_unverified else None, **base,
         )
     if m.direction == MessageDirection.OUTBOUND:
-        chip, tone = CHIPS[EMAIL_OUT]
+        chip, tone = _channel_chip(m, EMAIL_OUT)
         extra = [f"Copied: {m.cc}"] if m.cc else []
         return Box(kind=EMAIL_OUT, title=_outbound_title(m), chip=chip, tone=tone, body=m.body, extra=extra, **base)
     # Inbound: the requester or a follower.
-    chip, tone = CHIPS[EMAIL_IN]
+    chip, tone = _channel_chip(m, EMAIL_IN, item.sender_kind)
+    if m.forward_block is not None and m.channel == EMAIL:
+        view = forward_view(m, name)
+        if view is not None:
+            base["files"] = _without_signature_pictures(base["files"], view)
+            return Box(kind=EMAIL_IN, title=f"Forwarded by {name} by email", chip=chip, tone=tone, forward=view, **base)
     title = _inbound_title(m, m.id == first_inbound_id, item.sender_kind == "follower")
     body, quoted = split_quoted(m.body) if m.channel == EMAIL else (m.body, None)
     return Box(kind=EMAIL_IN, title=title, chip=chip, tone=tone, body=body, quoted=quoted, **base)
