@@ -8483,6 +8483,7 @@
         "is_app_removed",
         "is_permanent",
         "link_for",
+        "link_target",
         "markdown_body",
         "markdown_lines",
         "mention_name",
@@ -8504,7 +8505,8 @@
         "requester_message_post",
         "route_for",
         "send_bot",
-        "ticket_link"
+        "ticket_link",
+        "trim_address"
       ],
       "imported_by": [
         "app.admin_home",
