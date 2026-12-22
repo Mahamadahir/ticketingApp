@@ -59,6 +59,14 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/c558f0a1d9e2_message_forward_relayed.py",
+        "revision": "c558f0a1d9e2"
+      },
+      {
+        "file": "migrations/versions/b531f0a2c7d4_message_forward_display.py",
+        "revision": "b531f0a2c7d4"
+      },
+      {
         "file": "migrations/versions/a551b3c4d5e6_pending_teams_files.py",
         "revision": "a551b3c4d5e6"
       },
@@ -69,21 +77,13 @@
       {
         "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
         "revision": "d7b2e4a9c316"
-      },
-      {
-        "file": "migrations/versions/a491c7e5b3d2_training_would_help.py",
-        "revision": "a491c7e5b3d2"
-      },
-      {
-        "file": "migrations/versions/d7e2a9b4c615_mailbox_change_started_message.py",
-        "revision": "d7e2a9b4c615"
       }
     ],
-    "count": 105,
+    "count": 107,
     "heads": [
       {
-        "file": "migrations/versions/a551b3c4d5e6_pending_teams_files.py",
-        "revision": "a551b3c4d5e6"
+        "file": "migrations/versions/c558f0a1d9e2_message_forward_relayed.py",
+        "revision": "c558f0a1d9e2"
       }
     ]
   },
@@ -677,6 +677,7 @@
         "tests/test_anonymisation.py",
         "tests/test_attach_control.py",
         "tests/test_attachments.py",
+        "tests/test_forward_chains.py",
         "tests/test_inbound_mail.py",
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
@@ -1904,14 +1905,20 @@
         "fingerprint_of",
         "is_forward_message",
         "original_address",
+        "original_text",
         "read_chain",
         "read_forward",
-        "read_sent"
+        "read_sent",
+        "requester_text"
       ],
       "imported_by": [
         "app.inbound",
         "app.logged_resolved",
-        "app.mail"
+        "app.mail",
+        "app.mail_threading",
+        "app.routers.approvals",
+        "app.routers.portal",
+        "app.thread"
       ],
       "imports": [
         "app.config",
@@ -2686,6 +2693,7 @@
         "app.mail"
       ],
       "imports": [
+        "app.forwards",
         "app.identity",
         "app.models",
         "app.outbox",
@@ -2696,6 +2704,7 @@
       "summary": "Mail threading (issue #350): which earlier email a ticket email is sent as a reply to, and how the Graph id of each email we",
       "tables": [],
       "tests": [
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_mail_threading.py",
         "tests/test_merging.py"
@@ -3123,6 +3132,7 @@
         "tests/test_email_reactions.py",
         "tests/test_escalation_tidy.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_inbound_mail.py",
         "tests/test_mail_threading.py",
@@ -4373,6 +4383,7 @@
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_forward_mail.py",
         "tests/test_mail_threading.py",
@@ -6103,6 +6114,7 @@
         "app.approval_links",
         "app.approvals",
         "app.database",
+        "app.forwards",
         "app.messages",
         "app.models",
         "app.portal_mailbox",
@@ -6844,6 +6856,7 @@
         "app.follower_updates",
         "app.followers",
         "app.forms",
+        "app.forwards",
         "app.identity",
         "app.mailbox_changes",
         "app.merging",
@@ -8228,6 +8241,7 @@
         "tests/test_attach_control.py",
         "tests/test_attachments.py",
         "tests/test_card_refusals.py",
+        "tests/test_forward_chains.py",
         "tests/test_inbound_mail.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_on_behalf.py",
@@ -9101,6 +9115,7 @@
     {
       "classes": [
         "Box",
+        "ForwardView",
         "Names",
         "ReactionLine",
         "TeamsDelivery"
@@ -9108,6 +9123,7 @@
       "file": "app/thread.py",
       "functions": [
         "build_thread",
+        "forward_view",
         "reply_title",
         "teams_delivery"
       ],
@@ -9115,6 +9131,7 @@
         "app.routers.tickets"
       ],
       "imports": [
+        "app.forwards",
         "app.messages",
         "app.models",
         "app.quoted_text",
@@ -9129,6 +9146,7 @@
       "summary": "The activity thread of the agent ticket page (#255): the boxes, newest first.",
       "tables": [],
       "tests": [
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_sr_no_priority.py",
         "tests/test_thread_channels.py",
@@ -9679,6 +9697,7 @@
         "tests/test_access_context.py",
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
+        "tests/test_forward_chains.py",
         "tests/test_forward_join.py",
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",

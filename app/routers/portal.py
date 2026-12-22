@@ -54,6 +54,7 @@ from app.visibility import ASSIGNEE_ROLES, Access, access_context, may_set_requi
 from app.attachments import files_by_message
 from app import reply_files
 from app.storage import Storage, get_storage
+from app.forwards import requester_text
 from app.messages import (
     about_labels,
     attach_files,
@@ -264,7 +265,7 @@ def _conversation(
             who = "You" if mine else sender or "Someone"
             initial = user.display_name if mine else sender
         rows.append({
-            "message": message, "who": who, "initials": initial, "is_it": is_it, "msp": bool(message.msp_forward),
+            "message": message, "body": requester_text(message), "who": who, "initials": initial, "is_it": is_it, "msp": bool(message.msp_forward),
             "files": files.get(message.id, []),
         })
     return rows
