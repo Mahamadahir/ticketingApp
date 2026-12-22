@@ -102,11 +102,12 @@ log = logging.getLogger("app.teams_bot")
 # What came of a message.
 TICKET_CREATED = "ticket_created"
 REPLY_ADDED = "reply_added"
+MESSAGE_ADDED = "message_added"  # Log as ticket added a Teams message to an existing ticket (app/teams_log_message.py)
 MOVED = "moved"  # the message was added to a ticket and the person then moved it to a new one ("Not this one?")
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"
 PROCESSING = "processing"  # the claim row's outcome while the message is being handled
 # What `TeamsIntake.outcome` may hold (its CHECK constraint, app/models.py): these, or any word starting with "ignored_".
-OUTCOMES = (PROCESSING, TICKET_CREATED, REPLY_ADDED, ASKED, EXPIRED, MOVED)
+OUTCOMES = (PROCESSING, TICKET_CREATED, REPLY_ADDED, ASKED, EXPIRED, MOVED, MESSAGE_ADDED)
 
 NEW_PREFIX = re.compile(r"^\s*new\s*:\s*", re.IGNORECASE)
 _REFERENCE_PREFIXES = "|".join(re.escape(v) for v in sorted(TICKET_TYPE_PREFIXES.values()))
@@ -212,6 +213,7 @@ def _over_limit(session: Session, person: User, now: datetime) -> bool:
         select(func.count()).select_from(TeamsIntake).join(Ticket, Ticket.id == TeamsIntake.ticket_id).where(
             func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
             TeamsIntake.created_at >= now - timedelta(hours=1),
+            TeamsIntake.outcome != MESSAGE_ADDED,  # an agent's addition to a ticket is the agent's, not the requester's own (#563)
         )
     ).one()
     return count >= count_setting(session, TEAMS_MAX_PER_PERSON_HOUR)

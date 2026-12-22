@@ -1417,14 +1417,15 @@ class TeamsIntake(SQLModel, table=True):
 
     __table_args__ = (
         one_of(  # app.teams_intake.OUTCOMES
-            "teamsintake", "outcome", ("processing", "ticket_created", "reply_added", "asked", "expired", "moved"), prefix="ignored_",
+            "teamsintake", "outcome", ("processing", "ticket_created", "reply_added", "asked", "expired", "moved", "message_added"), prefix="ignored_",
         ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     activity_key: str = Field(unique=True)
     # processing (being handled), ticket_created, reply_added, asked (a card is waiting for the choice), expired (it waited too
-    # long), moved ("Not this one?" moved the reply to a new ticket) or ignored_*
+    # long), moved ("Not this one?" moved the reply to a new ticket), message_added (Log as ticket added a Teams message to a
+    # ticket, app/teams_log_message.py) or ignored_*
     outcome: str
     ticket_id: Optional[int] = Field(default=None, foreign_key="ticket.id", index=True)
     message_id: Optional[int] = Field(default=None, foreign_key="message.id")

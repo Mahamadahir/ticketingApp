@@ -445,15 +445,15 @@ any change that adds, removes or renames modules, routes, models, jobs, settings
 
 ## Migrations
 
-108 revisions. Head: `d7b3e9a15c28`.
+109 revisions. Head: `d7b3e9a15c28`.
 
 Chain tail (newest first):
 
 - `d7b3e9a15c28` migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py
+- `d563a7b1e9c4` migrations/versions/d563a7b1e9c4_teams_intake_message_added.py
 - `c558f0a1d9e2` migrations/versions/c558f0a1d9e2_message_forward_relayed.py
 - `b531f0a2c7d4` migrations/versions/b531f0a2c7d4_message_forward_display.py
 - `a551b3c4d5e6` migrations/versions/a551b3c4d5e6_pending_teams_files.py
-- `e5a1c7d93b42` migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py
 
 ## Modules
 
@@ -837,7 +837,7 @@ Telling followers about an update they were not sent (4B-6).
 File: `app/follower_updates.py`
 - Functions: `queue_follower_updates`
 - Imports: `app.followers`, `app.models`, `app.outbox`
-- Imported by: `app.inbound`, `app.routers.portal`, `app.teams_intake`
+- Imported by: `app.inbound`, `app.routers.portal`, `app.teams_intake`, `app.teams_log_message`
 - Tests: `test_follower_updates.py`
 
 ### `app.followers`
@@ -1194,7 +1194,7 @@ In-app notifications (phase 2A): the bell. Something happens that an agent shoul
 File: `app/notifications.py`
 - Functions: `batch_moment`, `batch_number`, `bell_references`, `bell_tickets`, `can_be_told_about`, `clear_read`, `count_in_batch`, `count_unread`, `default_teams_delay`, `dismiss`, `drop_due_for_teams`, `due_for_teams`, `hand_to_teams`, `in_undo_window`, `mark_all_read`, `mark_read`, `mentionable_agents`, `mentioned_in`, `notification_text`, `notify`, `notify_account_deactivated`, `notify_agent_emailed`, `notify_approval_outcome`, `notify_approval_overdue`, `notify_approval_reminder`, `notify_approval_waiting`, `notify_approval_withdrawn`, `notify_assigned`, `notify_break_glass_sign_in`, `notify_chase_given_up`, `notify_due_today`, `notify_link_requested`, `notify_mailbox_change_failed`, `notify_mentions`, `notify_msp_handed_off`, `notify_msp_handoff_warning`, `notify_msp_unacknowledged`, `notify_no_active_approvers`, `notify_outage_mode`, `notify_reopened`, `notify_reply`, `notify_requesters`, `notify_status_for_requesters`, `notify_subrequests_created`, `retire_read_for_teams`, `undo_clear_read`, `undo_dismiss`, `visible_to`, `withdraw_mentions`, `withdraw_teams_copies`
 - Imports: `app.approvals`, `app.followers`, `app.identity`, `app.models`, `app.notification_settings`, `app.settings_store`, `app.visibility`
-- Imported by: `app.approval_reminders`, `app.approvals`, `app.auto_close_chase`, `app.bot_cards`, `app.closing`, `app.due_today`, `app.emergency`, `app.entra_check`, `app.escalation`, `app.jobs`, `app.linked_identities`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.msp`, `app.navigation`, `app.outage`, `app.reactions`, `app.reopening`, `app.resolution`, `app.routers.auth`, `app.routers.bulk_resolve`, `app.routers.feedback`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.my_settings`, `app.routers.notifications`, `app.routers.tickets`, `app.subrequests`, `app.teams`, `app.ticket_service`, `app.triage`
+- Imported by: `app.approval_reminders`, `app.approvals`, `app.auto_close_chase`, `app.bot_cards`, `app.closing`, `app.due_today`, `app.emergency`, `app.entra_check`, `app.escalation`, `app.jobs`, `app.linked_identities`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.msp`, `app.navigation`, `app.outage`, `app.reactions`, `app.reopening`, `app.resolution`, `app.routers.auth`, `app.routers.bulk_resolve`, `app.routers.feedback`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.my_settings`, `app.routers.notifications`, `app.routers.tickets`, `app.subrequests`, `app.teams`, `app.teams_log_message`, `app.ticket_service`, `app.triage`
 - Tests: `test_bell_access.py`, `test_closing_email.py`, `test_due_date.py`, `test_due_date_review.py`, `test_entra_check.py`, `test_inbound_mail.py`, `test_notification_dismiss.py`, `test_notifications.py`, `test_reply_notification.py`, `test_requester_bell.py`, `test_schema_values.py`, `test_shell.py`, `test_teams_approvals.py`, `test_teams_copy.py`, `test_teams_copy_sending.py`, `test_teams_dm.py`, `test_teams_hold.py`, `test_ticket_page_queries.py`, `test_ticket_redesign.py`, `test_ticket_thread.py`
 
 ### `app.outage`
@@ -1780,7 +1780,7 @@ File: `app/splitting.py`
 - Classes: `SplitError`
 - Functions: `all_sub_tickets_finished`, `apply_requester_reply`, `check_manual_status`, `derived_status`, `has_sub_tickets`, `lock_ticket`, `make_sub_ticket`, `max_sub_tickets`, `prefilled_parts`, `refresh_open_sub_tickets`, `request_text`, `split_ticket`, `sub_ticket_count`, `sub_tickets_summary`, `sync_original_status`, `unfinished_sub_ticket_count`
 - Imports: `app.mailbox_changes`, `app.messages`, `app.models`, `app.reopening`, `app.settings_store`, `app.sla`, `app.thanks_rules`, `app.ticket_service`, `app.ticket_types`, `app.triage`
-- Imported by: `app.agent_mailbox`, `app.auto_close_chase`, `app.bulk_resolve`, `app.closing`, `app.due_today`, `app.intake`, `app.merging`, `app.messages`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.resolution`, `app.routers.bulk_resolve`, `app.routers.portal`, `app.routers.tickets`, `app.subrequests`, `app.ticket_service`
+- Imported by: `app.agent_mailbox`, `app.auto_close_chase`, `app.bulk_resolve`, `app.closing`, `app.due_today`, `app.intake`, `app.merging`, `app.messages`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.resolution`, `app.routers.bulk_resolve`, `app.routers.portal`, `app.routers.tickets`, `app.subrequests`, `app.teams_log_message`, `app.ticket_service`
 - Tests: `test_auto_close_chase.py`, `test_scheduled_status.py`, `test_split_family.py`, `test_splitting.py`, `test_subrequests.py`, `test_with_supplier.py`
 
 ### `app.static_url`
@@ -1932,7 +1932,7 @@ File: `app/teams_intake.py`
 Log as ticket (#533): an agent picks More actions > Log as ticket on a Teams message and a ticket is made with the  
 File: `app/teams_log_message.py`
 - Functions: `answer`, `form_card`, `message_key`, `plain_text`, `result_card`
-- Imports: `app.audit`, `app.bot_connector`, `app.config`, `app.database`, `app.email_templates`, `app.followers`, `app.identity`, `app.intake`, `app.messages`, `app.models`, `app.never_follow`, `app.outbox`, `app.people_directory`, `app.person_data`, `app.rate_limit`, `app.reply_channel`, `app.settings_store`, `app.teams`, `app.teams_bot`, `app.teams_conversations`, `app.teams_intake`, `app.ticket_service`, `app.visibility`
+- Imports: `app.audit`, `app.bot_connector`, `app.config`, `app.database`, `app.email_templates`, `app.follower_updates`, `app.followers`, `app.identity`, `app.intake`, `app.messages`, `app.models`, `app.never_follow`, `app.notifications`, `app.outbox`, `app.people_directory`, `app.person_data`, `app.rate_limit`, `app.reply_channel`, `app.settings_store`, `app.splitting`, `app.teams`, `app.teams_bot`, `app.teams_conversations`, `app.teams_intake`, `app.ticket_service`, `app.visibility`
 - Imported by: `app.teams_bot`
 - Tests: `test_teams_log_message.py`
 
@@ -2067,7 +2067,7 @@ File: `app/ticket_service.py`
 - Functions: `create_ticket`, `event_group`, `find_ticket`, `get_by_number`, `parse_ticket_number`, `record_event`, `set_status`
 - Imports: `app.approvals`, `app.models`, `app.notifications`, `app.settings_store`, `app.sla`, `app.splitting`, `app.teams`, `app.ticket_types`, `app.time_zones`
 - Imported by: `app.agent_mailbox`, `app.anonymisation`, `app.approvals`, `app.attachment_retries`, `app.auto_close_chase`, `app.backdating`, `app.bulk_resolve`, `app.closing`, `app.due_today`, `app.email_reactions`, `app.followers`, `app.inbound`, `app.intake`, `app.linked_identities`, `app.linking`, `app.logged_resolved`, `app.mailbox_changes`, `app.merging`, `app.messages`, `app.msp`, `app.msp_actions`, `app.pending_files`, `app.problem_reviews`, `app.raising`, `app.reactions`, `app.reopening`, `app.reports`, `app.request_questions`, `app.requester_change`, `app.required_by`, `app.resolution`, `app.routers.admin`, `app.routers.bulk_resolve`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.portal`, `app.routers.tickets`, `app.search`, `app.sla`, `app.splitting`, `app.subrequests`, `app.teams_intake`, `app.teams_log_message`, `app.teams_mailbox`, `app.ticket_deletion`, `app.ticket_emails`, `app.triage`
-- Tests: `test_acknowledged_backstop.py`, `test_approval_pauses_sla.py`, `test_auto_close_chase.py`, `test_category_admin.py`, `test_due_date.py`, `test_email_preview.py`, `test_email_reactions.py`, `test_inbound_mail.py`, `test_linked_identities.py`, `test_mailbox_third_person.py`, `test_merging.py`, `test_msp_mail.py`, `test_portal.py`, `test_problem_reviews.py`, `test_reactions.py`, `test_reopening.py`, `test_reply_notification.py`, `test_request_questions.py`, `test_request_type_defaults.py`, `test_requester_bell.py`, `test_requester_change.py`, `test_resolution.py`, `test_service_level_box.py`, `test_sla_reopen.py`, `test_sla_targets.py`, `test_split_family.py`, `test_sr_no_priority.py`, `test_subject_access.py`, `test_subrequests.py`, `test_teams.py`, `test_thanks_rules.py`, `test_ticket_core.py`, `test_ticket_deletion.py`, `test_ticket_thread.py`, `test_ticket_types.py`, `test_triage.py`
+- Tests: `test_acknowledged_backstop.py`, `test_approval_pauses_sla.py`, `test_auto_close_chase.py`, `test_category_admin.py`, `test_due_date.py`, `test_email_preview.py`, `test_email_reactions.py`, `test_inbound_mail.py`, `test_linked_identities.py`, `test_mailbox_third_person.py`, `test_merging.py`, `test_msp_mail.py`, `test_portal.py`, `test_problem_reviews.py`, `test_reactions.py`, `test_reopening.py`, `test_reply_notification.py`, `test_request_questions.py`, `test_request_type_defaults.py`, `test_requester_bell.py`, `test_requester_change.py`, `test_resolution.py`, `test_service_level_box.py`, `test_sla_reopen.py`, `test_sla_targets.py`, `test_split_family.py`, `test_sr_no_priority.py`, `test_subject_access.py`, `test_subrequests.py`, `test_teams.py`, `test_teams_log_message.py`, `test_thanks_rules.py`, `test_ticket_core.py`, `test_ticket_deletion.py`, `test_ticket_thread.py`, `test_ticket_types.py`, `test_triage.py`
 
 ### `app.ticket_types`
 
@@ -2126,7 +2126,7 @@ Who can see and work which tickets. Every route that reads or changes a
 File: `app/visibility.py`
 
 - Classes: `Access`, `AccessContext`, `NoTicketAccess`
-- Functions: `access_context`, `assignable_agents`, `can_open_condition`, `feedback_condition`, `has_permission`, `is_untriaged`, `may_add_note`, `may_change_requester`, `may_delete_tickets`, `may_edit_answers`, `may_manage_note`, `may_self_assign`, `may_set_due`, `may_set_required_by`, `may_set_training`, `may_triage`, `may_view_attachment`, `require_access`, `team_members`, `ticket_access`, `visible_ticket_condition`
+- Functions: `access_context`, `assignable_agents`, `can_open_condition`, `feedback_condition`, `has_permission`, `is_untriaged`, `may_add_note`, `may_change_requester`, `may_delete_tickets`, `may_edit_answers`, `may_manage_note`, `may_record_message`, `may_self_assign`, `may_set_due`, `may_set_required_by`, `may_set_training`, `may_triage`, `may_view_attachment`, `require_access`, `team_members`, `ticket_access`, `visible_ticket_condition`
 - Imports: `app.identity`, `app.messages`, `app.models`, `app.permissions`
 - Imported by: `app.attachments`, `app.auth`, `app.bulk_resolve`, `app.feedback`, `app.logged_resolved`, `app.main`, `app.merging`, `app.messages`, `app.msp_actions`, `app.navigation`, `app.notifications`, `app.report_kit`, `app.reports`, `app.requester_change`, `app.routers.admin`, `app.routers.attachments`, `app.routers.bulk_resolve`, `app.routers.merging`, `app.routers.msp_mail`, `app.routers.portal`, `app.routers.reports`, `app.routers.ticket_deletion`, `app.routers.tickets`, `app.subrequests`, `app.team_activity`, `app.teams_log_message`, `app.templating`, `app.thread`, `app.ticket_presence`, `app.triage`
 - Tests: `test_access_context.py`, `test_entra_check.py`, `test_escalation.py`, `test_forward_chains.py`, `test_forward_join.py`, `test_logged_resolved.py`, `test_merging.py`, `test_messages.py`, `test_msp_mail.py`, `test_permissions.py`, `test_portal_new.py`, `test_portal_request.py`, `test_reply_files.py`, `test_reports.py`, `test_requester_change.py`, `test_super_admin_assignee.py`, `test_ticket_deletion.py`, `test_ticket_page_queries.py`, `test_ticket_thread.py`, `test_training_tick.py`, `test_visibility.py`
