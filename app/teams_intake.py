@@ -102,11 +102,12 @@ log = logging.getLogger("app.teams_bot")
 # What came of a message.
 TICKET_CREATED = "ticket_created"
 REPLY_ADDED = "reply_added"
+MESSAGE_ADDED = "message_added"  # Log as ticket added a Teams message to an existing ticket (app/teams_log_message.py)
 MOVED = "moved"  # the message was added to a ticket and the person then moved it to a new one ("Not this one?")
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"
 PROCESSING = "processing"  # the claim row's outcome while the message is being handled
 # What `TeamsIntake.outcome` may hold (its CHECK constraint, app/models.py): these, or any word starting with "ignored_".
-OUTCOMES = (PROCESSING, TICKET_CREATED, REPLY_ADDED, ASKED, EXPIRED, MOVED)
+OUTCOMES = (PROCESSING, TICKET_CREATED, REPLY_ADDED, ASKED, EXPIRED, MOVED, MESSAGE_ADDED)
 
 NEW_PREFIX = re.compile(r"^\s*new\s*:\s*", re.IGNORECASE)
 _REFERENCE_PREFIXES = "|".join(re.escape(v) for v in sorted(TICKET_TYPE_PREFIXES.values()))
