@@ -80,6 +80,25 @@
     <div class="tp-resolution"><span class="muted small">Resolution notes</span>
       <div class="message-body tp-msg-body">{{ box.notes }}</div></div>
     {% endif %}
+    {% if box.forward %}{% set f = box.forward %}
+    {# The message a forward opened the ticket with (#531): the forwarded original open, what the forwarder wrote above it. #}
+    {% if f.header %}<p class="muted small tp-extra">{{ f.header }}</p>{% endif %}
+    {% if f.noted %}
+    <p class="muted small tp-extra">{{ f.forwarder }} added an internal note (above)</p>
+    {% elif f.wrote is not none %}
+    <p class="muted small tp-extra">{{ f.forwarder }} wrote:</p>
+    <div class="message-body tp-msg-body">{{ email_body(box.message, f.wrote) }}</div>
+    {% else %}
+    <p class="muted small tp-extra">Forwarded with no message</p>
+    {% if f.above %}
+    <details class="tp-quoted">
+      <summary>Show what was above</summary>
+      <div class="message-body tp-msg-body tp-quoted-body">{{ email_body(box.message, f.above) }}</div>
+    </details>
+    {% endif %}
+    {% endif %}
+    <div class="message-body tp-msg-body">{{ email_body(box.message, f.original) }}</div>
+    {% endif %}
     {% if box.body %}
     <div class="message-body tp-msg-body">{{ email_body(box.message, box.body) }}</div>
     {% if box.quoted %}

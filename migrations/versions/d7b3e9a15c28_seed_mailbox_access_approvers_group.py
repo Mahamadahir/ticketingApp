@@ -17,7 +17,7 @@ Running it again changes nothing. The downgrade is a no-op, like the seed migrat
 migration linked and which an admin linked to the same group, and an approval group is never deleted (an approval keeps its group).
 
 Revision ID: d7b3e9a15c28
-Revises: a551b3c4d5e6
+Revises: c558f0a1d9e2
 Create Date: 2026-12-14 10:00:00.000000
 
 """
@@ -29,7 +29,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'd7b3e9a15c28'
-down_revision: Union[str, Sequence[str], None] = 'a551b3c4d5e6'
+down_revision: Union[str, Sequence[str], None] = 'c558f0a1d9e2'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

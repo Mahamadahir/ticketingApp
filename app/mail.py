@@ -41,7 +41,7 @@ from app.never_follow import is_listed
 from app.approvals import may_answer
 from app.notification_settings import APPROVAL_OVERDUE as APPROVAL_OVERDUE_EVENT, EMAIL, FOLLOWER_UPDATE as FOLLOWER_UPDATE_EVENT, is_enabled, wants_approval_email
 from app.identity import person_for_address
-from app.forwards import is_forward_message
+from app.forwards import is_forward_message, requester_text
 from app.mail_display import mail_text
 from app.mail_threading import THREADED_KINDS, claim_sent_copy, reply_target
 from app.models import (
@@ -246,7 +246,7 @@ def build_raised_for_mail(session: Session, row: OutboundEmail) -> Mail:
     rendered = render_template(session, "raised_for", {
         **ticket_values(ticket),
         "raised_by": creator.display_name if creator else "IT Support",
-        "request_text": first.body if first else "",
+        "request_text": requester_text(first) if first else "",
     })
     return Mail(
         to=row.to_address, cc=[], subject=rendered.subject or mail_subject(session, ticket),
@@ -386,7 +386,7 @@ def build_approval_mail(session: Session, row: OutboundEmail, template: str = "a
         **ticket_values(ticket),
         "requester_email": ticket.requester_email,
         # Their words, not IT's: said so, set apart and cut, since they sit beside a genuine link.
-        "request_block": REQUEST_BLOCK.format(words=quoted(first.body)) if first else "",
+        "request_block": REQUEST_BLOCK.format(words=quoted(requester_text(first))) if first else "",
         "link_days": str(days),
     }
     if template == "approval_reminder":
