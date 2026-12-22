@@ -59,6 +59,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
+        "revision": "d7b3e9a15c28"
+      },
+      {
         "file": "migrations/versions/d563a7b1e9c4_teams_intake_message_added.py",
         "revision": "d563a7b1e9c4"
       },
@@ -73,17 +77,13 @@
       {
         "file": "migrations/versions/a551b3c4d5e6_pending_teams_files.py",
         "revision": "a551b3c4d5e6"
-      },
-      {
-        "file": "migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py",
-        "revision": "e5a1c7d93b42"
       }
     ],
-    "count": 108,
+    "count": 109,
     "heads": [
       {
-        "file": "migrations/versions/d563a7b1e9c4_teams_intake_message_added.py",
-        "revision": "d563a7b1e9c4"
+        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
+        "revision": "d7b3e9a15c28"
       }
     ]
   },
@@ -192,6 +192,7 @@
         "app.routers.data_protection"
       ],
       "imports": [
+        "app.approval_groups",
         "app.categories",
         "app.config",
         "app.models",
@@ -209,6 +210,7 @@
       "tables": [],
       "tests": [
         "tests/test_admin_frame.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_seed_types.py",
         "tests/test_notification_dismiss.py"
       ]
@@ -402,6 +404,7 @@
         "types_using"
       ],
       "imported_by": [
+        "app.admin_home",
         "app.approvals",
         "app.request_types",
         "app.routers.admin"
@@ -423,6 +426,7 @@
         "tests/test_approval_reminders.py",
         "tests/test_approvals.py",
         "tests/test_entra_check.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_outbound_mail.py",
         "tests/test_people_picker.py",
@@ -3702,6 +3706,7 @@
         "tests/test_mail_subscriptions.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
@@ -5306,6 +5311,7 @@
         "tests/test_agent_mailbox_multi.py",
         "tests/test_approvals.py",
         "tests/test_mailbox_access.py",
+        "tests/test_mailbox_approvers_seed.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_people.py",
         "tests/test_mailbox_seed_types.py",
@@ -10435,6 +10441,7 @@
     "tests/test_mail_subscriptions.py",
     "tests/test_mail_threading.py",
     "tests/test_mailbox_access.py",
+    "tests/test_mailbox_approvers_seed.py",
     "tests/test_mailbox_batches.py",
     "tests/test_mailbox_changes.py",
     "tests/test_mailbox_executor_azure.py",

@@ -10,9 +10,11 @@ from zoneinfo import ZoneInfo
 from sqlmodel import Session, func, select
 
 from app import outage
+from app.approval_groups import members_of
 from app.categories import CATEGORY_REVIEW_CONDITIONS
 from app.config import settings
 from app.models import (
+    ApprovalGroup,
     AuditLog,
     Category,
     OutboundEmail,
@@ -140,6 +142,25 @@ def needs_attention(session: Session, allowed: frozenset[str], now: datetime, zo
             lines.append(Attention(
                 "blue", "Setup", "Mailbox request types need a team before they can be offered.",
                 f"/admin/request-types?type={waiting[0]}", "Open request types",
+            ))
+    if "request-types" in allowed or "approval-groups" in allowed:
+        # A switched-on mailbox type whose group has no active member (they all left or were deactivated after it was switched on, #519):
+        # "Someone else's" mailbox is still offered, and only the mailbox owner (if they have an active account) can approve it.
+        # Otherwise the request waits for approvers until a super admin adds a member or waives it.
+        in_use = session.exec(
+            select(RequestType, ApprovalGroup).join(ApprovalGroup, ApprovalGroup.id == RequestType.approval_group_id).where(
+                RequestType.mailbox_action.is_not(None), RequestType.is_active.is_(True)
+            ).order_by(RequestType.id)
+        ).all()
+        empty_groups: dict[int, tuple[ApprovalGroup, RequestType]] = {}
+        for request_type, group in in_use:
+            if group.id not in empty_groups and not members_of(session, group.id, active_only=True):
+                empty_groups[group.id] = (group, request_type)
+        for group, request_type in empty_groups.values():
+            lines.append(Attention(
+                "amber", "Setup", f"{group.name} has no active members, but the mailbox request type {request_type.name} uses it.",
+                *(("/admin/approval-groups", "Open approval groups") if "approval-groups" in allowed
+                  else (f"/admin/request-types?type={request_type.id}", "Open request types")),
             ))
     return lines
 
