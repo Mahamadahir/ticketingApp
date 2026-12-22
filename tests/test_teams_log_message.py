@@ -429,3 +429,247 @@ def test_an_agent_who_may_not_see_the_ticket_is_not_shown_it(public, agent, ann,
     db_session.add(TeamMembership(team_id=team.id, user_id=agent.id, level=MembershipLevel.MEMBER))
     db_session.commit()
     assert f"Already logged as {ticket.reference}" in card_texts(fetch(public))[0]
+
+
+# ---- Add to an existing ticket (#563) ------------------------------------------------------------------
+
+
+def make_ticket(db_session, requester="ann@example.com", subject="Existing problem", status=TicketStatus.IN_PROGRESS, triaged=True, team=None, split_from=None):
+    from datetime import datetime, timezone
+
+    from app.models import Team, TeamMembership
+    from app.ticket_service import create_ticket
+
+    if team is None:  # the agent's own team, where they work tickets
+        team = db_session.exec(select(Team).where(Team.name == "Support")).first()
+        if team is None:
+            team = Team(name="Support")
+            db_session.add(team)
+            db_session.commit()
+            agent = db_session.exec(select(User).where(User.email == "agent@example.com")).first()
+            if agent is not None:
+                db_session.add(TeamMembership(user_id=agent.id, team_id=team.id))
+                db_session.commit()
+    ticket = create_ticket(db_session, subject=subject, requester_email=requester, source=TicketSource.EMAIL, actor_email=None)
+    ticket.status = status
+    ticket.team_id = team.id
+    ticket.triaged_at = datetime.now(timezone.utc) if triaged else None
+    ticket.split_from_id = split_from.id if split_from else None
+    db_session.add(ticket)
+    db_session.commit()
+    return ticket
+
+
+def other_team(db_session):
+    from app.models import Team
+
+    team = Team(name="Network")
+    db_session.add(team)
+    db_session.commit()
+    return team
+
+
+def add(public, number, *, note="", message=None, **extra):
+    data = {"verb": "log", "mode": "add", "number": str(number), "note": note, "subject": "ignored"} | extra
+    return invoke(public, "composeExtension/submitAction", data=data, message=message, **{k: v for k, v in data.items() if k == "oid"})
+
+
+def add_by_list(public, number, **kw):
+    return invoke(public, "composeExtension/submitAction", data={"verb": "log", "mode": "add", "ticket": str(number), "number": "", "note": "", "subject": "x"}, **kw)
+
+
+def messages_of(db_session, ticket):
+    db_session.expire_all()
+    return db_session.exec(select(Message).where(Message.ticket_id == ticket.id).order_by(Message.id)).all()
+
+
+def offered_refs(answer):
+    _, card = card_texts(answer)
+    for block in card["body"]:
+        if block.get("id") == "ticket":
+            return [c["title"].split(":")[0] for c in block["choices"]]
+    return []
+
+
+def test_the_dialog_offers_new_or_existing_with_the_number_box(public, agent, ann):
+    _, card = card_texts(fetch(public))
+    by_id = {b.get("id"): b for b in card["body"]}
+    assert [c["value"] for c in by_id["mode"]["choices"]] == ["new", "add"] and by_id["mode"]["value"] == "new"
+    assert {"subject", "number", "note"} <= set(by_id) and "ticket" not in by_id  # nothing to list yet
+
+
+def test_the_dialog_lists_recent_logged_tickets_and_the_authors_open_tickets(public, agent, ann, db_session):
+    submit(public, message=payload(id="first"))  # the agent logs one
+    [logged] = tickets(db_session)
+    theirs = make_ticket(db_session, subject="Ann's laptop")
+    finished = make_ticket(db_session, subject="Done", status=TicketStatus.RESOLVED)
+    part = make_ticket(db_session, subject="A split part", split_from=theirs)
+    hidden = make_ticket(db_session, subject="Network only", team=other_team(db_session))
+    refs = offered_refs(fetch(public, message=payload(id="second")))
+    assert refs == [logged.reference, theirs.reference]  # recent first; no finished, split part or ticket the agent cannot work
+    assert finished.reference not in refs and part.reference not in refs and hidden.reference not in refs
+
+
+def test_the_list_is_at_most_ten(public, agent, ann, db_session):
+    for i in range(12):
+        make_ticket(db_session, subject=f"Open {i}")
+    assert len(offered_refs(fetch(public))) == 10
+
+
+def test_a_ticket_the_agent_works_is_offered_and_one_they_cannot_is_not(public, agent, ann, db_session):
+    from app.models import TeamMembership
+
+    team = other_team(db_session)
+    mine = make_ticket(db_session, team=team)
+    db_session.add(TeamMembership(user_id=agent.id, team_id=team.id))
+    db_session.commit()
+    assert offered_refs(fetch(public)) == [mine.reference]
+
+
+def test_a_hidden_number_and_a_missing_number_get_the_same_answer(public, agent, ann, db_session):
+    hidden = make_ticket(db_session, subject="Secret subject", team=other_team(db_session))
+    a = add(public, hidden.number, message=payload(id="1"))
+    b = add(public, 987654, message=payload(id="2"))
+    texts_a, texts_b = card_texts(a)[0], card_texts(b)[0]
+    assert texts_a == texts_b and any("could not find a ticket you can add" in t for t in texts_a)
+    assert hidden.subject not in json.dumps(a) and hidden.subject not in json.dumps(b)
+    assert messages_of(db_session, hidden) == [] and db_session.exec(select(TeamsIntake)).all() == []
+
+
+def test_nothing_chosen_keeps_the_form_and_records_nothing(public, agent, ann, db_session):
+    answer = invoke(public, "composeExtension/submitAction", data={"verb": "log", "mode": "add", "ticket": "", "number": "", "note": "keep me", "subject": "s"})
+    texts, card = card_texts(answer)
+    assert any("Choose a ticket" in t for t in texts)
+    assert {b["id"]: b.get("value") for b in card["body"] if b.get("id") in ("note", "mode")} == {"note": "keep me", "mode": "add"}
+    assert db_session.exec(select(TeamsIntake)).all() == [] and db_session.exec(select(TicketEvent).where(TicketEvent.event_type == "added_from_teams_message")).all() == []
+
+
+def test_the_requesters_message_is_a_requester_message_and_awaiting_user_moves_back(public, agent, ann, db_session, connector):
+    ticket = make_ticket(db_session, status=TicketStatus.AWAITING_USER)
+    answer = add(public, f"INC-{ticket.number}", message=payload(id="m1", html="<div>Still broken</div>", createdDateTime="2026-12-22T10:03:00.000Z"))
+
+    db_session.expire_all()
+    ticket = db_session.get(Ticket, ticket.id)
+    assert ticket.status == TicketStatus.IN_PROGRESS and ticket.last_requester_channel is None
+    added = messages_of(db_session, ticket)[-1]
+    assert (added.sender, added.author_user_id, added.channel, added.direction, added.body) == ("ann@example.com", ann.id, "teams", MessageDirection.INBOUND, "Still broken")
+    assert f"Added to {ticket.reference}" in card_texts(answer)[0]
+    event = db_session.exec(select(TicketEvent).where(TicketEvent.event_type == "added_from_teams_message")).one()
+    assert (event.actor_email, event.to_value) == ("agent@example.com", "ann@example.com")
+    assert event.detail == "Added a Teams message from Ann Able (written in Teams at 2026-12-22 10:03 UTC)"
+    row = db_session.exec(select(TeamsIntake)).one()
+    assert (row.outcome, row.ticket_id, row.message_id) == ("message_added", ticket.id, added.id)
+    assert db_session.exec(select(OutboundEmail)).all() == []  # nothing is sent to the author
+
+
+def test_an_agents_own_message_is_an_internal_note(public, agent, ann, db_session):
+    colleague = make_user(db_session, email="bea@example.com", oid="dddddddd-0000-0000-0000-000000000004", name="Bea Agent", role=UserRole.AGENT)
+    ticket = make_ticket(db_session)
+    add(public, ticket.number, message=payload(id="n1", html="<div>I checked the cable</div>", user={"userIdentityType": "aadUser", "id": colleague.entra_object_id, "displayName": "Bea Agent"}))
+
+    note = messages_of(db_session, ticket)[-1]
+    assert note.direction == MessageDirection.INTERNAL and note.body.startswith("From a Teams message by Bea Agent:") and "I checked the cable" in note.body
+    assert db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id)).all() == []
+
+
+def test_a_colleagues_message_adds_them_as_a_follower_once_the_dialog_has_said_so(public, agent, ann, db_session):
+    bob = make_user(db_session, email="bob@example.com", oid="dddddddd-0000-0000-0000-000000000005", name="Bob Other")
+    ticket = make_ticket(db_session)
+    bobs = payload(id="b1", html="<div>Mine too</div>", user={"userIdentityType": "aadUser", "id": bob.entra_object_id, "displayName": "Bob Other"})
+
+    first = add(public, ticket.number, message=bobs)
+    texts, card = card_texts(first)
+    assert any("Bob Other is not the requester and will be added as a follower" in t for t in texts)
+    assert card["actions"][0]["data"]["confirm"] == "follower"
+    assert len(messages_of(db_session, ticket)) == 0 and db_session.exec(select(TeamsIntake)).all() == []  # nothing yet
+
+    add(public, ticket.number, message=bobs, confirm="follower")
+    added = messages_of(db_session, ticket)[-1]
+    assert (added.sender, added.direction, added.channel, added.author_user_id) == ("bob@example.com", MessageDirection.INBOUND, "teams", bob.id)
+    assert db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id, TicketFollower.email == "bob@example.com")).one().is_internal is False
+
+
+def test_a_never_follow_colleague_is_refused_and_nothing_is_added(public, agent, ann, db_session):
+    bob = make_user(db_session, email="bob@example.com", oid="dddddddd-0000-0000-0000-000000000005", name="Bob Other")
+    add_listed(db_session, "bob@example.com", "test", "admin@example.com")
+    db_session.commit()
+    ticket = make_ticket(db_session)
+    answer = add(public, ticket.number, message=payload(id="b1", user={"userIdentityType": "aadUser", "id": bob.entra_object_id, "displayName": "Bob Other"}), confirm="follower")
+    assert "never-follow" in refusal(answer)
+    assert len(messages_of(db_session, ticket)) == 0
+    assert db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id)).all() == []
+    assert db_session.exec(select(TeamsIntake)).all() == []
+
+
+def test_a_finished_ticket_is_refused(public, agent, ann, db_session):
+    ticket = make_ticket(db_session, status=TicketStatus.RESOLVED)
+    answer = add(public, ticket.number)
+    assert refusal(answer) == f"{ticket.reference} is finished, so the message was not added. Reopen it first, or log a new ticket."
+    assert len(messages_of(db_session, ticket)) == 0
+
+
+def test_a_split_part_is_refused(public, agent, ann, db_session):
+    original = make_ticket(db_session)
+    part = make_ticket(db_session, split_from=original)
+    assert "split request or an automatic sub-request" in refusal(add(public, part.number))
+    assert len(messages_of(db_session, part)) == 0
+
+
+def test_the_same_message_twice_is_recorded_once(public, agent, ann, db_session):
+    ticket = make_ticket(db_session)
+    add(public, ticket.number, message=payload(id="m"))
+    second = add(public, ticket.number, message=payload(id="m"))
+    assert f"Already on {ticket.reference}" in card_texts(second)[0]
+    assert f"Already on {ticket.reference}" in card_texts(fetch(public, message=payload(id="m")))[0]  # and the dialog says so too
+    assert len(messages_of(db_session, ticket)) == 1 and len(db_session.exec(select(TeamsIntake)).all()) == 1
+
+
+def test_a_message_already_added_names_no_ticket_the_agent_cannot_see(public, agent, ann, db_session):
+    ticket = make_ticket(db_session)
+    add(public, ticket.number, message=payload(id="m"))
+    ticket.team_id = other_team(db_session).id
+    db_session.add(ticket)
+    db_session.commit()
+    answer = fetch(public, message=payload(id="m"))
+    assert refusal(answer) == "This message has already been added to a ticket."
+
+
+def test_additions_count_towards_the_hourly_limit(public, agent, ann, db_session):
+    set_setting(db_session, TEAMS_MAX_PER_PERSON_HOUR, "2")
+    db_session.commit()
+    ticket = make_ticket(db_session)
+    submit(public, message=payload(id="1"))
+    add(public, ticket.number, message=payload(id="2"))
+    assert "logged a lot of tickets" in refusal(add(public, ticket.number, message=payload(id="3")))
+    assert "logged a lot of tickets" in refusal(submit(public, message=payload(id="4")))
+    assert len(messages_of(db_session, ticket)) == 1
+
+
+def test_the_note_becomes_an_internal_note_and_the_event_is_recorded(public, agent, ann, db_session):
+    ticket = make_ticket(db_session)
+    add(public, ticket.number, note="Second time this week", message=payload(id="m"))
+    body_message, note = messages_of(db_session, ticket)[-2:]
+    assert body_message.direction == MessageDirection.INBOUND
+    assert (note.direction, note.body, note.author_user_id) == (MessageDirection.INTERNAL, "Second time this week", agent.id)
+    assert db_session.exec(select(TicketEvent).where(TicketEvent.event_type == "added_from_teams_message")).one().detail == "Added a Teams message from Ann Able"
+
+
+def test_log_the_first_message_then_add_the_next_to_that_ticket(public, agent, ann, db_session):
+    submit(public, message=payload(id="1"))
+    [ticket] = tickets(db_session)
+    assert ticket.triaged_at is None  # untriaged: the agent reads it but has not claimed it
+    answer = add_by_list(public, ticket.number, message=payload(id="2", html="<div>And the second line</div>"))
+    assert f"Added to {ticket.reference}" in card_texts(answer)[0]
+    assert [m.body for m in messages_of(db_session, ticket)] == ["Printer on 3 is jammed\nIt prints grey lines.", "And the second line"]
+    assert len(tickets(db_session)) == 1
+
+
+def test_a_typed_number_wins_over_the_list(public, agent, ann, db_session):
+    one, two = make_ticket(db_session, subject="One"), make_ticket(db_session, subject="Two")
+    invoke(public, "composeExtension/submitAction", data={"verb": "log", "mode": "add", "ticket": str(one.number), "number": f"#{two.number}", "note": "", "subject": "s"})
+    assert len(messages_of(db_session, one)) == 0 and len(messages_of(db_session, two)) == 1
+
+
+def test_the_new_ticket_mode_is_unchanged_when_the_mode_is_new(public, agent, ann, db_session):
+    answer = invoke(public, "composeExtension/submitAction", data={"verb": "log", "mode": "new", "subject": "S", "note": "", "ticket": "", "number": ""})
+    assert "Logged as" in card_texts(answer)[0][0] and len(tickets(db_session)) == 1

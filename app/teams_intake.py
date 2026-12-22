@@ -213,6 +213,7 @@ def _over_limit(session: Session, person: User, now: datetime) -> bool:
         select(func.count()).select_from(TeamsIntake).join(Ticket, Ticket.id == TeamsIntake.ticket_id).where(
             func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
             TeamsIntake.created_at >= now - timedelta(hours=1),
+            TeamsIntake.outcome != MESSAGE_ADDED,  # an agent's addition to a ticket is the agent's, not the requester's own (#563)
         )
     ).one()
     return count >= count_setting(session, TEAMS_MAX_PER_PERSON_HOUR)

@@ -371,6 +371,8 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f'A thank-you reply did not reopen the ticket: "{detail}"' if detail else "A thank-you reply did not reopen the ticket."
     if t == "reply_not_reopened":
         return "A reply to this finished mailbox request did not reopen it (that would change nothing in Exchange)" + (f': "{detail}"' if detail else ".")
+    if t == "added_from_teams_message":
+        return (detail + ".") if detail else "Added a Teams message."
     if t == "mail_forward_joined":
         return (detail + ".") if detail else "The same email was forwarded again."
     if t == "mail_reference_not_used":
