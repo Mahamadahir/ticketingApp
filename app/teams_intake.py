@@ -56,7 +56,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
-from app import bot_connector
+from app import bot_connector, teams_html
 from app.attachments import clean_filename
 from app.bot_cards import VERB_MORE, VERB_MOVE, VERB_NEW, VERB_PICK, added_card, choose_ticket_card, intake_result_card
 from app.config import settings
@@ -468,7 +468,7 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
     once the conversation is stored. Returns what to answer after the response, or None for nothing."""
     oid = normal_oid(_person(activity)[0])
     activity_id = _text(activity.get("id"))
-    text = clean_text(activity.get("text")).strip()
+    text = clean_text(teams_html.message_text(activity) or activity.get("text")).strip()  # the HTML copy keeps emoji (#555)
     if oid is None or not activity_id:
         return None
     if TEAMS_PERSON.hit(oid) is not None:

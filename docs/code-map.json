@@ -1876,6 +1876,7 @@
         "app.routers.feedback",
         "app.routers.portal",
         "app.routers.tickets",
+        "app.teams_html",
         "app.teams_intake",
         "app.templating"
       ],
@@ -2718,6 +2719,7 @@
         "after_approval",
         "cancel",
         "cancel_by_requester",
+        "cancel_many",
         "cancel_request_by_requester",
         "cancellable",
         "change_for_ticket",
@@ -2725,8 +2727,10 @@
         "create_mailbox_change",
         "describe_change",
         "done_by_hand",
+        "done_by_hand_many",
         "drop_unstarted",
         "failed_change_for_ticket",
+        "failed_changes_for_ticket",
         "failed_phase",
         "finish_on_behalf",
         "has_ended",
@@ -2737,6 +2741,7 @@
         "new_request_path",
         "owner_page_link",
         "pending_change_condition",
+        "person_name",
         "run_mailbox_changes",
         "schedule_ticket",
         "stop_now",
@@ -2744,6 +2749,7 @@
         "stoppable",
         "tell_owners_set_up",
         "try_again",
+        "try_again_many",
         "utcnow",
         "was_declined"
       ],
@@ -2788,6 +2794,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
+        "tests/test_mailbox_failed_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_owner.py",
         "tests/test_mailbox_third_person.py",
@@ -2832,6 +2839,7 @@
         "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
+        "tests/test_mailbox_failed_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_people.py",
         "tests/test_portal_mailbox.py",
@@ -3696,6 +3704,7 @@
         "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_executor_azure.py",
+        "tests/test_mailbox_failed_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_owner.py",
         "tests/test_mailbox_people.py",
@@ -4381,6 +4390,7 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_batches.py",
         "tests/test_mailbox_changes.py",
+        "tests/test_mailbox_failed_changes.py",
         "tests/test_mailbox_on_behalf.py",
         "tests/test_mailbox_owner.py",
         "tests/test_mailbox_reopen.py",
@@ -7711,6 +7721,7 @@
         "tests/test_handoff_bells_holidays.py",
         "tests/test_job_runs.py",
         "tests/test_mailbox_changes.py",
+        "tests/test_mailbox_failed_changes.py",
         "tests/test_msp.py",
         "tests/test_msp_mail.py",
         "tests/test_notification_dismiss.py",
@@ -8697,6 +8708,27 @@
       ]
     },
     {
+      "classes": [],
+      "file": "app/teams_html.py",
+      "functions": [
+        "html_text",
+        "message_text"
+      ],
+      "imported_by": [
+        "app.teams_intake"
+      ],
+      "imports": [
+        "app.forms"
+      ],
+      "module": "app.teams_html",
+      "routes": [],
+      "summary": "The text of a Teams message from its HTML copy. Teams puts an emoji in the plain `text` field as \"[image]\" but keeps the",
+      "tables": [],
+      "tests": [
+        "tests/test_teams_html.py"
+      ]
+    },
+    {
       "classes": [
         "Plan",
         "Result"
@@ -8748,6 +8780,7 @@
         "app.teams_approvals",
         "app.teams_bot",
         "app.teams_conversations",
+        "app.teams_html",
         "app.teams_mailbox",
         "app.teams_pending",
         "app.thanks_rules",
@@ -10395,6 +10428,7 @@
     "tests/test_mailbox_batches.py",
     "tests/test_mailbox_changes.py",
     "tests/test_mailbox_executor_azure.py",
+    "tests/test_mailbox_failed_changes.py",
     "tests/test_mailbox_on_behalf.py",
     "tests/test_mailbox_owner.py",
     "tests/test_mailbox_people.py",
@@ -10495,6 +10529,7 @@
     "tests/test_teams_dm.py",
     "tests/test_teams_followups.py",
     "tests/test_teams_hold.py",
+    "tests/test_teams_html.py",
     "tests/test_teams_intake.py",
     "tests/test_teams_log_message.py",
     "tests/test_teams_mailbox.py",

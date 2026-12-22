@@ -367,8 +367,8 @@ def test_an_agent_settles_the_failed_one_and_the_request_then_resolves(client, d
     run(db_session, full.starts_at + timedelta(minutes=1))
     login_as(client, "agent@example.com")
     page = client.get(f"/tickets/{ticket.number}?action=mbx_done").text
-    assert "full access on alex@example.com for jane@example.com" in page  # the card names the failed one
-    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand").status_code == 200
+    assert "Full access for " in page and "the start failed" in page  # the card names the failed one
+    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand", data={"change_id": str(full.id)}).status_code == 200
     ticket, full, send = reload(db_session, ticket, full, send)
     assert full.state == "active" and send.state == "active" and ticket.status == TicketStatus.RESOLVED
     assert "Full access to your mailbox" in ticket.resolution_notes and "send email as you" in ticket.resolution_notes
@@ -384,7 +384,7 @@ def test_cancelling_the_failed_one_resolves_the_request_and_names_what_is_in_pla
     fake_exchange.script("apply", OUTCOME_PERMANENT)
     run(db_session, full.starts_at + timedelta(minutes=1))
     login_as(client, "agent@example.com")
-    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel", data={"change_id": str(full.id)}).status_code == 200
     ticket, full, send = reload(db_session, ticket, full, send)
     assert full.state == "cancelled" and send.state == "active" and ticket.status == TicketStatus.RESOLVED
     assert "Full access part of this request was cancelled" in ticket.resolution_notes and "send email as you" in ticket.resolution_notes
