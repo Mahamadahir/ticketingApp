@@ -192,7 +192,11 @@ def freeze_now(monkeypatch, moment: datetime, *modules) -> None:
     """Pins `datetime.now()` to `moment` (aware) in each of these app modules, for the rest of the test. Only the
     modules named are affected (each imports `datetime` from the module of that name)."""
 
-    class Frozen(datetime):
+    class AnyDatetime(type(datetime)):
+        def __instancecheck__(cls, value):  # a real datetime (one read from the database) still counts
+            return isinstance(value, datetime)
+
+    class Frozen(datetime, metaclass=AnyDatetime):
         @classmethod
         def now(cls, tz=None):
             return moment.astimezone(tz) if tz else moment.astimezone(timezone.utc).replace(tzinfo=None)
