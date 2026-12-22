@@ -258,6 +258,7 @@ def test_text_from_a_requester_cannot_make_a_link_or_formatting_in_the_channel(c
     ticket = new_ticket(db_session, "[click](https://evil.example)")
     card = str(new_ticket_card(ticket))
     assert "[click](" not in card and "\\\\[click\\\\]" in card
+    assert plain("see https://x.example/a_b") == "see https://x\\.example/a\\_b"  # no link: only an agent's words get one (#559)
 
 
 def test_a_process_that_cannot_send_says_so_when_posts_are_waiting(client, db_session, monkeypatch, caplog):
