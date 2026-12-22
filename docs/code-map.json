@@ -59,6 +59,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/d563a7b1e9c4_teams_intake_message_added.py",
+        "revision": "d563a7b1e9c4"
+      },
+      {
         "file": "migrations/versions/c558f0a1d9e2_message_forward_relayed.py",
         "revision": "c558f0a1d9e2"
       },
@@ -73,17 +77,13 @@
       {
         "file": "migrations/versions/e5a1c7d93b42_mailbox_change_names_and_notified.py",
         "revision": "e5a1c7d93b42"
-      },
-      {
-        "file": "migrations/versions/d7b2e4a9c316_rename_mailbox_request_types.py",
-        "revision": "d7b2e4a9c316"
       }
     ],
-    "count": 107,
+    "count": 108,
     "heads": [
       {
-        "file": "migrations/versions/c558f0a1d9e2_message_forward_relayed.py",
-        "revision": "c558f0a1d9e2"
+        "file": "migrations/versions/d563a7b1e9c4_teams_intake_message_added.py",
+        "revision": "d563a7b1e9c4"
       }
     ]
   },
@@ -1768,7 +1768,8 @@
       "imported_by": [
         "app.inbound",
         "app.routers.portal",
-        "app.teams_intake"
+        "app.teams_intake",
+        "app.teams_log_message"
       ],
       "imports": [
         "app.followers",
@@ -4236,6 +4237,7 @@
         "app.routers.tickets",
         "app.subrequests",
         "app.teams",
+        "app.teams_log_message",
         "app.ticket_service",
         "app.triage"
       ],
@@ -8121,6 +8123,7 @@
         "app.routers.portal",
         "app.routers.tickets",
         "app.subrequests",
+        "app.teams_log_message",
         "app.ticket_service"
       ],
       "imports": [
@@ -8818,18 +8821,21 @@
         "app.config",
         "app.database",
         "app.email_templates",
+        "app.follower_updates",
         "app.followers",
         "app.identity",
         "app.intake",
         "app.messages",
         "app.models",
         "app.never_follow",
+        "app.notifications",
         "app.outbox",
         "app.people_directory",
         "app.person_data",
         "app.rate_limit",
         "app.reply_channel",
         "app.settings_store",
+        "app.splitting",
         "app.teams",
         "app.teams_bot",
         "app.teams_conversations",
@@ -9393,6 +9399,7 @@
         "tests/test_subject_access.py",
         "tests/test_subrequests.py",
         "tests/test_teams.py",
+        "tests/test_teams_log_message.py",
         "tests/test_thanks_rules.py",
         "tests/test_ticket_core.py",
         "tests/test_ticket_deletion.py",
@@ -9640,6 +9647,7 @@
         "may_delete_tickets",
         "may_edit_answers",
         "may_manage_note",
+        "may_record_message",
         "may_self_assign",
         "may_set_due",
         "may_set_required_by",
