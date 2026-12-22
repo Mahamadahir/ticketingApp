@@ -9524,6 +9524,7 @@
         "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
         "tests/test_schema_values.py",
+        "tests/test_team_activity_cards.py",
         "tests/test_time_zones.py"
       ]
     },
