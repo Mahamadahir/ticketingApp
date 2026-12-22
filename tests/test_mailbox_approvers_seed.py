@@ -159,7 +159,7 @@ def test_an_active_type_gets_the_group_only_when_it_has_an_active_member(db_sess
 def empty_group_lines(db_session, allowed=frozenset({"request-types", "approval-groups"})):
     from datetime import datetime, timezone
     from app.admin_home import needs_attention
-    return [line for line in needs_attention(db_session, allowed, datetime.now(timezone.utc), "UTC") if "has no members" in line.text]
+    return [line for line in needs_attention(db_session, allowed, datetime.now(timezone.utc), "UTC") if "has no active members" in line.text]
 
 
 def switched_on_type_with_one_member(db_session):
@@ -186,12 +186,14 @@ def test_the_admin_home_flags_the_group_once_a_switched_on_mailbox_type_has_no_a
     db_session.add(person)
     db_session.commit()
     [line] = empty_group_lines(db_session)
-    assert line.text == f"Mailbox access approvers has no members, but the mailbox request type {forwarding.name} uses it."
+    assert line.text == f"Mailbox access approvers has no active members, but the mailbox request type {forwarding.name} uses it."
     assert line.href == "/admin/approval-groups"
     # Someone who cannot open Approval groups is sent to the type instead; someone who can open neither sees nothing.
     [line] = empty_group_lines(db_session, frozenset({"request-types"}))
     assert line.href == f"/admin/request-types?type={forwarding.id}"
     assert empty_group_lines(db_session, frozenset()) == []
+    [line] = empty_group_lines(db_session, frozenset({"approval-groups"}))  # the permission to open Approval groups alone is enough
+    assert line.href == "/admin/approval-groups"
     person.is_active = True
     db_session.add(person)
     db_session.commit()
