@@ -168,15 +168,16 @@ def _team_access(user: User, ticket: Ticket, levels: AccessContext) -> Access:
     return Access.NONE
 
 
-def may_record_message(user: User, ticket: Ticket, levels: AccessContext) -> bool:
+def may_record_message(user: User, ticket: Ticket, levels: AccessContext, *, made_by_user: bool = False) -> bool:
     """Whether an agent may record on this ticket a message that was written elsewhere (Log as ticket's Add to an existing ticket,
-    app/teams_log_message.py): they work the ticket, or it is untriaged and so in the queue every agent reads. The second case is
-    needed because the ticket an agent has just made from a Teams message is untriaged, where an agent only has read access until
-    they claim it; recording is not working it (it assigns, triages and replies to nobody). Never a merged ticket."""
+    app/teams_log_message.py): they work the ticket, or it is untriaged, they can read it and they made it (`made_by_user`: the caller
+    knows they logged it from Teams). The second case is needed because the ticket an agent has just made from a Teams message is
+    untriaged, where an agent only has read access until they claim it; it is no wider than that, so an agent cannot write into
+    someone else's untriaged ticket they can merely read. Never a merged ticket."""
     if ticket.merged_into_id is not None:
         return False
     access = ticket_access(user, ticket, levels)
-    return access >= Access.WORK or (access >= Access.READ and is_untriaged(ticket))
+    return access >= Access.WORK or (made_by_user and access >= Access.READ and is_untriaged(ticket))
 
 
 def can_open_condition(ticket: Ticket):

@@ -483,6 +483,11 @@ def messages_of(db_session, ticket):
     return db_session.exec(select(Message).where(Message.ticket_id == ticket.id).order_by(Message.id)).all()
 
 
+def unescaped(answer):
+    """The card's text blocks without the markdown escapes (`\\.`) the dialog puts in them."""
+    return [t.replace("\\", "") for t in card_texts(answer)[0]]
+
+
 def offered_refs(answer):
     _, card = card_texts(answer)
     for block in card["body"]:
@@ -580,10 +585,10 @@ def test_a_colleagues_message_adds_them_as_a_follower_once_the_dialog_has_said_s
     first = add(public, ticket.number, message=bobs)
     texts, card = card_texts(first)
     assert any("Bob Other is not the requester and will be added as a follower" in t for t in texts)
-    assert card["actions"][0]["data"]["confirm"] == "follower"
+    assert card["actions"][0]["data"]["confirm"] == f"follower:{ticket.number}"
     assert len(messages_of(db_session, ticket)) == 0 and db_session.exec(select(TeamsIntake)).all() == []  # nothing yet
 
-    add(public, ticket.number, message=bobs, confirm="follower")
+    add(public, ticket.number, message=bobs, confirm=f"follower:{ticket.number}")
     added = messages_of(db_session, ticket)[-1]
     assert (added.sender, added.direction, added.channel, added.author_user_id) == ("bob@example.com", MessageDirection.INBOUND, "teams", bob.id)
     assert db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id, TicketFollower.email == "bob@example.com")).one().is_internal is False
@@ -594,7 +599,7 @@ def test_a_never_follow_colleague_is_refused_and_nothing_is_added(public, agent,
     add_listed(db_session, "bob@example.com", "test", "admin@example.com")
     db_session.commit()
     ticket = make_ticket(db_session)
-    answer = add(public, ticket.number, message=payload(id="b1", user={"userIdentityType": "aadUser", "id": bob.entra_object_id, "displayName": "Bob Other"}), confirm="follower")
+    answer = add(public, ticket.number, message=payload(id="b1", user={"userIdentityType": "aadUser", "id": bob.entra_object_id, "displayName": "Bob Other"}), confirm=f"follower:{ticket.number}")
     assert "never-follow" in refusal(answer)
     assert len(messages_of(db_session, ticket)) == 0
     assert db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id)).all() == []
@@ -604,14 +609,14 @@ def test_a_never_follow_colleague_is_refused_and_nothing_is_added(public, agent,
 def test_a_finished_ticket_is_refused(public, agent, ann, db_session):
     ticket = make_ticket(db_session, status=TicketStatus.RESOLVED)
     answer = add(public, ticket.number)
-    assert refusal(answer) == f"{ticket.reference} is finished, so the message was not added. Reopen it first, or log a new ticket."
+    assert f"{ticket.reference} is finished, so the message was not added. Reopen it first, or log a new ticket." in unescaped(answer)
     assert len(messages_of(db_session, ticket)) == 0
 
 
 def test_a_split_part_is_refused(public, agent, ann, db_session):
     original = make_ticket(db_session)
     part = make_ticket(db_session, split_from=original)
-    assert "split request or an automatic sub-request" in refusal(add(public, part.number))
+    assert any("split request or an automatic sub-request" in t for t in unescaped(add(public, part.number)))
     assert len(messages_of(db_session, part)) == 0
 
 
@@ -673,3 +678,20 @@ def test_a_typed_number_wins_over_the_list(public, agent, ann, db_session):
 def test_the_new_ticket_mode_is_unchanged_when_the_mode_is_new(public, agent, ann, db_session):
     answer = invoke(public, "composeExtension/submitAction", data={"verb": "log", "mode": "new", "subject": "S", "note": "", "ticket": "", "number": ""})
     assert "Logged as" in card_texts(answer)[0][0] and len(tickets(db_session)) == 1
+
+
+def test_the_confirmation_is_for_the_ticket_the_warning_named(public, agent, ann, db_session):
+    bob = make_user(db_session, email="bob@example.com", oid="dddddddd-0000-0000-0000-000000000005", name="Bob Other")
+    one, two = make_ticket(db_session, subject="One"), make_ticket(db_session, subject="Two")
+    bobs = payload(id="b1", user={"userIdentityType": "aadUser", "id": bob.entra_object_id, "displayName": "Bob Other"})
+    answer = add(public, two.number, message=bobs, confirm=f"follower:{one.number}")  # confirmed for another ticket: warned again
+    assert any("will be added as a follower of " + two.reference in t for t in unescaped(answer))
+    assert messages_of(db_session, two) == [] and db_session.exec(select(TicketFollower)).all() == []
+
+
+def test_an_untriaged_ticket_the_agent_did_not_make_is_not_theirs_to_add_to(public, agent, ann, db_session):
+    others = make_ticket(db_session, subject="Someone else's, untriaged", triaged=False, team=other_team(db_session))
+    assert offered_refs(fetch(public)) == []
+    answer = add(public, others.number)
+    assert any("could not find a ticket you can add" in t for t in card_texts(answer)[0])
+    assert messages_of(db_session, others) == []

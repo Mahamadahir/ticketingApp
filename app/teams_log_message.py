@@ -121,7 +121,7 @@ def _block(text: str, **fields) -> dict:
 
 def form_card(
     author: str, text: str, subject: str, attachments: int, *, offered: Optional[list[Ticket]] = None, mode: str = MODE_NEW,
-    chosen: str = "", number: str = "", note: str = "", error: str = "", warning: str = "",
+    chosen: str = "", number: str = "", note: str = "", error: str = "", warning: str = "", confirm: str = "",
 ) -> dict:
     """The dialog: the author and the message read-only, the choice of a new ticket or an existing one, an editable Subject (new
     ticket), the tickets to add to (the list, or a typed number) and an optional note for IT. With `error` or `warning` the same
@@ -153,12 +153,12 @@ def form_card(
         })
     body.append({"type": "Input.Text", "id": "number", "label": "Or a ticket number, such as INC-1042 (when adding)", "value": number, "maxLength": 30})
     body.append({"type": "Input.Text", "id": "note", "label": "Note for IT (optional, internal only)", "value": note, "isMultiline": True, "maxLength": MAX_NOTE})
-    confirm = {"verb": "log", "confirm": CONFIRM_FOLLOWER} if warning else {"verb": "log"}
+    pressed = {"verb": "log", "confirm": confirm} if warning else {"verb": "log"}
     return {
         "type": "AdaptiveCard", "version": "1.4", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "body": body,
         "actions": [
-            {"type": "Action.Submit", "title": "Add as follower" if warning else "Log it", "data": confirm},
+            {"type": "Action.Submit", "title": "Add as follower" if warning else "Log it", "data": pressed},
             {"type": "Action.Submit", "title": "Cancel", "data": {"verb": "cancel"}, "associatedInputs": "none"},
         ],
     }
@@ -391,6 +391,16 @@ def _open(session: Session, activity: dict, agent: User) -> dict:
     return _task_card(form_card(source.author_name, source.text, subject, source.attachments, offered=_offered(session, agent, source.author_oid)))
 
 
+def _may_add(session: Session, agent: User, ticket: Ticket, levels) -> bool:
+    """`visibility.may_record_message`, told whether this agent made the ticket from Teams (a logged or added event of theirs on it)."""
+    made = session.exec(
+        select(TicketEvent.id).where(
+            TicketEvent.ticket_id == ticket.id, TicketEvent.event_type.in_((EVENT_LOGGED, EVENT_ADDED)), TicketEvent.actor_email == agent.email,
+        ).limit(1)
+    ).first() is not None
+    return may_record_message(agent, ticket, levels, made_by_user=made)
+
+
 def _unfit(ticket: Ticket) -> Optional[str]:
     """Why a ticket the agent may add to still cannot take a message (only said once the agent may see it), or None."""
     if ticket.status in FINISHED_STATUSES:
@@ -421,7 +431,7 @@ def _offered(session: Session, agent: User, author_oid: Optional[str]) -> list[T
         if ticket is None or ticket.id in seen:
             continue
         seen.add(ticket.id)
-        if _unfit(ticket) is None and may_record_message(agent, ticket, levels):
+        if _unfit(ticket) is None and _may_add(session, agent, ticket, levels):
             offered.append(ticket)
             if len(offered) >= MAX_OFFERED:
                 break
@@ -478,10 +488,10 @@ def _submit_add(session: Session, agent: User, source: _Source, data: dict, now:
     note = clean_text(data.get("note")).strip()[:MAX_NOTE]
     subject = _text(data.get("subject"))[:MAX_SUBJECT_INPUT]
 
-    def again(error: str = "", warning: str = "") -> Handled:
+    def again(error: str = "", warning: str = "", confirm: str = "") -> Handled:
         card = form_card(
             source.author_name, source.text, subject, source.attachments, offered=_offered(session, agent, source.author_oid),
-            mode=MODE_ADD, chosen=picked, number=typed, note=note, error=error, warning=warning,
+            mode=MODE_ADD, chosen=picked, number=typed, note=note, error=error, warning=warning, confirm=confirm,
         )
         return Handled(body=_task_card(card))
 
@@ -490,20 +500,20 @@ def _submit_add(session: Session, agent: User, source: _Source, data: dict, now:
         return again(error=CHOOSE_A_TICKET)
     ticket = find_ticket(session, entered)
     # One answer for a number that is not a ticket and one the agent may not use: a hidden ticket is never named.
-    if ticket is None or not may_record_message(agent, ticket, access_context(session, agent)):
+    if ticket is None or not _may_add(session, agent, ticket, access_context(session, agent)):
         return again(error=NO_SUCH_TICKET)
     unfit = _unfit(ticket)
     if unfit:
-        raise _Refused(unfit)
+        return again(error=unfit)
     author = _author_of(session, source, agent)  # Graph, if the author has never signed in: before the claim, as for a new ticket
     if ignored_as_never_follow(session, author.email, "a Teams message an agent added to a ticket", now):
         session.commit()
         raise _Refused(NEVER_FOLLOW)
     kind = _kind_of(session, ticket, author)
-    if kind == FOLLOWER and _text(data.get("confirm")) != CONFIRM_FOLLOWER:
+    if kind == FOLLOWER and _text(data.get("confirm")) != f"{CONFIRM_FOLLOWER}:{ticket.number}":  # the warning was about this ticket
         session.commit()  # an account made from the directory is kept; nothing else was written
         name = author.display_name or author.email
-        return again(warning=f"{name} is not the requester and will be added as a follower of {ticket.reference}.")
+        return again(warning=f"{name} is not the requester and will be added as a follower of {ticket.reference}.", confirm=f"{CONFIRM_FOLLOWER}:{ticket.number}")
     row = _claim(session, source.key, "processing")
     if row is None:
         session.rollback()
