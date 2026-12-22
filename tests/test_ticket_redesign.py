@@ -119,13 +119,13 @@ def labels(result):
 
 def test_a_triaged_ticket_offers_email_note_reassign_escalate_and_msp_then_resolve_and_the_more_items():
     row, more = labels(chips())
-    assert row == ["Email user", "Add note", "Re-assign", "Escalate", "Send to MSP", "Resolve"]
+    assert row == ["Reply to user", "Add note", "Re-assign", "Escalate", "Send to MSP", "Resolve"]
     assert more == ["Backdate", "Close"]
 
 
 def test_an_untriaged_ticket_offers_triage_in_place_of_reassign_and_escalate():
     row, more = labels(chips(triaged=False, triaged_actions=False, can_triage=True, can_reassign=False, can_resolve=False, can_close=False))
-    assert row == ["Add note", "Triage", "Send to MSP"]  # no Email user until triaged
+    assert row == ["Add note", "Triage", "Send to MSP"]  # no Reply to user until triaged
     assert "Re-assign" not in row and "Escalate" not in row and "Resolve" not in row
     assert chips(triaged=False, triaged_actions=False, can_triage=True, can_resolve=False).row[1].primary  # Triage is the primary chip
 
@@ -183,7 +183,7 @@ def test_the_page_draws_the_chip_row_for_a_triaged_open_ticket(client, db_sessio
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket).text
 
-    assert chip_labels(html) == ["Email user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]
+    assert chip_labels(html) == ["Reply to user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]
     assert more_labels(html) == ["Merge into...", "Close"]  # Backdate joins it for a ticket an agent raised for someone (backdating.may_backdate)
     save(db_session, ticket, source=TicketSource.AGENT)
     assert more_labels(page(client, ticket).text) == ["Backdate", "Merge into...", "Close"]
@@ -198,7 +198,7 @@ def test_an_untriaged_ticket_page_has_triage_in_place_of_reassign_and_escalate(c
     labels_ = chip_labels(page(client, ticket).text)
 
     assert "Triage" in labels_ and "Escalate" not in labels_ and "Re-assign" not in labels_ and "Resolve" not in labels_
-    assert labels_[0] == "Add note" and "Email user" not in labels_
+    assert labels_[0] == "Add note" and "Reply to user" not in labels_
 
 
 def test_a_ticket_with_the_msp_offers_take_back_and_not_send_to_msp(client, db_session):
@@ -932,7 +932,7 @@ def test_the_person_data_list_knows_the_new_column():
     assert "attachment.display_name" in COLUMNS
 
 
-# ---- A refused action shows inside its card; Email user waits for triage (the owner's two changes on #254) -------------
+# ---- A refused action shows inside its card; Reply to user waits for triage (the owner's two changes on #254) -------------
 
 
 def test_the_email_chip_is_absent_until_triage_and_its_card_opens_nothing(client, db_session):
@@ -940,7 +940,7 @@ def test_the_email_chip_is_absent_until_triage_and_its_card_opens_nothing(client
     ticket = new_ticket(db_session, desk)
     agent(client, db_session, member_of=[desk])
     html = page(client, ticket).text
-    assert "Email user" not in chip_labels(html) and "Add note" in chip_labels(html)
+    assert "Reply to user" not in chip_labels(html) and "Add note" in chip_labels(html)
     assert 'id="tp-card-title"' not in page(client, ticket, action="email").text
     assert 'id="tp-card-title"' not in client.get(f"/tickets/{ticket.number}?action=email", headers=HTMX).text
     assert 'id="tp-card-title"' in page(client, ticket, action="note").text  # Add note stays
@@ -949,7 +949,7 @@ def test_the_email_chip_is_absent_until_triage_and_its_card_opens_nothing(client
                                                           "category_id": str(create_category(db_session, desk).id)})
     db_session.expire_all()
     html = page(client, ticket).text
-    assert chip_labels(html)[:2] == ["Email user", "Add note"]
+    assert chip_labels(html)[:2] == ["Reply to user", "Add note"]
     assert 'id="tp-card-title"' in page(client, ticket, action="email").text
 
 

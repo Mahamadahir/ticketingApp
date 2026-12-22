@@ -40,7 +40,7 @@ from app.audit import log_action
 from app.linking import EVENT_CHILD_UNLINKED
 from app.models import (
     ActionToken, ApprovalVote, Attachment, AttachmentRetry, BotMessage, InboundMail, MailboxChange, Message, MessageVisibility,
-    MspUnmatchedMail, Notification, OutboundEmail, PendingBlobDelete, RelatedTicket, ReplyHeldFile, TeamsHeldFile, TeamsIntake, TeamsPost,
+    MspUnmatchedMail, Notification, OutboundEmail, PendingAttachment, PendingBlobDelete, RelatedTicket, ReplyHeldFile, TeamsHeldFile, TeamsIntake, TeamsPost,
     ThanksCandidate, Ticket, TicketAnswer, TicketApproval, TicketEscalator, TicketEvent, TicketFeedback, TicketFollower, TicketPresence,
     TicketReaction, TicketStatus, User,
 )
@@ -340,6 +340,7 @@ def delete_tickets(session: Session, actor: User, numbers: list[int]) -> Result:
     gone(Notification, or_(Notification.ticket_id.in_(ids), Notification.message_id.in_(message_ids)))
     gone(AttachmentRetry, or_(AttachmentRetry.ticket_id.in_(ids), AttachmentRetry.message_id.in_(message_ids)))
     gone(ReplyHeldFile, ReplyHeldFile.ticket_id.in_(ids))
+    gone(PendingAttachment, or_(PendingAttachment.ticket_id.in_(ids), PendingAttachment.message_id.in_(message_ids)))
     gone(MailboxChange, MailboxChange.ticket_id.in_(ids))  # every one is over (checked above)
     session.exec(update(MailboxChange).where(MailboxChange.incident_ticket_id.in_(ids)).values(incident_ticket_id=None))
     gone(RelatedTicket, or_(RelatedTicket.ticket_id.in_(ids), RelatedTicket.related_ticket_id.in_(ids)))

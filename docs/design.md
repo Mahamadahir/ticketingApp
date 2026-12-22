@@ -175,7 +175,7 @@ Motion is off. Nothing animates, and `prefers-reduced-motion` turns off anything
 
 The interface is written in plain British English, sentence case, no exclamation marks.
 
-- **Buttons say what happens:** Email user, Add note, Assign to me, Resolve, Save, Reset to default. Not OK, Submit or
+- **Buttons say what happens:** Reply to user, Add note, Assign to me, Resolve, Save, Reset to default. Not OK, Submit or
   Confirm.
 - **Requesters see their own wording of a status,** from `messages.requester_status`: Received, Being worked on,
   Waiting for your reply, Waiting for approval, Scheduled for Thursday 12 November, Resolved, Closed. With MSP and With supplier

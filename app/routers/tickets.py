@@ -113,6 +113,7 @@ from app.messages import (
     agent_timeline,
     delete_note,
     is_note,
+    reply_hint,
     set_note_visible,
     undo_delete_note,
     NoteError,
@@ -1548,7 +1549,7 @@ def _set_status_from_message(
     session: Session, ticket: Ticket, user: User, new_status: Optional[TicketStatus],
     due_on: Optional[str] = None, due_reason: Optional[str] = None,
 ) -> None:
-    """Applies the status the agent picked on the Email user or Add note form (None: no change).
+    """Applies the status the agent picked on the Reply to user or Add note form (None: no change).
     set_status still has the last word (an untriaged or waiting-for-approval ticket is refused)."""
     if new_status is None:
         return
@@ -2529,20 +2530,19 @@ def link(
     return _render_ticket_detail(request, ticket, user, session)
 
 
-def _failed_mailbox_change(session: Session, ticket: Ticket):
-    change = mailbox_changes.failed_change_for_ticket(session, ticket)  # the oldest first, one at a time (#310)
-    if change is None:
-        raise HTTPException(status_code=400, detail="This ticket has no mailbox change waiting for an agent")
-    return change
-
-
-def _settle_mailbox_change(session: Session, number: int, user: User, action):
-    """Runs one of the agent's actions on a failed mailbox change (app/mailbox_changes.py) and commits, or refuses with the
-    action's own message. `action(session, change, user)` returns True when the worker should look now (Try again)."""
+def _settle_mailbox_changes(session: Session, number: int, user: User, change_ids: list[str], action):
+    """Runs one of the agent's actions on the ticked failed mailbox changes (app/mailbox_changes.py, #542) in one transaction and
+    commits, or refuses with the action's own message and changes nothing. `action(session, changes, user)` returns True when the
+    worker should look now (Try again): the job is asked once, not once per change."""
     ticket = _get_ticket(session, number, user)
-    change = _failed_mailbox_change(session, ticket)
+    failed = {str(c.id): c for c in mailbox_changes.failed_changes_for_ticket(session, ticket)}
+    if not failed:
+        raise HTTPException(status_code=400, detail="This ticket has no mailbox change waiting for an agent")
+    ticked = [failed[i] for i in dict.fromkeys(x.strip() for x in change_ids) if i in failed]
+    if not ticked or len(ticked) != len({x.strip() for x in change_ids}):
+        raise HTTPException(status_code=400, detail="Tick at least one of the changes that are waiting for an agent")
     try:
-        wake = action(session, change, user)
+        wake = action(session, ticked, user)
     except mailbox_changes.MailboxChangeError as error:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(error))
@@ -2564,9 +2564,11 @@ def mailbox_try_again(
     request: Request,
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
+    change_id: list[str] = Form(default=[]),
+    mbx_form: str = Form(default=""),  # only so a refused post redraws the card with the ticks the agent left (card_errors)
 ):
-    """One more attempt at a mailbox change that failed for good: the worker makes (or removes) it on its next run."""
-    ticket = _settle_mailbox_change(session, number, user, lambda s, change, agent: mailbox_changes.try_again(s, change, agent) or True)
+    """One more attempt at each ticked mailbox change that failed for good: the worker makes (or removes) them on its next run."""
+    ticket = _settle_mailbox_changes(session, number, user, change_id, lambda s, changes, agent: mailbox_changes.try_again_many(s, changes, agent) or True)
     return _render_ticket_detail(request, ticket, user, session)
 
 
@@ -2577,10 +2579,12 @@ def mailbox_done_by_hand(
     request: Request,
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
+    change_id: list[str] = Form(default=[]),
+    mbx_form: str = Form(default=""),  # only so a refused post redraws the card with the ticks the agent left (card_errors)
 ):
-    """The agent made (or removed) the change in the Exchange admin centre: record it. A hand-made start still gets its
+    """The agent made (or removed) the ticked changes in the Exchange admin centre: record them. A hand-made start still gets its
     automatic removal at the end time."""
-    ticket = _settle_mailbox_change(session, number, user, lambda s, change, agent: mailbox_changes.done_by_hand(s, change, agent))
+    ticket = _settle_mailbox_changes(session, number, user, change_id, lambda s, changes, agent: mailbox_changes.done_by_hand_many(s, changes, agent))
     return _render_ticket_detail(request, ticket, user, session)
 
 
@@ -2591,9 +2595,11 @@ def mailbox_cancel(
     request: Request,
     user: User = Depends(require_roles(*AGENT_ROLES)),
     session: Session = Depends(get_session),
+    change_id: list[str] = Form(default=[]),
+    mbx_form: str = Form(default=""),  # only so a refused post redraws the card with the ticks the agent left (card_errors)
 ):
-    """Drops a mailbox change that could not be started: the request is resolved as cancelled and the requester told."""
-    ticket = _settle_mailbox_change(session, number, user, lambda s, change, agent: mailbox_changes.cancel(s, change, agent))
+    """Drops the ticked mailbox changes that could not be started: the request is resolved as cancelled and the requester told."""
+    ticket = _settle_mailbox_changes(session, number, user, change_id, lambda s, changes, agent: mailbox_changes.cancel_many(s, changes, agent))
     return _render_ticket_detail(request, ticket, user, session)
 
 
@@ -2936,8 +2942,13 @@ def _fill_facts(
     can_take_back = can_work and ticket.status == TicketStatus.WITH_MSP and not has_sub_tickets(session, ticket)
     can_backdate = may_backdate(ticket)
     can_merge = can_work and unfinished and ticket.merged_into_id is None
-    mailbox_change = mailbox_changes.failed_change_for_ticket(session, ticket)
-    mailbox_phase = mailbox_changes.failed_phase(mailbox_change) if mailbox_change is not None else None
+    mailbox_failed = mailbox_changes.failed_changes_for_ticket(session, ticket)
+    mailbox_failed_rows = [  # one line each in the failed-change panel (#542)
+        {"change": c, "phase": mailbox_changes.failed_phase(c), "kind": mailbox_changes.KIND_WORDS.get(c.kind, c.kind),
+         "person": mailbox_changes.person_name(session, c)}
+        for c in mailbox_failed
+    ]
+    mailbox_phase = ("start" if any(r["phase"] == "start" for r in mailbox_failed_rows) else "removal") if mailbox_failed_rows else None
     # What an agent can end or drop on this ticket (#517): the confirm question names each change.
     mbx_stop = [mailbox_changes.describe_change(session, c) for c in mailbox_changes.stoppable(session, ticket)] if can_work else []
     mbx_drop = [mailbox_changes.describe_change(session, c) for c in mailbox_changes.cancellable(session, ticket)] if can_work else []
@@ -2961,7 +2972,7 @@ def _fill_facts(
         can_claim=not can_work and can_self_assign, can_triage=can_triage, can_reassign=can_reassign, triaged_actions=triaged_actions,
         can_resolve=can_resolve, can_close=can_close, can_reopen=can_reopen, can_reclose=can_reclose, can_link=can_link,
         can_split=can_split, can_backdate=can_backdate, can_take_back_from_msp=can_take_back, chips=chips, card=card,
-        mailbox_change=mailbox_change if mailbox_phase else None, mailbox_phase=mailbox_phase, can_edit_answers=may_edit_answers(user, ticket, levels),
+        mailbox_failed=mailbox_failed_rows, mailbox_phase=mailbox_phase, can_edit_answers=may_edit_answers(user, ticket, levels),
         mbx_stop=mbx_stop, mbx_drop=mbx_drop, _triaged=triaged, _unfinished=unfinished,
     )
 
@@ -3059,7 +3070,7 @@ def _fill_card(
         escalation_team=None, escalation_blocked=None, escalation_is_msp=False, msp_blocked=None, team_agents=[], teams=[],
         cc_candidates=[], can_email=False, canned=[], message_statuses=[], email_default_status=None, reassign_agents=[],
         mailbox_card=None, review_next=None, review_min=None, review_max=None, review_max_days=None, split_parts=[], split_shown=0, split_existing=0, split_room=0, request_types=[], triage_kept={},
-        can_create_category=False,
+        can_create_category=False, reply_hint="",
     )
     if card in ("escalate", "msp") and can_work:
         try:
@@ -3091,6 +3102,9 @@ def _fill_card(
         ctx["can_email"] = can_work and is_triaged(ticket)
         ctx["canned"] = active_canned(session) if ctx["can_email"] else []
         ctx["email_default_status"] = default_status_after_email(ticket)
+        if ctx["can_email"]:
+            person = _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
+            ctx["reply_hint"] = reply_hint(session, ticket, person.display_name if person else None, ctx["cc_candidates"])
     if card == "note":
         _need(ctx, "requester_person", lambda: person_for_address(session, ticket.requester_email))
     if card == "merge" and "merge_refusal" not in ctx:  # the whole page has them already, from merge_context

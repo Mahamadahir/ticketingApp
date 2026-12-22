@@ -21,6 +21,7 @@ from sqlmodel import Session
 from app.config import settings
 from app.inbound import process_notifications
 from app.mail import deliver_mail
+from app.pending_files import EVERY_SECONDS as PENDING_FILES_EVERY_SECONDS, store_pending
 from app.scheduled_jobs import TICK_EVERY_SECONDS, scheduled_jobs_tick
 from app.presence import CHECK_EVERY_SECONDS, refresh_presence
 from app.time_zones import refresh_requester_zones
@@ -117,18 +118,27 @@ def mail_in(session: Session) -> None:
         process_notifications(session)
 
 
-TEAMS_POSTS_EVERY_SECONDS = 60
+def pending_files(session: Session) -> None:
+    """Stores the files the Teams bot received on the public app, which has no storage role (app/pending_files.py, #551),
+    on their messages' tickets and deletes the rows. It commits after each file itself, so one that was stored is recorded
+    even if a later one fails; a failing file backs off and is eventually given up on, and never fails the job."""
+    store_pending(session)
+
+
+TEAMS_POSTS_EVERY_SECONDS = 15  # Teams is a chat, so a queued post or reply should not wait a minute
+TEAMS_COPIES_EVERY_SECONDS = 60  # copies wait minutes for an unread bell, so more often gains nothing
 TIME_ZONES_EVERY_SECONDS = 300
 MAIL_OUT_EVERY_SECONDS = 30
 MAIL_IN_EVERY_SECONDS = 15
 
 JOBS: list[Job] = [
     Job("heartbeat", settings.worker_heartbeat_seconds, heartbeat),
-    Job("teams-copies", TEAMS_POSTS_EVERY_SECONDS, teams_copies),
+    Job("teams-copies", TEAMS_COPIES_EVERY_SECONDS, teams_copies),
     Job("teams-posts", TEAMS_POSTS_EVERY_SECONDS, teams_posts),
     Job("presence", CHECK_EVERY_SECONDS, presence),
     Job("requester-time-zones", TIME_ZONES_EVERY_SECONDS, requester_time_zones),
     Job("mail-out", MAIL_OUT_EVERY_SECONDS, mail_out),
+    Job("pending-files", PENDING_FILES_EVERY_SECONDS, pending_files),
     Job("graph-subscription", SUBSCRIPTION_EVERY_SECONDS, graph_subscription),
     Job("mail-catch-up", CATCH_UP_EVERY_SECONDS, mail_catch_up),
     Job("mail-in", MAIL_IN_EVERY_SECONDS, mail_in),

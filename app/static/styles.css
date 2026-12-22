@@ -357,6 +357,7 @@ label { cursor: pointer; }
 
 .tp-form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .tp-form > *, .tp-form .tp-item-body { max-width: 100%; }
+.tp-mbx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .tp-form label {
   display: flex; flex-direction: column; gap: 4px; width: 100%; font-size: 12px; font-weight: 600; color: var(--muted);
 }
@@ -458,7 +459,7 @@ label { cursor: pointer; }
 .tp-file-meta { margin: 0; overflow-wrap: anywhere; }
 /* The View and Download buttons in the file row share the size of .tp-pencil on purpose. */
 
-/* The composers (Email user and Add note) are cards of the action card; the note's own look is the tint of its box. */
+/* The composers (Reply to user and Add note) are cards of the action card; the note's own look is the tint of its box. */
 .tp-composer { position: relative; }
 .tp-hint { margin: 0; font-size: 13px; color: var(--muted); }
 .tp-compose-note textarea { background: var(--note-bg); border-color: var(--note-border); }

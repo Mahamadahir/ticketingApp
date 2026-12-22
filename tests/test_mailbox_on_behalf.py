@@ -432,7 +432,7 @@ def test_a_chosen_target_is_told_as_well(client, db_session, world, dev_mail):
     assert len(mail_to(db_session, "jane@example.com")) == 1 and len(mail_to(db_session, BEE)) == 1
     db_session.expire_all()
     notes = [m.body for m in db_session.exec(select(Message).where(Message.ticket_id == ticket.id)).all() if m.direction == MessageDirection.OUTBOUND]
-    assert any("Mail sent to Bee Owner is now going to jane@example.com as well" in body for body in notes)
+    assert any("Mail sent to Bee Owner is now going to Jane Friend as well" in body for body in notes)
 
 
 def test_stopping_early_sends_the_owner_nothing_more(client, db_session, world, dev_mail):

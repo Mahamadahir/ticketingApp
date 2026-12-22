@@ -418,7 +418,7 @@ def test_try_again_makes_one_more_attempt_and_a_second_failure_is_final_straight
     client_ = agent_client(client, db_session, team)
     told = len(mails(db_session))
 
-    assert client_.post(f"/tickets/{ticket.number}/mailbox/try-again").status_code == 200
+    assert client_.post(f"/tickets/{ticket.number}/mailbox/try-again", data={"change_id": str(change.id)}).status_code == 200
     change = reload(db_session, change)
     assert change.state == "scheduled" and change.attempts == 2 and change.next_attempt_at is None  # one attempt left of the three
     assert len(events(db_session, ticket, "mailbox_change_try_again")) == 1 and "try_again" in audit(db_session, change)
@@ -428,7 +428,7 @@ def test_try_again_makes_one_more_attempt_and_a_second_failure_is_final_straight
     assert reload(db_session, change).state == "failed"  # the one attempt failed, so it is final again
     assert len(mails(db_session)) == told  # and the requester is not emailed a second time
 
-    client_.post(f"/tickets/{ticket.number}/mailbox/try-again")
+    client_.post(f"/tickets/{ticket.number}/mailbox/try-again", data={"change_id": str(change.id)})
     run(db_session, change.starts_at + timedelta(minutes=30))
     assert reload(db_session, change).state == "active" and reload(db_session, ticket).status == TicketStatus.RESOLVED
 
@@ -437,7 +437,7 @@ def test_done_by_hand_after_a_failed_start_makes_it_active_and_the_removal_still
     team, agent, ticket, change = failed_start(db_session, fake_exchange)
     agent_client(client, db_session, team)
 
-    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand", data={"change_id": str(change.id)}).status_code == 200
 
     change, ticket = reload(db_session, change, ticket)
     assert change.state == "active" and change.applied_at is not None
@@ -467,12 +467,12 @@ def test_done_by_hand_after_a_failed_removal_ends_it_and_tells_both_people(clien
 
     page = client.get(f"/tickets/{ticket.number}").text
     assert "mbx_retry" in page and "mbx_done" in page and "mbx_cancel" not in page  # Exchange may still hold it: no Cancel
-    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand", data={"change_id": str(change.id)}).status_code == 200
 
     change = reload(db_session, change)
     assert change.state == "ended" and change.removed_at is not None
     assert len(mails(db_session)) == before + 2
-    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel").status_code == 400  # and it is refused on the server too
+    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel", data={"change_id": str(change.id)}).status_code == 400  # and it is refused on the server too
 
 
 def test_cancel_drops_a_failed_start_resolves_the_request_and_tells_the_requester(client, db_session, fake_exchange, dev_mail):
@@ -480,7 +480,7 @@ def test_cancel_drops_a_failed_start_resolves_the_request_and_tells_the_requeste
     agent_client(client, db_session, team)
     before = len(mails(db_session))
 
-    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel", data={"change_id": str(change.id)}).status_code == 200
 
     change, ticket = reload(db_session, change, ticket)
     assert change.state == "cancelled" and "cancelled" in audit(db_session, change)
@@ -700,7 +700,7 @@ def test_a_person_with_an_unfinished_change_is_not_anonymised_until_it_has_ended
     from app.anonymisation import Refused, anonymise
     from app.person_data import find_person
 
-    ticket, change = schedule(db_session)
+    ticket, change = schedule(db_session, owner_name="Alex Owner", target_name="Jane Smith")
     admin = User(email="dpo@example.com", display_name="DPO", role=UserRole.SUPER_ADMIN)
     db_session.add(admin)
     db_session.commit()
@@ -718,6 +718,7 @@ def test_a_person_with_an_unfinished_change_is_not_anonymised_until_it_has_ended
     change = reload(db_session, change)
     assert change.target_address == "anonymised-7@invalid" and change.target_object_id is None
     assert change.owner_address == OWNER and change.owner_object_id == "oid-owner"  # the owner is not the person asked about
+    assert change.target_name is None and change.owner_name == "Alex Owner"  # the stored name goes with the address (#536)
 
 
 def test_a_second_final_removal_failure_goes_to_the_same_incident(client, db_session, fake_exchange, dev_mail):
@@ -728,7 +729,7 @@ def test_a_second_final_removal_failure_goes_to_the_same_incident(client, db_ses
     run(db_session, change.ends_at + timedelta(minutes=1))
     first = reload(db_session, change).incident_ticket_id
     agent_client(client, db_session, team)
-    client.post(f"/tickets/{ticket.number}/mailbox/try-again")
+    client.post(f"/tickets/{ticket.number}/mailbox/try-again", data={"change_id": str(change.id)})
     run(db_session, change.ends_at + timedelta(minutes=30))
 
     change = reload(db_session, change)
@@ -922,7 +923,7 @@ def test_the_incident_is_noted_and_resolved_when_try_again_removes_the_change(cl
     team, agent, ticket, change = failed_removal(db_session, fake_exchange)
     incident_id = change.incident_ticket_id
     agent_client(client, db_session, team)
-    assert client.post(f"/tickets/{ticket.number}/mailbox/try-again").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/try-again", data={"change_id": str(change.id)}).status_code == 200
     run(db_session, change.ends_at + timedelta(minutes=30))
 
     assert reload(db_session, change).state == "ended"
@@ -934,7 +935,7 @@ def test_the_incident_is_noted_and_resolved_when_try_again_removes_the_change(cl
 def test_the_incident_is_noted_and_resolved_when_an_agent_removes_the_change_by_hand(client, db_session, fake_exchange, dev_mail):
     team, agent, ticket, change = failed_removal(db_session, fake_exchange)
     agent_client(client, db_session, team)
-    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand", data={"change_id": str(change.id)}).status_code == 200
     incident = db_session.get(Ticket, change.incident_ticket_id)
     db_session.refresh(incident)
     assert incident.status == TicketStatus.RESOLVED and "by hand, by agent@example.com" in incident.resolution_notes
@@ -948,7 +949,7 @@ def test_an_incident_an_agent_already_resolved_is_left_alone_when_the_change_is_
     resolve_ticket(db_session, incident, agent, "Checked in Exchange", send_email=False)
     db_session.commit()
     agent_client(client, db_session, team)
-    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand", data={"change_id": str(change.id)}).status_code == 200
     db_session.refresh(incident)
     assert incident.resolution_notes == "Checked in Exchange"
 
@@ -960,7 +961,7 @@ def test_try_again_on_a_failed_start_is_refused_when_the_request_was_resolved_me
     db_session.add(ticket)
     db_session.commit()
     agent_client(client, db_session, team)
-    answer = client.post(f"/tickets/{ticket.number}/mailbox/try-again")
+    answer = client.post(f"/tickets/{ticket.number}/mailbox/try-again", data={"change_id": str(change.id)})
     assert answer.status_code == 400 and "Reopen it first" in answer.text
     change = reload(db_session, change)
     assert change.state == "failed" and not events(db_session, ticket, "mailbox_change_try_again")  # nothing was queued and dropped

@@ -161,7 +161,7 @@ def test_viewers_and_end_users_cannot_add_notes(client, db_session):
     assert db_session.exec(select(Message)).all() == []
 
 
-# ---- Email user ----------------------------------------------------------------
+# ---- Reply to user ----------------------------------------------------------------
 
 
 def test_email_user_is_unavailable_until_the_ticket_is_triaged(client, db_session):
@@ -170,7 +170,7 @@ def test_email_user_is_unavailable_until_the_ticket_is_triaged(client, db_sessio
     agent_for(client, db_session, team)
 
     page = client.get(f"/tickets/{ticket.number}?action=email").text
-    assert 'id="tp-card-title"' not in page and "/email/preview" not in page  # no Email user card before triage
+    assert 'id="tp-card-title"' not in page and "/email/preview" not in page  # no Reply to user card before triage
     assert "Add note" in client.get(f"/tickets/{ticket.number}").text
 
     response = client.post(f"/tickets/{ticket.number}/email", data={"body": "Hello"})

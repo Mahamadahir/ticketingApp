@@ -355,7 +355,10 @@ var webSecretNames = concat(
 // Public receives the webhook and stores it (it checks the client state and writes to the database;
 // it makes no Graph calls) and checks the emailed approval links with the internal key the worker
 // signs them with. It holds no Graph secret: the worker is the only app that calls Graph with one
-// besides web.
+// besides web. The one exception is directory reads for the Teams bot (Log as ticket looks up an author
+// who has never signed in): with the bot on, GRAPH_DIRECTORY_IDENTITY=managedIdentity makes the public
+// app read the directory (nothing else) as its own user-assigned identity, which an Entra admin grants
+// the Graph permission User.Read.All by hand (infra/README.md, "Directory reads for Log as ticket").
 var publicBaseSecretNames = ['database-url', 'session-secret-key-internal', 'graph-webhook-client-state']
 // The bot's secret goes to the two apps that call the Bot Connector: public (replies) and the worker (messages
 // to people). Web and the migrate job never see it.
@@ -454,6 +457,9 @@ var commonEnv = [
   { name: 'TEAMS_BOT_TENANT_ID', value: teamsBotEnabled ? teamsBotTenantId : '' }
 ]
 
+// Directory reads for Log as ticket (#547): the public app only, and only with the bot on. No secret.
+var directoryIdentityEnv = teamsBotEnabled ? [{ name: 'GRAPH_DIRECTORY_IDENTITY', value: 'managedIdentity' }] : []  // public app only
+
 // Every process that can create a mailbox change must say which executor is in use, or it refuses (app/mailbox_executor.py);
 // only the worker also gets the Automation settings, because only it calls Azure.
 var mailboxExecutorEnv = mailboxAutomationEnabled ? [{ name: 'MAILBOX_EXECUTOR', value: 'azure' }] : []
@@ -523,7 +529,7 @@ module publicApp 'modules/container-app.bicep' = if (deployApps && deployPublicA
     env: concat(commonEnv, publicSecretEnv, [
       { name: 'APP_ROLE', value: 'public' }
       { name: 'AZURE_CLIENT_ID', value: identityPublic.properties.clientId }
-    ], mailboxExecutorEnv)
+    ], mailboxExecutorEnv, directoryIdentityEnv)
     ingress: {
       external: true
       targetPort: 8000

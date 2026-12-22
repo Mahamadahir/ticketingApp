@@ -154,3 +154,51 @@ def test_an_active_type_gets_the_group_only_when_it_has_an_active_member(db_sess
     db_session.refresh(forwarding)
     db_session.refresh(access)
     assert forwarding.approval_group_id == group.id and access.approval_group_id == group.id
+
+
+def empty_group_lines(db_session, allowed=frozenset({"request-types", "approval-groups"})):
+    from datetime import datetime, timezone
+    from app.admin_home import needs_attention
+    return [line for line in needs_attention(db_session, allowed, datetime.now(timezone.utc), "UTC") if "has no members" in line.text]
+
+
+def switched_on_type_with_one_member(db_session):
+    """Both seeded types linked to the group, the first switched on (it needs a member, a team and a category), one member in the group."""
+    forwarding, access = seeded(db_session)
+    run(db_session, migration)
+    [group] = groups(db_session)
+    person = User(email="it1@example.com", display_name="IT One")
+    db_session.add(person)
+    db_session.flush()
+    add_member(db_session, group, "it1@example.com")
+    team = create_team(db_session, "Service Desk")
+    category = create_category(db_session, team, "Mailbox")
+    db_session.refresh(forwarding)
+    update_request_type(db_session, forwarding, forwarding.name, forwarding.description, group.id, 51, True, defaults=TypeDefaults(team.id, category.id))
+    db_session.commit()
+    return forwarding, group, person
+
+
+def test_the_admin_home_flags_the_group_once_a_switched_on_mailbox_type_has_no_active_member(db_session):
+    forwarding, group, person = switched_on_type_with_one_member(db_session)
+    assert empty_group_lines(db_session) == []  # a member is there
+    person.is_active = False  # they left after the type was switched on
+    db_session.add(person)
+    db_session.commit()
+    [line] = empty_group_lines(db_session)
+    assert line.text == f"Mailbox access approvers has no members, but the mailbox request type {forwarding.name} uses it."
+    assert line.href == "/admin/approval-groups"
+    # Someone who cannot open Approval groups is sent to the type instead; someone who can open neither sees nothing.
+    [line] = empty_group_lines(db_session, frozenset({"request-types"}))
+    assert line.href == f"/admin/request-types?type={forwarding.id}"
+    assert empty_group_lines(db_session, frozenset()) == []
+    person.is_active = True
+    db_session.add(person)
+    db_session.commit()
+    assert empty_group_lines(db_session) == []
+
+
+def test_the_admin_home_does_not_flag_the_seeded_types_while_they_are_off(db_session):
+    seeded(db_session)
+    run(db_session, migration)  # linked to the empty group, both off: nothing uses it yet
+    assert empty_group_lines(db_session) == []

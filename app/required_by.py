@@ -227,7 +227,7 @@ def set_due(
 def prepare_scheduled(
     session: Session, ticket: Ticket, due_text: Optional[str], reason: Optional[str], actor_email: str
 ) -> None:
-    """Called before ANY way of setting Scheduled (the status buttons, the Email user and Add note status
+    """Called before ANY way of setting Scheduled (the status buttons, the Reply to user and Add note status
     dropdown, reopening to it): the status needs a date. For a service request it is the Due date: the date typed in the
     form is used (and moves Due, with the reason, when it differs); with none typed the ticket's own is used; with
     neither the status is refused. For an incident, major incident or problem it is the Scheduled-for date, with a
