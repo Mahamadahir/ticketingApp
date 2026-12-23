@@ -385,12 +385,12 @@ def test_a_failing_bell_entry_does_not_undo_the_handoff(client, db_session, mail
 def test_changing_the_region_makes_the_fetch_job_due_at_once(client, db_session):
     from app.models import ScheduledJob
 
-    db_session.add(ScheduledJob(name="bank-holidays", next_run_at=datetime(2030, 1, 1, tzinfo=UTC)))
+    db_session.add(ScheduledJob(name="bank-holidays", next_run_at=datetime.now(UTC) + timedelta(days=365)))
     admin_id = login_as(client, "root@example.com", "Root")
     set_role(db_session, admin_id, UserRole.SUPER_ADMIN)
     client.post("/admin/settings", data={"key": BANK_HOLIDAY_REGION, "value": "scotland"})
     db_session.expire_all()
-    assert db_session.get(ScheduledJob, "bank-holidays").next_run_at < datetime(2029, 1, 1, tzinfo=UTC)
+    assert db_session.get(ScheduledJob, "bank-holidays").next_run_at <= datetime.now(UTC)
 
 
 def test_the_first_fetch_is_audited_too(db_session, gov_uk):
