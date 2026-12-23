@@ -1161,6 +1161,7 @@ html.act-open { overflow: hidden; }
 .signin-notice { margin: 0; padding: 10px 12px; border-radius: var(--radius); border: 1px solid; font-size: 14px; line-height: 1.45; }
 .signin-warn { color: var(--amber); background: var(--amber-bg); border-color: var(--amber); }
 .signin-error { color: var(--red); background: var(--red-bg); border-color: var(--red); }
+.signin-card .notice-bar { margin: 0; }
 .signin-outage { display: flex; flex-direction: column; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .signin-ms { gap: 10px; }
 .signin-logo { flex: none; }

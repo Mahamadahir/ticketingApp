@@ -574,7 +574,10 @@ def test_by_code_through_the_route_signs_out_a_merged_away_requester(client, db_
     login_as(client, "ann@a.example")
     client.post("/settings/link-account/code", data={"address": "ann@b.example", "other_is_main": "true"})
     response = client.post("/settings/link-account/verify", data={"address": "ann@b.example", "code": code_in(captured)}, follow_redirects=False)
-    assert response.headers["location"].startswith("/auth/login")
+    assert response.headers["location"] == "/auth/login?done=linked"
+    landed = client.get(response.headers["location"]).text
+    assert 'role="status">Your accounts are linked. Sign in again; you now use the main account.</p>' in landed
+    assert "Could not sign in" not in landed
     assert client.get("/portal", follow_redirects=False).status_code != 200
     assert me.id != other.id
 
