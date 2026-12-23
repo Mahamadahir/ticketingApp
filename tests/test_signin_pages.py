@@ -102,9 +102,9 @@ def test_no_emergency_form_when_outage_mode_is_off(client, sso):
 
 
 def test_an_error_is_an_alert(client, sso):
-    html = page(client, "/auth/login", error="Wrong password")
+    html = page(client, "/auth/login", error="invalid")
     match = re.search(r'<p class="signin-notice signin-error" role="alert">(.*?)</p>', html, re.S)
-    assert match and "Wrong password" in match.group(1)
+    assert match and "Invalid email or password" in match.group(1)
 
 
 def test_break_glass_page_keeps_its_fields_in_the_card(client):

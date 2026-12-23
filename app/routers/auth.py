@@ -28,6 +28,15 @@ from app.models import User, UserRole
 from app.notifications import notify_break_glass_sign_in
 from app.routers.link_account import LINK_FLOW_KEY, complete_link_sign_in
 from app.rate_limit import BREAK_GLASS, EMERGENCY, rate_limited
+from app.signin_messages import (
+    BREAK_GLASS_ERRORS,
+    LOGIN_ERRORS,
+    LOGIN_NOTICES,
+    SSO_NOT_FINISHED,
+    break_glass_url,
+    login_url,
+    sso_refusal_key,
+)
 from sqlmodel import select
 
 logger = logging.getLogger(__name__)
@@ -37,17 +46,17 @@ NOT_WORTH_A_ROW = {"unknown_account", "account_locked"}
 # Break-glass: also not an unreadable stored secret (it can be hit without limit until someone runs `reset`).
 BREAK_GLASS_NOT_WORTH_A_ROW = NOT_WORTH_A_ROW | {"secret_unreadable"}
 
-SSO_NOT_FINISHED = "Microsoft sign-in did not finish. Try again, or contact IT if it keeps happening."
-
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, error: str | None = None):
+def login_page(request: Request, error: str = "", done: str = ""):
+    # Keys only (app/signin_messages.py): anything else in the URL shows nothing.
     return templates.TemplateResponse(
         request,
         "login.html",
-        {"sso_configured": settings.sso_configured, "dev_login_enabled": settings.is_dev, "error": error},
+        {"sso_configured": settings.sso_configured, "dev_login_enabled": settings.is_dev,
+         "error": LOGIN_ERRORS.get(error, ""), "notice": LOGIN_NOTICES.get(done, "")},
     )
 
 
@@ -112,7 +121,7 @@ def callback(
     except SsoRefused as refused:
         # The audit line the refusal wrote is kept, and so is the activity row.
         _sso_failed(session, request, refused.reason)
-        return RedirectResponse("/auth/login?" + urlencode({"error": refused.message}), status_code=303)
+        return RedirectResponse(login_url(sso_refusal_key(refused.reason)), status_code=303)
     except Exception:
         session.rollback()
         _sso_failed(session, request, "account_error")
@@ -145,7 +154,7 @@ def local_login(
             # hammering a locked account), so they go to the application log only and
             # the table cannot be grown from outside. No typed text is kept.
             logger.warning("Rejected local sign-in (%s) from %s", result.failure, client_ip(request))
-            return RedirectResponse("/auth/login?error=Invalid+email+or+password", status_code=303)
+            return RedirectResponse(login_url("invalid"), status_code=303)
         record_activity(session, request, LOGIN_FAILED, actor_email=email, detail=result.failure)
         if result.locked_until is not None:
             record_activity(
@@ -153,7 +162,7 @@ def local_login(
                 detail=f"locked until {result.locked_until.isoformat()}",
             )
         session.commit()
-        return RedirectResponse("/auth/login?error=Invalid+email+or+password", status_code=303)
+        return RedirectResponse(login_url("invalid"), status_code=303)
 
     if not result.user.is_active:
         return _refuse_inactive(session, request, result.user, "local")
@@ -166,8 +175,8 @@ def local_login(
 
 
 @router.get("/break-glass", response_class=HTMLResponse)
-def break_glass_page(request: Request, error: str | None = None):
-    return templates.TemplateResponse(request, "break_glass.html", {"error": error})
+def break_glass_page(request: Request, error: str = ""):
+    return templates.TemplateResponse(request, "break_glass.html", {"error": BREAK_GLASS_ERRORS.get(error, "")})
 
 
 @router.post("/break-glass", dependencies=[Depends(rate_limited(BREAK_GLASS))])
@@ -182,7 +191,7 @@ def break_glass_login(
     real break-glass account (except on a locked one) is audited as `break_glass_sign_in`; a success also tells the super admins in the bell.
     Never keeps what was typed. Entra is not involved, so it works while Entra is down."""
     result = attempt_break_glass_login(session, username, password, code)
-    refused = RedirectResponse("/auth/break-glass?error=Sign-in+failed", status_code=303)
+    refused = RedirectResponse(break_glass_url("failed"), status_code=303)
     if result.user is None:
         if result.failure in BREAK_GLASS_NOT_WORTH_A_ROW:
             # Unknown names and locked accounts can be sent without limit: application log only, as for local accounts.
@@ -224,7 +233,7 @@ def emergency_login(
     unknown names, a mode that is off and locked accounts can be sent without limit, so they go to the application
     log only. Never keeps what was typed."""
     result = attempt_emergency_login(session, upn, password)
-    refused = RedirectResponse("/auth/login?error=Sign-in+failed", status_code=303)
+    refused = RedirectResponse(login_url("failed"), status_code=303)
     if result.user is None:
         if result.failure in NOT_WORTH_A_ROW | {"outage_off", "no_emergency_password"}:
             logger.warning("Rejected emergency sign-in (%s) from %s", result.failure, client_ip(request))
@@ -299,7 +308,7 @@ def _refuse_inactive(session: Session, request: Request, user: User, how: str) -
         session, request, LOGIN_FAILED, actor_email=user.email, actor_user_id=user.id, detail="inactive_account"
     )
     session.commit()
-    return RedirectResponse("/auth/login?" + urlencode({"error": sessions.INACTIVE_MESSAGE}), status_code=303)
+    return RedirectResponse(login_url("deactivated"), status_code=303)
 
 
 def _sso_not_finished(
@@ -318,8 +327,7 @@ def _sso_not_finished(
         request.session.pop("oauth_state", None)  # a sign-in was really started; anything else is noise and gets no row
         code_only = "".join(c for c in (error or "no_code") if c.isalnum() or c == "_")[:60] or "unknown"
         _sso_failed(session, request, f"idp_error: {code_only}")
-    message = "Sign-in was cancelled." if cancelled else SSO_NOT_FINISHED
-    return RedirectResponse("/auth/login?" + urlencode({"error": message}), status_code=303)
+    return RedirectResponse(login_url("cancelled" if cancelled else "not-finished"), status_code=303)
 
 
 def _sso_failed(session: Session, request: Request, reason: str) -> None:

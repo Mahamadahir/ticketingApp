@@ -22,6 +22,9 @@
     <h1 id="signin-title" class="signin-title">Sign in</h1>
     <p class="signin-sub">IT Support Ticketing</p>
 
+    {% if notice %}
+    <p class="notice-bar notice-ok" role="status">{{ notice }}</p>
+    {% endif %}
     {% if error %}
     <p class="signin-notice signin-error" role="alert"><strong>Could not sign in.</strong> {{ error }}</p>
     {% endif %}
