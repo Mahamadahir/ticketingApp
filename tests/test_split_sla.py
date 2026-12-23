@@ -8,7 +8,7 @@ from sqlmodel import select
 from app.models import Ticket, TicketStatus, TicketType
 from app.msp import _eligible, hand_off_due_tickets
 from app.sla import (
-    MEASURED_ON_PARTS, breach_order, header_sla, queue_order, queue_sla, sla_rows, sla_view,
+    MEASURED_ON_PARTS, ON_ITS_PARTS, breach_order, header_sla, queue_order, queue_sla, sla_rows, sla_view,
 )
 from app.splitting import split_original_ids, sub_requests_only_sql
 from tests.conftest import create_category, create_team, login_as
@@ -137,7 +137,8 @@ def test_a_split_original_has_no_countdown_whatever_its_state():
         for chip in (queue_sla(ticket, view, now()), header_sla(ticket, view, now())):
             assert (chip.tone, chip.text) == ("gray", MEASURED_ON_PARTS)
         [resolution] = sla_rows(ticket, now(), 25, has_parts=True)
-        assert (resolution.label, resolution.tone, resolution.text, resolution.due) == ("Resolution", "gray", MEASURED_ON_PARTS, None)
+        assert (resolution.label, resolution.tone, resolution.text, resolution.due) == ("Resolution", "gray", ON_ITS_PARTS, None)
+        assert resolution.title == MEASURED_ON_PARTS
         assert sla_view(ticket, now(), 25).state != "parts"  # only with parts
 
 
@@ -149,7 +150,7 @@ def test_the_ticket_page_keeps_a_met_or_missed_first_response(client, db_session
     first, resolution = sla_rows(original, now(), 25, has_parts=True)
 
     assert first.label == "First response" and first.tone == "green" and first.text.startswith("Met")
-    assert resolution.text == MEASURED_ON_PARTS
+    assert (resolution.text, resolution.title) == (ON_ITS_PARTS, MEASURED_ON_PARTS)
     original.first_response_due_at = now() - timedelta(hours=2)
     assert sla_rows(original, now(), 25, has_parts=True)[0].text.startswith("Missed")
 
@@ -170,6 +171,7 @@ def test_the_ticket_page_and_the_queue_say_measured_on_its_sub_tickets(client, d
     page = client.get(f"/tickets/{original.number}").text
     queue = client.get("/tickets").text
 
+    assert f'title="{MEASURED_ON_PARTS}">{ON_ITS_PARTS}</span>' in page  # the box: short, the full wording on hover
     assert MEASURED_ON_PARTS in page and "breached" not in page.lower()
     assert queue.count(MEASURED_ON_PARTS) == 1
     assert MEASURED_ON_PARTS not in client.get(f"/tickets/{part.number}").text

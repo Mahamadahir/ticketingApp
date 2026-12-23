@@ -527,6 +527,9 @@ def _dated_position(ticket: Ticket, now: datetime, rule: DatedRule) -> "tuple[bo
 MEASURED_ON_PARTS = "Measured on its sub-tickets"  # what a ticket with sub-tickets says in place of a countdown (#405)
 
 
+ON_ITS_PARTS = "On its sub-tickets"  # the Service level box's chip: its column is narrow, so the full wording is the hover
+
+
 def sla_view(
     ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None, has_parts: bool = False,
 ) -> SlaView:
@@ -718,7 +721,7 @@ def sla_rows(
             "First response", ticket.first_response_due_at, answered, ticket, now, at_risk_percent, ticket.sla_paused_seconds,
         )
         label = "Review" if ticket.type == TicketType.PROBLEM else "Resolution"  # a problem has no resolution target
-        return ([first] if first is not None else []) + [SlaRow(label, "gray", MEASURED_ON_PARTS)]
+        return ([first] if first is not None else []) + [SlaRow(label, "gray", ON_ITS_PARTS, title=MEASURED_ON_PARTS)]
     if ticket.is_backdated or not (has_sla(ticket) or due_date_is_target(ticket)):
         return []
     has_due_date = due_date_is_target(ticket)
