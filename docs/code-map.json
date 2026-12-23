@@ -9572,6 +9572,7 @@
         "tests/test_msp.py",
         "tests/test_msp_mail.py",
         "tests/test_portal_home.py",
+        "tests/test_portal_request.py",
         "tests/test_problem_reviews.py",
         "tests/test_queue_urgency_colour.py",
         "tests/test_requester_change.py",
