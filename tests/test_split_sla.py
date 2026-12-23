@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlmodel import select
 
 from app.models import Ticket, TicketStatus, TicketType
-from app.msp import hand_off_due_tickets
+from app.msp import _eligible, hand_off_due_tickets
 from app.sla import (
     MEASURED_ON_PARTS, breach_order, header_sla, queue_order, queue_sla, sla_rows, sla_view,
 )
@@ -15,14 +15,14 @@ from tests.conftest import create_category, create_team, login_as
 from tests.test_agent_mailbox import fake_exchange, world as mailbox_world  # noqa: F401  (fixtures)
 from tests.test_agent_mailbox_multi import confirm_rows, give_the_ticket_a_category, parts_of, row
 from tests.test_msp import NOW as MSP_NOW
-from tests.test_msp import START, at_risk, included_team, mail_on, set_msp  # noqa: F401  (mail_on is a fixture)
+from tests.test_msp import START, THURSDAY_MORNING, at_risk, included_team, mail_on, set_msp  # noqa: F401  (mail_on is a fixture)
 from tests.test_queue_page import figures
 from tests.test_reports import admin_user, make_ticket, notes, run, table
 from tests.test_resolution import dev_mail  # noqa: F401  (a fixture)
 from tests.test_sla import triaged_ticket
 from tests.test_splitting import split, subs_of
 from tests.test_subrequests import raise_starter, starter, subs_of as sub_requests_of, template
-from tests.test_triage import agent
+from tests.test_triage import agent, new_ticket, triage
 
 SPLIT_NOTE = "Left out: split tickets (measured on their parts)"
 
@@ -170,6 +170,24 @@ def test_split_original_ids_names_only_the_ones_with_parts(db_session):
     assert split_original_ids(db_session, []) == set()
 
 
+def test_a_split_problems_parts_each_get_a_review_date(client, db_session):
+    team = create_team(db_session, "Desk")
+    category = create_category(db_session, team, "Hardware")
+    original = new_ticket(db_session, team)
+    agent(client, db_session, member_of=[team])
+    assert triage(client, original, category, ticket_type="problem").status_code == 200
+
+    split(client, original, ("One", ""), ("Two", ""))
+
+    parts = subs_of(db_session, original)
+    assert len(parts) == 2
+    for part in parts:
+        assert part.next_review_on is not None and part.resolution_due_at is not None
+    db_session.refresh(original)
+    rows = sla_rows(original, now(), 25, has_parts=True)
+    assert [r.label for r in rows] == ["First response", "Review"]
+
+
 # ---- The queue ----------------------------------------------------------------------------------------
 
 
@@ -214,6 +232,7 @@ def test_the_msp_handoff_never_picks_a_split_original(db_session, mail_on):  # n
     original = at_risk(db_session, team, first_response_due_at=START - timedelta(hours=1))
     make_parts(db_session, original, team)
 
+    assert not _eligible(db_session, original, START, THURSDAY_MORNING)  # what the job and the warning both select with
     assert hand_off_due_tickets(db_session, MSP_NOW) == 0
     db_session.refresh(original)
     assert original.msp_sent_at is None

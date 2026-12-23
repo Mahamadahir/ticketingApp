@@ -717,7 +717,8 @@ def sla_rows(
         first = None if answered is None else _clock_row(
             "First response", ticket.first_response_due_at, answered, ticket, now, at_risk_percent, ticket.sla_paused_seconds,
         )
-        return ([first] if first is not None else []) + [SlaRow("Resolution", "gray", MEASURED_ON_PARTS)]
+        label = "Review" if ticket.type == TicketType.PROBLEM else "Resolution"  # a problem has no resolution target
+        return ([first] if first is not None else []) + [SlaRow(label, "gray", MEASURED_ON_PARTS)]
     if ticket.is_backdated or not (has_sla(ticket) or due_date_is_target(ticket)):
         return []
     has_due_date = due_date_is_target(ticket)
