@@ -3019,6 +3019,7 @@
       "summary": "Merging duplicate tickets (#381). Nothing here commits: the route does, so the merge, its events and its audit entries land in",
       "tables": [],
       "tests": [
+        "tests/test_logged_resolved.py",
         "tests/test_merging.py"
       ]
     },
@@ -4181,6 +4182,7 @@
         "mark_read",
         "mentionable_agents",
         "mentioned_in",
+        "merged_in",
         "notification_text",
         "notify",
         "notify_account_deactivated",
@@ -8161,6 +8163,7 @@
       "tables": [],
       "tests": [
         "tests/test_auto_close_chase.py",
+        "tests/test_logged_resolved.py",
         "tests/test_scheduled_status.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",

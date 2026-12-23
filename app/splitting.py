@@ -281,6 +281,7 @@ def make_sub_ticket(
     # Linked after triage, so triaging the part does not re-derive the original's status
     # once per part; it is derived once, by the caller, when every part exists.
     sub.split_from_id = original.id
+    sub.quiet_for_requester = original.quiet_for_requester  # a part of a quiet logged job is quiet too (#418)
     session.add(sub)
     if original.is_backdated:
         # A ticket logged after the fact has no SLA, and neither do its parts.

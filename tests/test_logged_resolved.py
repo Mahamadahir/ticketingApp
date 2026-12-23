@@ -12,6 +12,7 @@ from app.auto_close_chase import close_resolved_tickets
 from app.closing import close_ticket
 from app.config import settings
 from app.inbound import REPLY_ADDED, TICKET_CREATED, process_message
+from app.merging import merge_tickets
 from app.models import (
     Category, LinkedIdentity, NeverFollowAddress, Notification, OutboundEmail, Ticket, TicketEvent, TicketFollower, ThanksRule, TicketStatus, TicketType, TreatAsEmptyRule,
     User, UserRole,
@@ -28,11 +29,12 @@ from app.settings_store import (
     MSP_ADDRESS, set_setting,
 )
 from app.sla import Level
+from app.splitting import apply_requester_reply, split_ticket
 from app.ticket_service import set_status
 from app.triage import triage_ticket
 from app.visibility import access_context
 from tests.conftest import add_membership, create_category, create_team
-from tests.test_inbound_mail import MAILBOX, FakeGraph, events_of, messages_of, mail
+from tests.test_inbound_mail import MAILBOX, FakeGraph, events_of, messages_of, mail, open_ticket
 from tests.test_outbound_mail import dev_mail  # noqa: F401  (a fixture)
 
 INTERNAL = [{"name": "X-MS-Exchange-Organization-AuthAs", "value": "Internal"}]
@@ -660,3 +662,84 @@ def test_a_logged_job_that_could_not_be_resolved_is_a_normal_ticket(db_session, 
     monkeypatch.setattr(resolution, "resolve_ticket", refuse)
     ticket = log_quiet(db_session)
     assert ticket.status != TicketStatus.RESOLVED and not ticket.quiet_for_requester
+
+
+def reopened_by_agent(db_session):
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, AGENT, "Wrong category")
+    db_session.commit()
+    return ticket
+
+
+def merge_into(db_session, world, survivor, source):
+    admin = User(email="root@corp.example", display_name="Root", role=UserRole.SUPER_ADMIN)
+    db_session.add(admin)
+    db_session.commit()
+    merge_tickets(db_session, admin, access_context(db_session, admin), survivor.number, [source.number])
+    db_session.commit()
+
+
+def test_merging_someones_own_ticket_into_a_logged_job_ends_the_quiet(db_session, world, people):
+    ticket = reopened_by_agent(db_session)
+    theirs = open_ticket(db_session, requester_email=FRED, team_id=world.desk.id)
+    merge_into(db_session, world, ticket, theirs)
+    ticket = refreshed(db_session, ticket)
+    resolve_again(db_session, world, ticket, send_email=False)
+    assert [row for row in told(db_session, people) if row[1] == TICKET_RESOLVED] == both(TICKET_RESOLVED)
+
+
+def test_merging_one_logged_job_into_another_leaves_it_quiet(db_session, world, people):
+    ticket = reopened_by_agent(db_session)
+    second = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nDone.", message_id="f2"))
+    reopen_ticket(db_session, second, AGENT, "Wrong category")
+    db_session.commit()
+    merge_into(db_session, world, ticket, second)
+    assert refreshed(db_session, ticket).quiet_for_requester
+
+
+def split_in_two(db_session, world, ticket):
+    parts = split_ticket(db_session, ticket, world.agent, [("Printer", ""), ("Laptop", "")])
+    db_session.commit()
+    return parts
+
+
+def part_of(db_session, world, part):
+    triage_ticket(db_session, part, world.agent, ticket_type=TicketType.INCIDENT, category=world.hardware, impact=Level.LOW, urgency=Level.LOW)
+    resolve_again(db_session, world, part, send_email=False)
+
+
+def test_the_parts_of_a_logged_job_are_quiet_too(db_session, world, people):
+    first, _ = split_in_two(db_session, world, reopened_by_agent(db_session))
+    assert first.quiet_for_requester
+    part_of(db_session, world, first)
+    assert told(db_session, people) == []
+
+
+def test_a_reply_on_one_part_ends_the_quiet_for_the_whole_family(db_session, world, people):
+    ticket = reopened_by_agent(db_session)
+    first, second = split_in_two(db_session, world, ticket)
+    apply_requester_reply(db_session, first, SAM, text="Still broken")
+    db_session.commit()
+    assert [refreshed(db_session, t).quiet_for_requester for t in (ticket, first, second)] == [False, False, False]
+
+
+def test_the_forwarding_agents_own_reply_is_not_the_requester_engaging(db_session, world, people):
+    ticket = reply(db_session, log_quiet(db_session), sender=AGENT, body="I have had another look")
+    assert ticket.quiet_for_requester
+
+
+def test_an_agent_who_raised_the_email_is_the_requester(db_session, world, people):
+    """The original sender is an agent: their own reopen is the requester engaging."""
+    people[0].role = UserRole.AGENT
+    db_session.add(people[0])
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, SAM, "Not fixed")
+    db_session.commit()
+    assert not refreshed(db_session, ticket).quiet_for_requester
+
+
+def test_someone_who_is_neither_requester_nor_follower_does_not_end_the_quiet(db_session, world, people):
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, "stranger@outside.example", "Not fixed")
+    db_session.commit()
+    assert refreshed(db_session, ticket).quiet_for_requester
