@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlmodel import select
 
+from app import time_zones
 from app.approval_groups import add_member, create_group
 from app.config import settings
 from app.messages import (
@@ -31,10 +32,16 @@ from app.models import (
 from app.request_types import create_request_type, portal_tiles
 from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, set_setting
 from app.time_zones import format_long_date, relative_time
-from tests.conftest import login_as, set_role
+from tests.conftest import freeze_now, login_as, set_role
 from tests.test_approvals import answer, person, raised_and_triaged, request_type as approval_type
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def on_now(monkeypatch):
+    """Dates are written without the year only in the year being lived in, so a test that expects that pins the clock."""
+    freeze_now(monkeypatch, NOW, time_zones)
 
 
 def make_ticket(db, email="jo@example.com", subject="Printer is offline", status=TicketStatus.OPEN, **fields):
@@ -103,7 +110,7 @@ def test_the_requester_is_never_told_about_the_partner(db_session):
         assert "msp" not in words and "supplier" not in words and "partner" not in words
 
 
-def test_scheduled_says_for_which_day(db_session):
+def test_scheduled_says_for_which_day(db_session, on_now):
     ticket = make_ticket(db_session, status=TicketStatus.SCHEDULED, scheduled_for=date(2026, 11, 12))
     assert requester_status(db_session, ticket, "UTC").sentence == "Scheduled for Thursday 12 November"
     assert requester_last_update(db_session, ticket, "UTC", set(), now=NOW) == "Scheduled for Thursday 12 November"
@@ -111,7 +118,7 @@ def test_scheduled_says_for_which_day(db_session):
     assert requester_status(db_session, far, "UTC").sentence == "Scheduled for Monday 4 January 2027"
 
 
-def test_resolved_says_until_when_it_can_be_reopened_and_only_to_the_requester(db_session):
+def test_resolved_says_until_when_it_can_be_reopened_and_only_to_the_requester(db_session, on_now):
     set_setting(db_session, AUTO_CLOSE_ENABLED, "on")
     set_setting(db_session, AUTO_CLOSE_AFTER_DAYS, "7")
     resolved = datetime(2026, 11, 3, 9, 0, tzinfo=timezone.utc)
@@ -132,13 +139,13 @@ def test_resolved_without_auto_close_has_no_date(db_session):
     assert requester_status(db_session, ticket, "UTC", can_reopen=True).sentence == "Resolved · you can reopen it"
 
 
-def test_the_dates_follow_the_viewers_time_zone(db_session):
+def test_the_dates_follow_the_viewers_time_zone(db_session, on_now):
     ticket = make_ticket(db_session, status=TicketStatus.RESOLVED, resolved_at=datetime(2026, 11, 3, 23, 30, tzinfo=timezone.utc))
     assert "Tuesday 3 November" in requester_last_update(db_session, ticket, "UTC", set(), now=NOW)
     assert "Wednesday 4 November" in requester_last_update(db_session, ticket, "Pacific/Auckland", set(), now=NOW)
 
 
-def test_closed_says_when(db_session):
+def test_closed_says_when(db_session, on_now):
     ticket = make_ticket(db_session, status=TicketStatus.CLOSED, closed_at=datetime(2026, 10, 27, 10, 0, tzinfo=timezone.utc))
     assert requester_last_update(db_session, ticket, "UTC", set(), now=NOW) == "Closed on Tuesday 27 October"
 
