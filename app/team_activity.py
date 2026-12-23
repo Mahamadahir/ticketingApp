@@ -44,6 +44,24 @@ AGENT_ONLY_EVENTS = (
     "msp_told_no_longer_needed", "msp_not_told", "with_msp_through", "taken_back_from_msp", "linked_taken_back_from_msp",
 )
 
+# Every other ticket event type: whether it is agent work is decided by the role of the person behind it. Listed so that a
+# new type has to be put on one list or the other (tests/test_event_classification.py fails until it is).
+ROLE_BASED_EVENTS = (
+    "added_from_teams_message", "answer_changed", "approval_decided", "approval_outcome", "approval_requested",
+    "approval_self_approved", "approval_vote_removed", "approval_waiting", "approval_withdrawn",
+    "attachment_skipped", "attachments_added", "attachments_failed", "attachments_pending", "auto_closed",
+    "chased", "created", "followed_by", "follower_added", "follower_added_from_mail", "follower_removed",
+    "follows", "logged_from_teams_message", "mail_forward_joined", "mail_forwarded", "mail_reference_not_used",
+    "mailbox_change_cancelled", "mailbox_change_confirmed", "mailbox_change_done_by_hand",
+    "mailbox_change_ended", "mailbox_change_incident", "mailbox_change_raised_for",
+    "mailbox_change_removal_failed", "mailbox_change_scheduled", "mailbox_change_start_failed",
+    "mailbox_change_started", "mailbox_change_stopped_early", "mailbox_change_try_again",
+    "merge_email_not_queued", "message_moved", "msp_mail_received", "reopened", "reply_not_reopened",
+    "reply_notice_sent", "request_type", "requester_changed", "requester_notice", "review_date_changed",
+    "sla_paused", "sla_start_changed", "status_changed", "subrequest_created", "subrequest_skipped",
+    "subrequests_planned", "thanks_ignored",
+)
+
 
 class Kind(str, Enum):
     EVENTS = "events"  # what changed on a ticket

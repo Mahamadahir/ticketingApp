@@ -107,6 +107,16 @@ def test_a_non_agent_gets_the_refusal_and_nothing_is_made(public, ann, db_sessio
     assert tickets(db_session) == []
 
 
+def test_an_inactive_agent_is_refused_like_a_non_agent(public, agent, ann, db_session):
+    agent.is_active = False
+    db_session.add(agent)
+    db_session.commit()
+
+    assert "Only IT agents" in refusal(fetch(public))
+    assert "Only IT agents" in refusal(submit(public))
+    assert tickets(db_session) == []
+
+
 def test_markdown_in_the_message_is_shown_as_typed(public, agent, ann):
     answer = fetch(public, message=payload(html="<div>[click](https://evil.example)</div>"))
     texts, _ = card_texts(answer)
