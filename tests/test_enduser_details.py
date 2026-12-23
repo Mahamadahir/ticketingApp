@@ -22,7 +22,8 @@ OID = "0f000000-0000-0000-0000-000000000250"
 UPN = "rowan.vale+work@example.com"
 LANDLINE = "+44 (0)20 7946 0123"
 MOBILE = "07700 900456"
-SECRETS = ("Invented Pensions Clerk", "Imaginary Finance", "Nowhere House", "7946", "900456")
+# Whole numbers, never a short run of digits: that turns up by chance in a stored timestamp.
+SECRETS = ("Invented Pensions Clerk", "Imaginary Finance", "Nowhere House", "7946 0123", "442079460123", "07700 900456")
 
 
 @pytest.fixture(autouse=True)
