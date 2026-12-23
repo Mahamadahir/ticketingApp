@@ -92,6 +92,13 @@ def test_hash_password_uses_the_configured_rounds_and_old_hashes_still_verify():
     assert _verify_password("a password", old) and not _verify_password("another", old)
 
 
+def test_hash_password_never_goes_below_12_rounds_outside_dev(monkeypatch):
+    from app.auth import hash_password
+
+    monkeypatch.setattr(settings, "env", "production")  # the break-glass CLI runs no startup check
+    assert hash_password("a password").startswith("$2b$12$")
+
+
 def test_bcrypt_rounds_below_12_are_refused_outside_dev_and_out_of_range_everywhere():
     base = dict(app_role="web", session_secret_key="a-real-secret")
     assert any("BCRYPT_ROUNDS" in e for e in unsafe_setting_errors(Settings(env="production", bcrypt_rounds=4, **base)))

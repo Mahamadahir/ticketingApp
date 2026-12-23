@@ -206,6 +206,8 @@ cookie is HTTPS-only.
 
 `BCRYPT_ROUNDS` (default 12, allowed 4 to 16) is the cost of new password hashes. The tests set 4 for speed; outside
 dev the app refuses to start below 12. Existing hashes verify at the cost they were made with.
+Raising it above 12 makes a sign-in for an unknown email slower than a wrong password on an older hash (which shows
+which accounts exist) until those passwords are set again.
 
 The background worker (`app/worker.py`, the scheduled jobs in `app/jobs`) is a separate
 service: `docker compose up worker` (or `python -m app.worker` with the database running).
