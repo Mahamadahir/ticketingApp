@@ -14,7 +14,7 @@
 {% if merged_target %}
 <section class="rq-merged" aria-labelledby="rq-merged-h" id="rq-merged">
   <h2 id="rq-merged-h">We merged this request into {{ merged_target.reference if merged_readable else "another request" }}</h2>
-  <p>It was the same problem as another request that IT Support was already working on, so we are handling them together. You do not need to do anything.{% if merged_readable %} Any reply you send there reaches IT Support.{% else %} Any reply you send here reaches IT Support.{% endif %}</p>
+  <p>IT Support is handling this with another request for the same problem. You do not need to do anything.{% if merged_readable %} Any reply you send there reaches IT Support.{% else %} Any reply you send here reaches IT Support.{% endif %}</p>
   {% if merged_readable %}
   <a class="rq-merged-link" href="/portal/{{ merged_target.number }}"><b>{{ merged_target.reference }} &middot; {{ merged_target.subject }}</b><span class="muted small">Last updated {{ merged_target.updated_at|local_time }}</span></a>
   <div class="rq-actions"><a class="btn btn-primary" href="/portal/{{ merged_target.number }}">Open {{ merged_target.reference }}</a></div>
@@ -33,7 +33,7 @@
 {% if approval_rule %}<p class="note">Waiting for approval ({{ approval_rule }}).{% if approval_note %} {{ approval_note }}{% endif %}</p>{% endif %}
 {% if notice %}<p class="note" id="rq-notice" role="alert">{{ notice }}</p>{% endif %}
 {% if mailbox_ended %}<p class="note" id="mailbox-ended" role="status">{{ mailbox_ended }}</p>{% endif %}
-{% if self_approved %}<p class="note">Your own approval was recorded automatically: approvers may approve their own requests of this kind.</p>{% endif %}
+{% if self_approved %}<p class="note">Your approval was recorded automatically.</p>{% endif %}
 
 <div class="rq-cols">
 <section class="rq-main" aria-label="Conversation">

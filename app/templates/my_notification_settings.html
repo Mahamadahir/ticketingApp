@@ -1,11 +1,8 @@
 {% extends "base.html" %}
 {% block title %}My notification settings{% endblock %}
 {% block content %}
-{% from "_page_macros.html" import page_head, page_help %}
+{% from "_page_macros.html" import page_head %}
 {{ page_head("My notification settings", "Choose how you are told about each event.") }}
-{% call page_help("How notifications work") %}
-  <p>The bell and email work; Teams works once it is connected (see the note beside it).</p>
-{% endcall %}
 {% if saved %}<p role="status" class="notice-bar notice-ok">Saved.</p>{% endif %}
 <p class="note"><a href="/settings/link-account">Link another account</a> (a second email address or Microsoft account of yours)</p>
 {% if can_have_emergency_password %}<p class="note"><a href="/settings/emergency-password">Emergency password</a> (for signing in if Microsoft sign-in is down)</p>{% endif %}
@@ -83,9 +80,7 @@
   <fieldset>
     <legend>Unread notifications and Teams</legend>
     <p class="note">
-      A notification you have not read in the app is also sent to Teams after this many minutes, for the
-      events where you have Teams ticked. Leave it blank for the usual {{ default_delay }} minutes. If
-      you have the app turned off for an event but Teams on, it goes to Teams straight away.
+      After this many minutes unread, events with Teams ticked go to Teams (blank: {{ default_delay }}). With the app off for an event, at once.
     </p>
     <div class="form-grid">
       <label class="field field-narrow">Minutes
@@ -98,9 +93,7 @@
   <fieldset>
     <legend>How I get replies to my requests in Teams</legend>
     <p class="note">
-      When you write to IT in Teams, replies to that request come back to you in Teams. Choose whether you also want them by
-      email. If Teams cannot reach you (you have not installed the app, or it could not be delivered) the reply is
-      emailed anyway, so you never miss one. This applies to the replies agents write to you and to the automatic notices.
+      Replies to requests sent from Teams come back in Teams. If Teams cannot reach you, they are emailed.
     </p>
     <label><input type="radio" name="teams_replies" value="teams" {{ "" if user.teams_replies_also_email else "checked" }} /> Teams only</label>
     <label><input type="radio" name="teams_replies" value="both" {{ "checked" if user.teams_replies_also_email else "" }} /> Teams and email</label>
@@ -110,7 +103,7 @@
 </form>
 
 <h2>Sign-in</h2>
-<p class="note">Ends every browser you are signed in on, this one included. Use it if you lost a device or left yourself signed in somewhere.</p>
+<p class="note">Signs you out on every device, including this one.</p>
 <form method="post" action="/settings/sign-out-everywhere">
   <button type="submit">Sign out everywhere</button>
 </form>

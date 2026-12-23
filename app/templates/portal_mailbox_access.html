@@ -6,7 +6,7 @@
 <div class="ap">
   <div class="nr-head">
     <h1>Access to my mailbox</h1>
-    <p class="muted">{% if requests %}Changes IT Support has set up, or will set up, on your mailbox because someone asked for them. You can stop or cancel any of them.{% else %}Changes that someone else asked for on your mailbox will appear here.{% endif %}</p>
+    <p class="muted">{% if requests %}Changes others have asked for on your mailbox. You can stop or cancel any of them.{% else %}Changes that someone else asked for on your mailbox will appear here.{% endif %}</p>
   </div>
 
   {% for r in requests %}
@@ -35,7 +35,7 @@
     <details class="mb-stop">
       <summary>{{ first.stop_summary if r.changes|length == 1 else "Stop this request now" }}</summary>
       <form method="post" action="/portal/mailbox-access/{{ r.ticket_number }}/stop">
-        <p>{{ first.stop_text if r.changes|length == 1 else "Stop now? Everything this request has switched on is removed. It is removed at the system's next check, usually within a few minutes." }}</p>
+        <p>{{ first.stop_text if r.changes|length == 1 else "Stop now? All this request switched on is removed, usually within a few minutes." }}</p>
         <div class="rq-actions"><button type="submit" class="btn btn-danger">{{ first.stop_button if r.changes|length == 1 else "Yes, stop it all" }}</button></div>
       </form>
     </details>

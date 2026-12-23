@@ -11,10 +11,7 @@
 {% call page_help("How approval groups work") %}
   <p>
     Members need an account (they sign in once first); they need not be agents, managers are typical.
-    When a request is triaged, the members at that moment become its voters and the number is fixed: adding or
-    removing people later does not change a request already waiting, although someone removed can no longer answer it.
-    A super admin can waive a request that can then never be decided. The pass percentage is one setting for every group, under
-    <a href="/admin/settings?group=approvals">Settings</a>.
+    Voters are fixed at triage; a removed member can no longer answer. A super admin can waive a stuck request. Percent to pass is set on each <a href="/admin/request-types">request type</a>.
   </p>
 {% endcall %}
 

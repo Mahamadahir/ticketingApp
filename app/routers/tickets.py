@@ -2232,7 +2232,7 @@ def assign_ticket(
         target_agent = user
     else:
         if agent_id is None:
-            raise HTTPException(status_code=400, detail="agent_id is required")
+            raise HTTPException(status_code=400, detail="Choose an agent")
         target_agent = session.get(User, agent_id)
         if target_agent is None or target_agent.id not in {agent.id for agent in assignable_agents(session, ticket)}:
             raise HTTPException(status_code=400, detail="Agent must be a member of the ticket's team")

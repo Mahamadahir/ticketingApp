@@ -12,7 +12,7 @@
   {% for warning in warnings %}
   <p class="job-warning" role="alert"><span class="chip t-amber">Warning</span> {{ warning }}</p>
   {% endfor %}
-  <p class="note">Run now does not run the job here. It marks the job as due now and the worker starts it on its next tick ({{ within }}), the same way as any run: one run at a time, and the job keeps its own rules.</p>
+  <p class="note">The worker starts the job {{ within }}. Its usual rules still apply.</p>
   {% if refusal %}
   <p class="job-message" role="status"><strong>{{ refusal }}</strong> Nothing was changed.</p>
   <div class="form-actions"><a class="btn" href="/admin/scheduled-jobs">Back</a></div>

@@ -119,12 +119,12 @@ def refusal(session: Session, user: User, levels: AccessContext, ticket: Ticket,
         if linked:
             return no(
                 f"{ref} is a {_type_words(ticket)} with {linked} linked ticket{'' if linked == 1 else 's'}. "
-                "Merging it would break those links. Unlink them first, or choose a different ticket."
+                "Unlink them first, or choose another ticket."
             )
     if ticket.split_from_id is not None and not keep:
         # A part of a split can only be the ticket that is kept (owner, 1 Dec 2026): merging it away would take its messages out of the
         # family's one conversation and leave the original without a part.
-        return no(f"{ref} was split from another ticket. A ticket in a split cannot be merged away; it can only be the ticket that is kept.")
+        return no(f"{ref} is part of a split, so it can only be the ticket that is kept.")
     if has_sub_tickets(session, ticket):
         parts = sub_ticket_count(session, ticket)
         count = f"{parts} ticket{'' if parts == 1 else 's'}"
@@ -135,7 +135,7 @@ def refusal(session: Session, user: User, levels: AccessContext, ticket: Ticket,
         number = f" (their ticket {ticket.msp_ticket_number})" if ticket.msp_ticket_number else ""
         return no(f"{ref} has been sent to the MSP{number}. Take it back from the MSP first, then merge it.")
     if ticket.status == TicketStatus.AWAITING_APPROVAL or ticket.pending_subrequests:
-        return no(f"{ref} is waiting for approval. Merging it would lose the approval. Wait for the decision, or cancel the approval first.")
+        return no(f"{ref} is waiting for approval. Wait for the decision, then merge.")
     return None
 
 

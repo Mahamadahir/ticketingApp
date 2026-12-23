@@ -26,7 +26,7 @@
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/done-by-hand" hx-post="/tickets/{{ ticket.number }}/mailbox/done-by-hand" hx-target="main" hx-swap="innerHTML">
     {{ mbx_list() }}
     {% if mbx_start %}
-    <p class="note">Use this once you have made the ticked changes in the Exchange admin centre. When none is left waiting the request is resolved, the requester and the other person are told (one email each for the lot), and each change is still removed automatically at its end time.</p>
+    <p class="note">Use after making the changes in Exchange admin centre. Both people are told once none is left waiting; removal at the end time stays automatic.</p>
     {% else %}
     <p class="note">Use this once you have removed the ticked changes in the Exchange admin centre. The requester and the other person are told they have stopped.</p>
     {% endif %}
@@ -35,7 +35,7 @@
   {% else %}
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/cancel" hx-post="/tickets/{{ ticket.number }}/mailbox/cancel" hx-target="main" hx-swap="innerHTML">
     {{ mbx_list() }}
-    <p class="note">Nothing was changed in Exchange for a failed start. The ticked changes are dropped and the requester is emailed once, saying which. A failed removal cannot be cancelled.</p>
+    <p class="note">Drops the ticked changes and tells the requester once. A failed removal cannot be cancelled.</p>
     <button type="submit" class="btn btn-primary">Cancel the change</button>
   </form>
   {% endif %}

@@ -131,7 +131,7 @@ def form_card(
     if attachments:
         notes = f"This message has {attachments} attachment{'s' if attachments != 1 else ''}. Only the text is logged; attachments are not copied."
     body = [
-        _block("The author of this message becomes the requester of a new ticket, or the message is added to a ticket you choose.", isSubtle=True),
+        _block("The author becomes the requester, unless you add to an existing ticket.", isSubtle=True),
         _block(f"From: {_escape(author, 200)}", weight="Bolder"),
         _block(_escape(text, MAX_SHOWN)),
         _block(notes, isSubtle=True, spacing="Small"),

@@ -611,7 +611,7 @@ def test_a_major_incident_with_linked_tickets_is_refused_but_one_without_links_i
     db_session.commit()
 
     assert "is a Major incident with 1 linked ticket" in reason(db_session, user, major)
-    assert "Merging it would break those links" in reason(db_session, user, major)
+    assert "Unlink them first" in reason(db_session, user, major)
     child.linked_parent_id = None
     db_session.add(child)
     db_session.commit()

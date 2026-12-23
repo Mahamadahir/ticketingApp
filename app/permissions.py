@@ -40,7 +40,7 @@ PERMISSIONS: dict[str, Permission] = {
     ),
     DATA_PROTECTION: Permission(
         "Data protection",
-        "Admin > Data protection: the subject access export (everything held on one person) and, later, requester anonymisation. For the data protection lead.",
+        "Admin > Data protection: subject access export and requester anonymisation. For the data protection lead.",
     ),
 }
 

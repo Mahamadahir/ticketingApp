@@ -1136,7 +1136,7 @@ def try_again(session: Session, change: MailboxChange, actor: User, now: Optiona
     change = _locked(session, change)
     phase = _require_failed(change)
     if phase == "start" and _aware(change.ends_at) <= now:
-        raise MailboxChangeError("The end time of this change has passed, so it can no longer be made: use Cancel change, or Done by hand if you made it")
+        raise MailboxChangeError("The end time of this change has passed, so it can no longer be made: use Cancel the change, or Done by hand if you made it")
     ticket = session.get(Ticket, change.ticket_id)
     if phase == "start" and ticket.status in FINISHED_STATUSES:
         # Made on a finished request it would be done without the request being resolved by it or the team seeing it on the ticket:
@@ -1296,7 +1296,7 @@ def cancel_by_requester(
         raise MailboxChangeError("This change has already started or is about to: stop it once it is on instead")
     ticket = session.get(Ticket, change.ticket_id)
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
-        raise MailboxChangeError("This request is waiting for approval: withdraw the request instead (#311)")
+        raise MailboxChangeError("This request is waiting for approval: withdraw the request instead")
     change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
     session.add(change)
     _audit(session, actor_email, change, "cancelled", _by(reason, "by the requester before the start", by_owner))
@@ -1363,7 +1363,7 @@ def cancel_request_by_requester(
     if not waiting:
         raise MailboxChangeError("This request has already started or is about to: stop it once it is on instead")
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
-        raise MailboxChangeError("This request is waiting for approval: withdraw the request instead (#311)")
+        raise MailboxChangeError("This request is waiting for approval: withdraw the request instead")
     for change in waiting:
         change.state, change.next_attempt_at, change.updated_at = MAILBOX_CANCELLED, None, now
         session.add(change)

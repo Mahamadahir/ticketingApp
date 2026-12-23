@@ -31,9 +31,9 @@
 {% if new_request_url %}<p><a href="{{ new_request_url }}">Make a new request</a> (you will be asked to sign in first)</p>
 {% else %}<p>Sign in to the support portal and choose New request.</p>{% endif %}
 {% elif state == "closed" %}
-<p>This ticket has been closed, so it cannot be reopened from here. Reply to the email you received and we will open a new ticket linked to this one.</p>
+<p>This ticket is closed. Reply to our email and we will open a new, linked ticket.</p>
 {% elif state == "not_resolved" %}
-<p>This ticket is not resolved, so there is nothing to reopen. Reply to the email you received if you need to add something.</p>
+<p>This ticket is not resolved. Reply to our email to add something.</p>
 {% else %}
 <form method="post" action="/reopen/{{ token }}">
   <p>The ticket is marked as resolved. Reopen it if the problem is not fixed.</p>

@@ -20,7 +20,7 @@
   {% endfor %}
   </tbody>
 </table>
-<p class="note">The email text is the "resolution" template with the notes above, the same as a single resolve. Resolving moves each ticket to resolved and stops its SLA clock.</p>
+<p class="note">Each requester is sent the resolution with these notes. Each ticket's SLA clock stops.</p>
 {% endif %}
 {% if plan.skipped %}
 <p><b>{{ plan.skipped | length }} will be skipped</b></p>

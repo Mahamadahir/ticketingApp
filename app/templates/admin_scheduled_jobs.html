@@ -8,8 +8,7 @@
 {{ page_head("Scheduled jobs", "The recurring jobs that must not be missed: auto-close, chase, reminders and the rest.") }}
 {% call page_help("How scheduled jobs work") %}
   <p>
-    Jobs that must not be missed are driven by a table: a late run happens once,
-    a failed run is retried, and a run the worker died in is picked up again. Times are in your time zone. The timings are under Settings.
+    A late run happens once; a failed or interrupted run is retried. Times are in your time zone. Timings are under Settings.
   </p>
 {% endcall %}
 

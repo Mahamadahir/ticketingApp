@@ -36,7 +36,7 @@
     </div>
     <p class="note">Set up without an approval: say below how you confirmed it. More than one request splits this ticket into a part for each.</p>
     {% call page_help("How this card works") %}
-    <p>For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same From and To are one request, and more than one request splits this ticket into a part for each.</p>
+    <p>For requests by email or Teams. Add a change for each person or time; changes with the same From and To are one request.</p>
     {% endcall %}
     {% if card_error and not mailbox_card.check %}<p class="error" role="alert">{{ card_error }}</p>{% endif %}
 

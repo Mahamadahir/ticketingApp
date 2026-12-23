@@ -306,7 +306,7 @@ def test_a_refused_confirm_leaves_the_draft_and_records_nothing(client, db_sessi
 def test_the_preview_says_message_and_that_it_goes_by_email_for_an_email_requester(client, db_session, storage):
     ticket = ticket_for_email(client, db_session)
     page = preview(client, ticket).text
-    assert "The message is recorded on the ticket and goes to the requester by email." in page
+    assert "<b>To:</b>" in page and "(in Teams" not in page
     assert "Send message</button>" in page and "Send email" not in page
 
 
@@ -479,7 +479,7 @@ def test_the_preview_says_where_a_message_goes_and_what_a_teams_requester_is_tol
     assert (preview.by_teams, preview.also_email) == (True, False)
     preview.files = [("quote.pdf", 209)]
     html = " ".join(templates.get_template("_email_preview.html").render(ticket=ticket, preview=preview, draft="abc", ticked=[], cc_form=False).split())
-    assert "(in Teams)" in html and "goes to the requester in Teams." in html and "Send message" in html
+    assert "(in Teams)" in html and "Send message" in html
     assert "In Teams the requester is told 1 file is attached and given the portal link to open it." in html
     assert "<b>Files:</b>" in html and "quote.pdf" in html
 

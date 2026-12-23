@@ -85,11 +85,21 @@ GROUPS: tuple[tuple[str, str, str], ...] = (
 GROUP_LEDES: dict[str, str] = {
     GROUP_SERVICE: (
         "For the P1 to P4 and service request targets: a target is how long a ticket may wait before it breaches. The clock runs 24/7 and stops while the ticket is Awaiting user "
-        "(a Due date never moves because of the wait). The target values are placeholders until the real ones are agreed. "
+        "(a Due date never moves because of the wait). Some values here are placeholders, not yet agreed. "
         "A blank target is not tracked."
     ),
     GROUP_NOTIFICATIONS: "The two retention periods (keep dismissed, delete after) are placeholders until confirmed with the data protection lead.",
-    GROUP_MAILBOX: "The poll interval, attempts, lease and retry values are placeholders until proved on staging.",
+    GROUP_MAILBOX: "Some values here are placeholders, not yet agreed or proved on staging.",
+    GROUP_RESOLVING: "Some values here are placeholders, not yet agreed.",
+    GROUP_MSP: "Some values here are placeholders, not yet agreed.",
+    GROUP_MAIL: "Some values here are placeholders, not yet agreed or proved on staging.",
+    GROUP_TEAMS: "Some values here are placeholders, not yet agreed.",
+    GROUP_APPROVALS: "Some values here are placeholders, not yet agreed.",
+    GROUP_PORTAL: "Some values here are placeholders, not yet agreed.",
+    GROUP_SIGN_IN: "Some values here are placeholders, not yet agreed.",
+    GROUP_DATA: "Some values here are placeholders, not yet agreed.",
+    GROUP_TICKET_PAGE: "The deleted-note period is a placeholder until confirmed with the data protection lead.",
+    GROUP_OTHER: "Some values here are placeholders, not yet agreed.",
 }
 GROUP_KEYS = tuple(key for key, _title, _text in GROUPS)
 
@@ -254,11 +264,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_NOTIFICATIONS,
         label="Tell the requester when an agent raises a ticket for them",
         kind="flag",
-        description=(
-            "On: the requester is emailed that a ticket was raised for them. The email itself "
-            "starts with mail intake and sending (phase 3); this decides whether it is sent. "
-            "Each person will also be able to turn it off in their own notification settings."
-        ),
+        description="On: the requester is emailed that a ticket was raised for them. They can turn it off for themselves.",
         default="on",
     ),
     TEAMS_UNREAD_MINUTES: SettingDef(
@@ -266,12 +272,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_NOTIFICATIONS,
         label="Unread notifications are also sent to Teams after (minutes)",
         kind="minutes",
-        description=(
-            "A notification still unread in the app after this long is also sent to Teams, for people "
-            "who have Teams on for that event. Each person can set their own delay in their notification "
-            "settings; this is the default for everyone who has not. The Teams delivery itself starts "
-            "once Teams is connected."
-        ),
+        description="Unread this long, a notification also goes to Teams (if on for that event). Default for people with none set.",
         default="5",
     ),
     NOTIFICATION_KEEP_DISMISSED_DAYS: SettingDef(
@@ -301,12 +302,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_TEAMS,
         label="Teams copies wait while the person is active in the app (minutes)",
         kind="off_minutes",
-        description=(
-            "A Teams copy of a notification (an approval request included) that is due is held back while the person has been "
-            "active in the web app within this many minutes, because they will see the bell. Once they have been idle this long "
-            "and it is still unread, it goes to Teams. Active means the latest time one of their sign-in sessions was seen. "
-            "0 turns the hold off. The person's own delay before a copy is sent still applies first."
-        ),
+        description="Teams copies wait while the person used the web app this recently; their own delay still applies. 0: off.",
         default="5",
     ),
     TEAMS_PENDING_CHOICE_HOURS: SettingDef(
@@ -326,11 +322,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Teams intake: offer requests resolved within (days)",
         kind="off_days",
         description=(
-            "When a person messages the bot and has no open request, it offers their Resolved requests (adding to one reopens "
-            "it) only if they were resolved within this many days; otherwise it raises a new request. 0 means the bot never "
-            "offers a Resolved request and always raises a new one, unless the message names one (INC-1042: ...). Works with "
-            "Auto-close below: with Auto-close on, a Resolved request is closed after its days anyway, so a value above that does nothing "
-            "more; the smaller of the two applies. A thank-you follows the same window."
+            "With no open request, the bot offers ones resolved this recently (adding reopens). 0: never offers, unless the "
+            "message names one. A shorter auto-close wins."
         ),
         default="2",
     ),
@@ -339,13 +332,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_TEAMS,
         label="Teams reply: send by email instead after (minutes)",
         kind="count",
-        description=(
-            "A reply to a requester in Teams that keeps failing is tried again after 1, 2, 4, 8 minutes and so on (doubling), "
-            "counted from the first failure. Once the next wait would go past this many minutes, it is sent by email instead. "
-            "With 15 the retries come after 1, 2, 4 and 8 minutes, then the email. Whole numbers from 1 to 240. The Teams "
-            "sender runs every minute, so each retry can come up to a minute late and the email a few minutes later than this. Other Teams posts, which have no email "
-            "to fall back to, keep their own slower retries."
-        ),
+        description="Failing Teams replies are retried, doubling the wait; past this many minutes in total, they are emailed. 1 to 240.",
         default="15",
     ),
     REPLY_ATTACH_MAX_MB: SettingDef(
@@ -353,12 +340,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_PORTAL,
         label="Agent replies: most attachments on one email to the requester (MB in all)",
         kind="count",
-        description=(
-            "Files an agent attaches to a message to the requester go out on the email, which Graph takes in one send up to "
-            "about 4 MB, base64-encoded (a third larger), so a larger value is treated as 2. A message over this is refused "
-            "at the preview. How many files, how large each is and which types are refused are the inbound mail settings "
-            "and limits. Placeholder."
-        ),
+        description="A message over this is refused at preview. Values above 2 are treated as 2, the email limit.",
         default="2",
     ),
     REQUESTER_UPLOAD_TOTAL_MB: SettingDef(
@@ -366,11 +348,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_PORTAL,
         label="Portal: most files a requester can add to one reply or new request (MB in all)",
         kind="count",
-        description=(
-            "The total size of the files a requester adds to one reply on their request page or to one new request. A set "
-            "over this is refused with a message naming the limit, and nothing is kept. Each file is still held to the 10 MB "
-            "limit and the most-attachments setting. Agents are not held to this total. Placeholder."
-        ),
+        description="Total for one reply or new request. Each file is also limited to 10 MB. Does not apply to agents.",
         default="25",
     ),
     REPLY_HELD_FILE_HOURS: SettingDef(
@@ -379,8 +357,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Agent replies: how long files wait for the preview to be confirmed (hours)",
         kind="count",
         description=(
-            "Files chosen for an email are kept while the agent checks the preview. If it is never confirmed they are "
-            "dropped after this long and deleted from storage. Placeholder."
+            "Files chosen for an email are kept while the agent checks the preview. If it is never confirmed they are dropped "
+            "after this long and deleted from storage."
         ),
         default="24",
     ),
@@ -401,8 +379,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="How long the emailed feedback link works (minutes)",
         kind="minutes",
         description=(
-            "The resolution email carries a link where the requester rates how the ticket was handled. "
-            "It works once, and stops working after this long. 43200 is 30 days. Placeholder value."
+            "The resolution email carries a link where the requester rates how the ticket was handled. It works once, and stops "
+            "working after this long. 43200 is 30 days."
         ),
         default="43200",
     ),
@@ -412,9 +390,9 @@ REGISTRY: dict[str, SettingDef] = {
         label="Automatic emails to one ticket's requester, at most per day",
         kind="count",
         description=(
-            "Stops a mail loop: automatic emails (approval decisions, 'a ticket was raised for you', the receipt, the chase 'is this still an issue?') "
-            "to the same ticket are held back once this many have gone in the last 24 hours. Agent "
-            "replies are never counted. Placeholder value until the real limit is agreed."
+            "Stops a mail loop: automatic emails (approval decisions, 'a ticket was raised for you', the receipt, the chase 'is "
+            "this still an issue?') to the same ticket are held back once this many have gone in the last 24 hours. Agent "
+            "replies are never counted."
         ),
         default="10",
     ),
@@ -435,12 +413,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MAIL,
         label="Merge: email the requester when their ticket is merged",
         kind="flag",
-        description=(
-            "On: merging tickets emails the requester of each merged ticket to say their request was merged into the ticket that was "
-            "kept, and that replies there will reach IT Support. It goes out even before the ticket is triaged, and counts towards the "
-            "automatic email limit above. The wording is under Admin > Email templates (Merge notice). Off: the merge still happens and "
-            "nobody is emailed. The requesters still become followers of the kept ticket unless the agent unticks that."
-        ),
+        description="On: merged requesters are emailed, even before triage (counts to the email limit). Off: no email.",
         default="on",
     ),
     FORWARD_JOIN_EMAIL_ENABLED: SettingDef(
@@ -461,12 +434,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MAIL,
         label="Logging a finished job: let an agent forward an email to log it as already resolved",
         kind="flag",
-        description=(
-            "On: when an agent forwards an email to the support mailbox with a first line like \"Resolved - Email Forwarding\" (a trigger "
-            "word, then a category), the app opens a ticket for the original sender, triages it into that category, assigns it to the "
-            "agent and resolves it with the notes written below that line. Nobody is emailed. Off: such a forward is handled like any "
-            "other forward (the words above it make the agent the requester)."
-        ),
+        description="On: an agent's forward starting \"Resolved - <category>\" logs it resolved for the original sender. No emails.",
         default="on",
     ),
     FORWARD_RESOLVED_WORDS: SettingDef(
@@ -530,9 +498,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Inbound mail: most tickets and replies from one sender in an hour",
         kind="count",
         description=(
-            "Stops a mail loop: once one sender has made this many tickets and replies in the last hour, "
-            "their further mail is set aside (shown under Mail intake) and makes nothing. Placeholder "
-            "value until the real limit is agreed; set it high rather than off."
+            "Stops a mail loop: once one sender has made this many tickets and replies in the last hour, their further mail is "
+            "set aside (shown under Mail intake) and makes nothing. Set it high rather than off."
         ),
         default="30",
     ),
@@ -541,7 +508,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MAIL,
         label="Inbound mail: most attachments kept from one email",
         kind="count",
-        description="Files beyond this many on one email are not kept; the ticket notes which were skipped. Placeholder.",
+        description="Files beyond this many on one email are not kept; the ticket notes which were skipped.",
         default="20",
     ),
     INBOUND_MAX_CC: SettingDef(
@@ -549,10 +516,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MAIL,
         label="Inbound mail: most To and Cc addresses made followers from one email",
         kind="count",
-        description=(
-            "When an email opens a ticket, the first this many addresses on its To and Cc lines (To first) become followers, "
-            "except the sender, the shared mailbox and never-follow addresses (the follower list has its own overall cap as well). The key is still inbound_max_cc. Placeholder."
-        ),
+        description="To and Cc addresses (To first) that follow a ticket an email opens. Not the sender, shared mailbox or never-follow.",
         default="10",
     ),
     ACCEPTED_DOMAINS: SettingDef(
@@ -574,8 +538,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "Once one person has made this many tickets and replies by messaging the bot in the last hour, their further "
-            "messages make nothing (the bot says so once a minute at most). Placeholder value until the real limit is agreed; "
-            "set it high rather than off."
+            "messages make nothing (the bot says so once a minute at most). Set it high rather than off."
         ),
         default="30",
     ),
@@ -585,9 +548,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Mail subscription lifetime when created or renewed (minutes)",
         kind="minutes",
         description=(
-            "How far ahead the worker asks Microsoft to extend the mailbox subscription each time. Graph "
-            "allows at most 10070 minutes for mail (a larger number is cut to that). Placeholder until "
-            "proved on staging."
+            "How far ahead the worker asks Microsoft to extend the mailbox subscription each time. Graph allows at most 10070 "
+            "minutes for mail (a larger number is cut to that)."
         ),
         default="10000",
     ),
@@ -607,12 +569,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MAIL,
         label="Mail catch-up: how many days back a restarted sync looks",
         kind="count",
-        description=(
-            "Used only when Microsoft has discarded the catch-up's place and it must start again: it then "
-            "collects mail received in this many days. The very first run never looks back (mail already in "
-            "the inbox is not imported); later runs carry on from where the last one stopped, however long "
-            "ago that was. Mail already collected is never collected twice."
-        ),
+        description="Used only if Microsoft loses the catch-up's place. The first run never looks back.",
         default="3",
     ),
     MAILBOX_CHANGES_MINUTES: SettingDef(
@@ -643,11 +600,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MAILBOX,
         label="Mailbox changes: how long one change may be in the hands of the worker (minutes)",
         kind="minutes",
-        description=(
-            "While the worker makes or removes a change (a call to Exchange can take several minutes) the change is held for this "
-            "long. If the worker dies mid-call the change is picked up again after this. Set it longer than the slowest call takes "
-            "(the Azure Automation timeout, 10 minutes, plus a margin)."
-        ),
+        description="Keep above the 10-minute Exchange timeout, with a margin. A dead worker's change is retried after it.",
         default="15",
     ),
     MAILBOX_CHANGE_RETRY_MINUTES: SettingDef(
@@ -667,8 +620,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Mailbox changes: longest a request may last (days)",
         kind="count",
         description=(
-            "The portal refuses a request to forward mail (or share a mailbox) for longer than this, counted from its start to its "
-            "end. 365 covers maternity leave. Placeholder, TBC."
+            "The portal refuses a request to forward mail (or share a mailbox) for longer than this, counted from its start to "
+            "its end. 365 covers maternity leave."
         ),
         default="365",
     ),
@@ -691,7 +644,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description=(
             "How often the worker looks at the shared mailbox's Sent Items for reactions people made in Outlook to the emails "
-            "the app sent. A reaction shows on the ticket within about this long. Placeholder until proved on staging."
+            "the app sent. A reaction shows on the ticket within about this long."
         ),
         default="10",
     ),
@@ -703,7 +656,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "The first time the job runs (and if Microsoft discards its place) it reads sent mail from this many days back, so "
             "a reaction to an email sent just before the job was switched on is still found. Later runs carry on from where the "
-            "last one stopped. Placeholder."
+            "last one stopped."
         ),
         default="14",
     ),
@@ -713,9 +666,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Recurring jobs: how long a run may hold its job (minutes)",
         kind="minutes",
         description=(
-            "A recurring job (auto-close, chase, reminders) is held by the worker that runs it. If that "
-            "worker dies mid-run, the job is free to run again once this long has passed. Set it longer "
-            "than the slowest job takes. Placeholder until the real jobs exist."
+            "A recurring job (auto-close, chase, reminders) is held by the worker that runs it. If that worker dies mid-run, "
+            "the job is free to run again once this long has passed. Set it longer than the slowest job takes."
         ),
         default="10",
     ),
@@ -763,11 +715,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_TICKET_PAGE,
         label="Ticket presence: check-in interval (seconds)",
         kind="count",
-        description=(
-            "An agent's open ticket page tells the server what they are doing this often, and shows who else is on the ticket. "
-            "Shorter shows a colleague sooner but makes more requests. The check-in does not count as the person being active, "
-            "so it never keeps a sign-in alive. Applies to pages opened after the change."
-        ),
+        description="How often open ticket pages check who is there. Shorter means more requests. New pages only.",
         default="15",
     ),
     PRESENCE_GONE_AFTER_SECONDS: SettingDef(
@@ -775,11 +723,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_TICKET_PAGE,
         label="Ticket presence: gone after (seconds)",
         kind="count",
-        description=(
-            "Someone who has not checked in for this long is no longer shown as being on the ticket (for example a closed laptop). "
-            "Leaving the page removes them at once. Keep it at least twice the check-in interval; a browser can slow a background "
-            "tab's timer, so a tab left in the background may drop off before it checks in again."
-        ),
+        description="No check-in for this long hides them from the ticket page. Keep at least twice the interval.",
         default="45",
     ),
     NOTE_KEEP_DELETED_DAYS: SettingDef(
@@ -788,9 +732,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Keep deleted notes for (days)",
         kind="count",
         description=(
-            "A note an agent deletes is hidden at once (from the thread, the portal, Team activity and search, with its files) but "
-            "kept this long so it can be restored with Undo; a daily job then deletes it, and its files, for good. The retention "
-            "period is a placeholder until confirmed with the data protection lead."
+            "A note an agent deletes is hidden at once (from the thread, the portal, Team activity and search, with its files) "
+            "but kept this long so it can be restored with Undo; a daily job then deletes it, and its files, for good."
         ),
         default="1",
     ),
@@ -799,10 +742,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Sign-in: idle timeout (minutes)",
         kind="minutes",
-        description=(
-            "A signed-in browser that makes no request for this long is signed out. Placeholder 480 "
-            "(8 hours), TBC. Blank uses the placeholder."
-        ),
+        description="A signed-in browser that makes no request for this long is signed out. Blank uses 480.",
         default="480",
     ),
     BREAK_GLASS_IDLE_MINUTES: SettingDef(
@@ -811,8 +751,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Break-glass sign-in: idle timeout (minutes)",
         kind="minutes",
         description=(
-            "A break-glass session (the emergency local super admins) that makes no request for this long is "
-            "signed out. Shorter than the normal idle timeout on purpose. Placeholder 30, TBC. Blank uses the placeholder."
+            "A break-glass session (the emergency local super admins) that makes no request for this long is signed out. "
+            "Shorter than the normal idle timeout on purpose. Blank uses 30."
         ),
         default="30",
     ),
@@ -821,7 +761,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Sign-in: longest a session can last (days)",
         kind="count",
-        description="Even an active session ends this long after sign-in, and the person signs in again. Placeholder 14, TBC. More than 365 counts as 365.",
+        description="Even an active session ends this long after sign-in, and the person signs in again. More than 365 counts as 365.",
         default="14",
     ),
     EMERGENCY_PASSWORD_MIN_LENGTH: SettingDef(
@@ -830,8 +770,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Emergency password: shortest allowed (characters)",
         kind="count",
         description=(
-            "The least an agent's emergency password (outage mode) may have. Placeholder 14, TBC. Applies to passwords set "
-            "from now on. The longest is 72 bytes, a limit of the hashing."
+            "The least an agent's emergency password (outage mode) may have. Applies to passwords set from now on. The longest "
+            "is 72 bytes, a limit of the hashing."
         ),
         default="14",
     ),
@@ -840,7 +780,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Link another account: minutes an emailed code stays valid (minutes)",
         kind="count",
-        description="The 6-digit code emailed to prove a second address is yours (My settings > Link another account). Placeholder 15, TBC.",
+        description="The 6-digit code emailed to prove a second address is yours (My settings > Link another account).",
         default="15",
     ),
     LINK_CODE_ATTEMPTS: SettingDef(
@@ -848,7 +788,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Link another account: wrong tries allowed per emailed code (attempts)",
         kind="count",
-        description="After this many wrong entries the code no longer works and a new one must be asked for. Placeholder 5, TBC.",
+        description="After this many wrong entries the code no longer works and a new one must be asked for.",
         default="5",
     ),
     LINK_CODE_PER_USER_HOUR: SettingDef(
@@ -856,7 +796,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Link another account: codes one person may ask for per hour (codes)",
         kind="count",
-        description="Stops anyone using the form to email many addresses. Placeholder 5, TBC.",
+        description="Stops anyone using the form to email many addresses.",
         default="5",
     ),
     LINK_CODE_PER_ADDRESS_HOUR: SettingDef(
@@ -864,7 +804,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Link another account: codes one address may be sent per hour (codes)",
         kind="count",
-        description="Across everyone, so one mailbox cannot be flooded. Placeholder 3, TBC.",
+        description="Across everyone, so one mailbox cannot be flooded.",
         default="3",
     ),
     SESSION_KEEP_DAYS: SettingDef(
@@ -872,7 +812,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Sign-in: days to keep ended sessions (days)",
         kind="count",
-        description="A daily job deletes the record of a session this long after it expired or was signed out. Placeholder 30, TBC.",
+        description="A daily job deletes the record of a session this long after it expired or was signed out.",
         default="30",
     ),
     PRESENCE_RETRY_MINUTES: SettingDef(
@@ -891,11 +831,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_SIGN_IN,
         label="Entra account check: time of the nightly run (HH:MM)",
         kind="clock",
-        description=(
-            "Once a night, from this time in the default time zone, the worker asks Entra whether each agent's account is "
-            "still enabled and makes disabled or deleted ones inactive (they cannot sign in and are not offered for "
-            "assignment). Needs ENTRA_ACCOUNT_CHECK_ENABLED on the worker. Placeholder: 02:00, TBC."
-        ),
+        description="Nightly, makes agents and super admins disabled or deleted in Entra inactive. Needs ENTRA_ACCOUNT_CHECK_ENABLED.",
         default="02:00",
     ),
     APPROVAL_DEFAULT_PASS_PERCENT: SettingDef(
@@ -903,10 +839,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_APPROVALS,
         label="New request types: share of the group that must approve (percent)",
         kind="vote_percent",
-        description=(
-            "Pre-filled on the New request type form; each type keeps its own number. Placeholder (a simple "
-            "majority)."
-        ),
+        description="Pre-filled on the New request type form; each type keeps its own number.",
         default="51",
     ),
     APPROVAL_REMINDERS_ENABLED: SettingDef(
@@ -926,7 +859,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_APPROVALS,
         label="Approval reminders: first reminder after (days)",
         kind="count",
-        description="An approver who has not answered is first reminded this many days after the request was sent to them. Placeholder.",
+        description="An approver who has not answered is first reminded this many days after the request was sent to them.",
         default="2",
     ),
     APPROVAL_REMIND_EVERY_DAYS: SettingDef(
@@ -934,7 +867,10 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_APPROVALS,
         label="Approval reminders: repeat every (days)",
         kind="count",
-        description="After the first reminder, an approver who still has not answered is reminded again this many days after the last one. Placeholder.",
+        description=(
+            "After the first reminder, an approver who still has not answered is reminded again this many days after the last "
+            "one."
+        ),
         default="2",
     ),
     APPROVAL_MAX_REMINDERS: SettingDef(
@@ -942,7 +878,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_APPROVALS,
         label="Approval reminders: most reminders to one approver",
         kind="count",
-        description="Each approver is reminded at most this many times about one request, then left alone. Placeholder.",
+        description="Each approver is reminded at most this many times about one request, then left alone.",
         default="3",
     ),
     APPROVAL_ESCALATE_AFTER_DAYS: SettingDef(
@@ -951,8 +887,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Approval reminders: tell the super admins after (days)",
         kind="count",
         description=(
-            "A request still waiting this many days after it was sent is brought to the super admins' attention "
-            "in the bell, once. They can then waive it or chase the approvers. Placeholder."
+            "A request still waiting this many days after it was sent is brought to the super admins' attention in the bell, "
+            "once. They can then waive it or chase the approvers."
         ),
         default="7",
     ),
@@ -973,8 +909,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Auto-close: close a resolved ticket after (days)",
         kind="count",
         description=(
-            "A ticket Resolved for this many days is closed. A reopen or a reply before then keeps it open. "
-            "The emailed reopen link works for the same time (it expires when the ticket auto-closes). Placeholder."
+            "A ticket Resolved for this many days is closed. A reopen or a reply before then keeps it open. The emailed reopen "
+            "link works for the same time (it expires when the ticket auto-closes)."
         ),
         default="7",
     ),
@@ -994,7 +930,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_RESOLVING,
         label="Chase: send the chase email after (days)",
         kind="count",
-        description="A ticket in Awaiting user this long with no reply is emailed \"Is this still an issue?\". Placeholder.",
+        description="A ticket in Awaiting user this long with no reply is emailed \"Is this still an issue?\".",
         default="3",
     ),
     CHASE_RESOLVE_AFTER_DAYS: SettingDef(
@@ -1003,8 +939,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Chase: resolve automatically after the chase email (days)",
         kind="count",
         description=(
-            "A chased ticket still waiting this many days after the chase email was sent is resolved automatically "
-            "(the resolution email says to reply to reopen it). Placeholder."
+            "A chased ticket still waiting this many days after the chase email was sent is resolved automatically (the "
+            "resolution email says to reply to reopen it)."
         ),
         default="3",
     ),
@@ -1013,11 +949,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_RESOLVING,
         label="Chase: resolve an acknowledged wait automatically after (days)",
         kind="off_days",
-        description=(
-            "A thumbs-up from the requester on a message waiting for their reply stops the chase emails and the automatic resolve. "
-            "If there is still no reply this many days after that reaction, the ticket is resolved automatically like any "
-            "unanswered one (same resolution email). 0 never resolves it: it waits until an agent acts. Placeholder, to be confirmed."
-        ),
+        description="A requester's thumbs-up stops chasing; with no reply, resolves after this many days. 0: never.",
         default="14",
     ),
     REQUIRED_BY_LEAD_DAYS: SettingDef(
@@ -1026,9 +958,9 @@ REGISTRY: dict[str, SettingDef] = {
         label="Queue lead time (calendar days), when the request type has none",
         kind="count",
         description=(
-            "A request with a Due date is ranked in the agents' queue as if it were due this many calendar "
-            "days before that date, so work that takes time rises early. Only changes the sorting. A request type "
-            "can set its own under Admin > Request types. Placeholder."
+            "A request with a Due date is ranked in the agents' queue as if it were due this many calendar days before that "
+            "date, so work that takes time rises early. Only changes the sorting. A request type can set its own under Admin > "
+            "Request types."
         ),
         default="1",
     ),
@@ -1038,9 +970,9 @@ REGISTRY: dict[str, SettingDef] = {
         label="Due date: days before Required by, when the request type has none",
         kind="count",
         description=(
-            "A request with a Required by date is due this many calendar days before it (a meeting room needed on "
-            "the 23rd is due by the end of the 22nd), in the requester's time zone. A request type can set its "
-            "own under Admin > Request types. An agent can move the Due date with a reason. Placeholder."
+            "A request with a Required by date is due this many calendar days before it (a meeting room needed on the 23rd is "
+            "due by the end of the 22nd), in the requester's time zone. A request type can set its own under Admin > Request "
+            "types. An agent can move the Due date with a reason."
         ),
         default="1",
     ),
@@ -1050,8 +982,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Scheduled tickets: the hour that counts as the morning of the Due date (0 to 23)",
         kind="hour",
         description=(
-            "From this hour on the Due date, in the requester's time zone, a Scheduled ticket goes back to Open and "
-            "its assignee is told it is due today. Placeholder."
+            "From this hour on the Due date, in the requester's time zone, a Scheduled ticket goes back to Open and its "
+            "assignee is told it is due today."
         ),
         default="7",
     ),
@@ -1061,9 +993,9 @@ REGISTRY: dict[str, SettingDef] = {
         label="Default time zone",
         kind="time_zone",
         description=(
-            "An IANA name such as Europe/London. Shown to anyone whose own time zone is not known: someone who has "
-            "not signed in yet, an external sender, a mailbox lookup that failed. Everything is stored in UTC; this "
-            "only changes how times are shown. Blank means Europe/London. Placeholder."
+            "An IANA name such as Europe/London. Shown to anyone whose own time zone is not known: someone who has not signed "
+            "in yet, an external sender, a mailbox lookup that failed. Everything is stored in UTC; this only changes how times "
+            "are shown. Blank means Europe/London."
         ),
         default="Europe/London",
     ),
@@ -1073,8 +1005,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Requesters' time zones: read their Outlook mailbox again after (days)",
         kind="count",
         description=(
-            "A requester who only uses email has their time zone read from their Outlook mailbox when their first "
-            "ticket arrives, and again after this long, so a move is picked up. Placeholder."
+            "A requester who only uses email has their time zone read from their Outlook mailbox when their first ticket "
+            "arrives, and again after this long, so a move is picked up."
         ),
         default="30",
     ),
@@ -1084,8 +1016,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Requesters' time zones: try again after a failed lookup after (hours)",
         kind="count",
         description=(
-            "Graph did not know the address (an external sender) or the lookup failed. Until it works the default "
-            "time zone applies. Placeholder."
+            "Graph did not know the address (an external sender) or the lookup failed. Until it works the default time zone "
+            "applies."
         ),
         default="24",
     ),
@@ -1107,7 +1039,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="hour",
         description=(
             "Every day from this hour, in the default time zone, open tickets of the teams that are included in the automatic "
-            "handoff and due to breach before the next business morning go to the MSP, unless held. Placeholder: 18 is 18:00."
+            "handoff and due to breach before the next business morning go to the MSP, unless held."
         ),
         default="18",
     ),
@@ -1117,8 +1049,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="MSP: the hour business starts again, Monday to Friday (0 to 23)",
         kind="hour",
         description=(
-            "The automatic handoff takes tickets due to breach before the next morning at this hour (Monday to Friday, "
-            "bank holidays below excluded, in the default time zone). It only runs between the handoff hour and then. Placeholder: 8 is 08:00."
+            "The automatic handoff takes tickets due to breach before the next morning at this hour (Monday to Friday, bank "
+            "holidays below excluded, in the default time zone). It only runs between the handoff hour and then."
         ),
         default="8",
     ),
@@ -1127,11 +1059,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MSP,
         label="MSP: extra closure days, when there is no business morning",
         kind="dates",
-        description=(
-            "Dates (such as 2026-12-25 and 2026-12-28, separated by commas or spaces) that count as a weekend for the "
-            "automatic MSP handoff, on top of the gov.uk bank holidays fetched for the region below (use this for extra "
-            "closure days such as the Christmas shutdown). Blank means none."
-        ),
+        description="Extra closure dates, on top of gov.uk bank holidays (for example 2026-12-28, separated by commas).",
         default="",
     ),
     BANK_HOLIDAY_REGION: SettingDef(
@@ -1152,8 +1080,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Bank holidays: fail the fetch job after this many days without a good fetch",
         kind="count",
         description=(
-            "A failed fetch keeps the last good list. Once the last good fetch is older than this many days the job "
-            "shows as failed on Admin > Recurring jobs. Placeholder."
+            "A failed fetch keeps the last good list. Once the last good fetch is older than this many days the job shows as "
+            "failed on Admin > Scheduled jobs."
         ),
         default="3",
     ),
@@ -1163,8 +1091,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="MSP: warn the assignee this many minutes before the automatic handoff",
         kind="off_minutes",
         description=(
-            "On a handoff day, this long before the handoff hour each assignee of a ticket that would be handed off "
-            "tonight gets a bell entry saying so (Hold keeps it). 0 turns the warning off. Placeholder."
+            "On a handoff day, this long before the handoff hour each assignee of a ticket that would be handed off tonight "
+            "gets a bell entry saying so (Hold keeps it). 0 turns the warning off."
         ),
         default="30",
     ),
@@ -1176,7 +1104,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "Monday to Friday (bank holidays above excluded), in the default time zone. When the MSP replies and leaves the "
             "user off To and Cc, an agent previews and forwards it during business hours; outside them it is forwarded to the "
-            "user automatically, with no preview (an accepted risk). Placeholder: 09:00."
+            "user automatically, with no preview (an accepted risk)."
         ),
         default="09:00",
     ),
@@ -1185,7 +1113,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_MSP,
         label="MSP: business hours end (HH:MM)",
         kind="clock",
-        description="See the start of business hours. Placeholder: 17:30. An end before the start makes every moment out of hours.",
+        description="See the start of business hours. An end before the start makes every moment out of hours.",
         default="17:30",
     ),
     MSP_ATTACH_MAX_MB: SettingDef(
@@ -1195,7 +1123,8 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "Files on the ticket are attached to the email to the MSP up to this total; the rest are listed by name as not "
-            "attached. Graph takes a request of about 4 MB and files are sent base64-encoded (a third larger), so a larger value is treated as 2. Placeholder."
+            "attached. Graph takes a request of about 4 MB and files are sent base64-encoded (a third larger), so a larger "
+            "value is treated as 2."
         ),
         default="2",
     ),
@@ -1219,7 +1148,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "An acknowledgement without our [INC-n] reference is matched to the one ticket whose email to the MSP, sent in this "
-            "many days, has exactly the same subject as its title. Placeholder."
+            "many days, has exactly the same subject as its title."
         ),
         default="7",
     ),
@@ -1230,7 +1159,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="off_minutes",
         description=(
             "When a ticket sent to the MSP has no acknowledgement this many minutes after the email to the MSP was sent, the "
-            "assignee (or the team's members when nobody is assigned) gets one bell entry. 0 turns it off. Placeholder."
+            "assignee (or the team's members when nobody is assigned) gets one bell entry. 0 turns it off."
         ),
         default="30",
     ),
@@ -1240,10 +1169,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Reactions: what each one means",
         kind="reaction_map",
         description=(
-            "What a reaction to one of the bot's messages (or, later, to an email) means: positive, negative or neutral, written "
-            "as pairs like like=positive, sad=negative separated by commas. A positive reaction to a resolution message is a quick "
-            "rating, and to a resolution or a request for a reply it stops the reminders; a negative one shows a red chip until an "
-            "agent dismisses it. A reaction that is not listed is neutral: shown, never acted on. Placeholder values, TBC."
+            "Pairs like like=positive, sad=negative (or neutral). Positive stops reminders and rates a resolution; negative "
+            "shows a red chip."
         ),
         default="like=positive, heart=positive, laugh=positive, sad=negative, angry=negative, surprised=neutral",
     ),
@@ -1253,8 +1180,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Sub-tickets: most on one ticket",
         kind="count",
         description=(
-            "The most sub-tickets one ticket can have in all: the parts an agent splits it into and the sub-requests "
-            "made automatically from its request type's templates both count. Placeholder."
+            "The most sub-tickets one ticket can have in all: the parts an agent splits it into and the sub-requests made "
+            "automatically from its request type's templates both count."
         ),
         default="10",
     ),
@@ -1263,7 +1190,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_RESOLVING,
         label="Bulk resolve: most tickets in one go",
         kind="count",
-        description="The most tickets an agent can resolve together with one note. Placeholder.",
+        description="The most tickets an agent can resolve together with one note.",
         default="50",
     ),
     SR_FIRST_RESPONSE_MINUTES: SettingDef(
@@ -1296,7 +1223,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "A problem has no resolution target, because no one can promise when a cause is found; it has a Next review date "
             "instead, so it is not forgotten. This is how many days ahead that date is set when a ticket becomes a problem, and "
-            "what Record a review offers as the next date (the agent can choose another). Placeholder value until agreed."
+            "what Record a review offers as the next date (the agent can choose another)."
         ),
         default="14",
     ),
@@ -1307,7 +1234,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "The furthest ahead an agent may set a problem's Next review date when recording a review (for example when a "
-            "vendor's fix is due in next month's update). Placeholder value until agreed."
+            "vendor's fix is due in next month's update)."
         ),
         default="90",
     ),
@@ -1324,7 +1251,7 @@ REGISTRY: dict[str, SettingDef] = {
         group=GROUP_DATA,
         label="Reports: longest date range (days)",
         kind="count",
-        description="The longest date range a report will run for (app/reports.py). A longer range is refused, to keep the queries quick. Placeholder.",
+        description="The longest date range a report will run for.",
         default="366",
     ),
     SUBJECT_ACCESS_MAX_MB: SettingDef(
@@ -1333,8 +1260,8 @@ REGISTRY: dict[str, SettingDef] = {
         label="Subject access export: most attachment data in one export (MB)",
         kind="count",
         description=(
-            "Admin > Data protection: the attachments in one person's export are added up to this many megabytes "
-            "(oldest first); the rest are listed with their sizes and not included. Placeholder 200, TBC."
+            "Admin > Data protection: the attachments in one person's export are added up to this many megabytes (oldest "
+            "first); the rest are listed with their sizes and not included."
         ),
         default="200",
     ),

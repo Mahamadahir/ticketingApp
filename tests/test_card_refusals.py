@@ -69,7 +69,7 @@ def test_an_empty_note_is_refused_in_the_note_card(client, db_session, htmx):
     ticket = ticket_for_email(client, db_session)
     response = client.post(f"/tickets/{ticket.number}/note", data={"body": "   "}, headers=HTMX if htmx else {})
     assert in_card(response, "Add a note", htmx) == "Write the note first"
-    assert "Choose your files again" not in response.text  # no file was chosen, so nothing to say
+    assert "Attach your files again" not in response.text  # no file was chosen, so nothing to say
     assert db_session.exec(select(Ticket)).one().id == ticket.id
 
 
@@ -89,7 +89,7 @@ def test_a_refused_note_keeps_its_text_the_visible_toggle_and_the_status_choice(
     assert "Keep this text</textarea>" in html
     assert re.search(r'name="visible_to_requester" value="1" checked', html)
     assert selected(html, "next_status") == status
-    assert 'id="refused-files"' in html and "Choose your files again" in html
+    assert 'id="refused-files"' in html and "Attach your files again" in html
     # Nothing was recorded.
     db_session.expire_all()
     assert "Keep this text" not in [m.body for m in ticket.messages]
@@ -103,7 +103,7 @@ def test_a_note_with_a_refused_file_is_shown_in_the_card_with_the_file_line(clie
         files=[("files", ("run.exe", b"MZ" + b"0" * 100, "application/octet-stream"))], headers=HTMX if htmx else {},
     )
     in_card(response, "Add a note", htmx)
-    assert "With a bad file</textarea>" in response.text and "Choose your files again" in response.text
+    assert "With a bad file</textarea>" in response.text and "Attach your files again" in response.text
 
 
 def test_files_already_held_stay_kept_after_a_refused_send_anyway(client, second, db_session, storage):

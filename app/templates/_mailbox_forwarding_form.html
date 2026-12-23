@@ -6,8 +6,8 @@
 <form class="nr-form card" id="mb-form" method="post" action="/portal/mailbox-change" data-zone="{{ mailbox_zone }}" data-me="{{ user.display_name or user.email }}">
   <div class="nr-form-head">
     <h2>2. {{ chosen_title }}</h2>
-    <p class="nr-hint" id="mb-help-mine"{% if f.whose == "other" %} hidden{% endif %}>Mail sent to you is also sent to a colleague for the time you choose, and you keep a copy. A rule whose name starts with "IT Support forwarding" will appear in your Outlook rules; if you delete or turn off this rule, the forwarding stops. You can also stop it early from the request page.</p>
-    <p class="nr-hint" id="mb-help-other"{% if f.whose != "other" %} hidden{% endif %}>Mail sent to the mailbox is also sent to a colleague for the time you choose, and the owner keeps a copy. A rule whose name starts with "IT Support forwarding" appears in the owner's Outlook rules; deleting or turning it off stops the forwarding. The owner is told when it is set up and can stop it early.</p>
+    <p class="nr-hint" id="mb-help-mine"{% if f.whose == "other" %} hidden{% endif %}>A colleague also gets your mail for the time you choose; you keep a copy. Deleting or turning off the "IT Support forwarding" rule in Outlook stops it.</p>
+    <p class="nr-hint" id="mb-help-other"{% if f.whose != "other" %} hidden{% endif %}>A colleague also gets this mail; the owner keeps a copy, is told and can stop it. Deleting or turning off the "IT Support forwarding" rule in Outlook stops it.</p>
   </div>
   <input type="hidden" name="request_type_id" value="{{ chosen.id }}" />
 

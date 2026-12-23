@@ -9,7 +9,7 @@
   <p><b>The requester is told:</b></p>
   <pre class="message-body">{{ preview.notice }}</pre>
   <p class="note">
-    Sending moves this ticket to With MSP. It stays in its team and keeps its assignee, and you are added as an escalator and a follower.
+    Status becomes With MSP. Team and assignee stay; you become a follower and keep access.
     {% if preview.mail_is_off %}<b>Email sending is switched off on this server, so nothing will be emailed.</b>{% endif %}
   </p>
   <form hx-post="/tickets/{{ ticket.number }}/send-to-msp" hx-target="main" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">

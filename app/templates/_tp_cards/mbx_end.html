@@ -16,7 +16,7 @@
   {% if mbx_stopping %}
   <p class="note">The end becomes now. The worker removes it within a minute or so and tells both people that it has stopped.</p>
   {% else %}
-  <p class="note">It has not started, so nothing was changed in Exchange. The request is resolved as cancelled and the requester is emailed that nothing was changed.</p>
+  <p class="note">Nothing changed in Exchange. The request resolves as cancelled and the requester is told.</p>
   {% endif %}
   <label>Why <span class="field-hint">(required; it goes on the ticket and in the audit log, the requester does not see it)</span>
     <textarea name="reason" rows="2" required>{{ card_values.get('reason', '') }}</textarea>

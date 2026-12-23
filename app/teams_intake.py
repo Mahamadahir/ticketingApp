@@ -121,19 +121,16 @@ MAX_NOT_KEPT_SHOWN = 5
 FILES_ONLY = "(files only)"
 
 HELP = (
-    "Message me what you need and I will raise a request with IT. While you have one open, what you write next is added to "
-    "it; if you have several I will ask which. Start a message with new: to raise a separate request."
+    "Tell me what you need and I will raise it with IT. To raise a separate request, start with new:"
 )
 COULD_NOT_MATCH = "I could not work out who you are from Teams, so I have not raised anything. Please use the ticketing site for now."
 NOT_ACTIVE = "Your account is not active, so I cannot raise requests for you. Please contact the IT service desk."
 NEW_NEEDS_TEXT = "Write what you need after new: and I will raise it as a new request."
 TOO_LONG_TO_ASK = (
-    "You have more than one open request and this message is too long for me to hold while you choose. Start it with new: "
-    "to raise a new request, or add to a request on the ticketing site."
+    "Too long to hold while you choose a request. Start it with new:, or add it on the ticketing site."
 )
 NOT_YOURS = (
-    "{reference} is not one of your requests that I can add to. Start your message with new: to raise a new request, "
-    "or leave the reference out and I will work out where it belongs."
+    "{reference} is not a request of yours that I can add to. Send again without the reference, or start with new:."
 )
 NEEDS_TEXT_AFTER_REFERENCE = "Write your message after {reference}: and I will add it to that request."
 SLOW_DOWN = "You have sent a lot of messages in the last hour, so I have not added this one. Please try again later or use the ticketing site."
