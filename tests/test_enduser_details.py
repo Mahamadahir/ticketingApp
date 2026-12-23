@@ -207,6 +207,20 @@ def test_graph_off_falls_back(client, db_session, desk):
     assert "The Entra details could not be loaded." in details(client, ticket)
 
 
+@pytest.mark.parametrize("number, href", [
+    ("+44 (0)20 7946 0123", "tel:+442079460123"), ("(+44) (0)20 7946 0123", "tel:+442079460123"),
+    ("0044 (0)20 7946 0123", "tel:+442079460123"), ("020 7946 0123", "tel:02079460123"), ("(020) 7946 0123", "tel:02079460123"),
+    ("+44 20 7946 0123 ext. 45", "tel:+442079460123"), ("ask reception", ""),
+])
+def test_the_phone_link_dials_the_number(number, href):
+    assert requester_profile._tel(number) == href
+
+
+def test_the_browser_keeps_no_copy_of_a_page_showing_details(client, db_session, desk, graph):
+    assert 'hx-history="false"' in details(client, worked(db_session, desk))
+    assert "hx-history" not in details(client, worked(db_session, desk, requester="someone@outside.example"))
+
+
 # ---- How the person is found, and the cache -------------------------------------------------------------------
 
 

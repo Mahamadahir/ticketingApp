@@ -92,12 +92,17 @@ def _remember(key, profile: Optional[Profile]) -> None:
 
 
 def _tel(number: str) -> str:
-    """The number as a tel: link: digits and a leading +, without a "(0)" after a country code or a trailing extension."""
-    if number.startswith("+"):
-        number = number.replace("(0)", "")
+    """The number as a tel: link: digits, with a leading + for an international number (written "+44", "(+44)" or "0044"),
+    without the "(0)" that follows a country code, and without a trailing extension."""
     number = re.split(r"[A-Za-z;,#]", number, maxsplit=1)[0]
+    start = number.lstrip("( ")
+    international = start.startswith(("+", "00"))
+    if international:
+        number = start.replace("(0)", "")
     digits = re.sub(r"\D", "", number)
-    return f"tel:{'+' if number.startswith('+') else ''}{digits}" if digits else ""
+    if international and not start.startswith("+"):
+        digits = digits[2:]
+    return f"tel:{'+' if international else ''}{digits}" if digits else ""
 
 
 def _profile(raw: dict) -> Optional[Profile]:

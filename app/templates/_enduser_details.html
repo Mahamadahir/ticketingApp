@@ -1,7 +1,8 @@
 {# The End user box's Entra details and Call user (#250): the htmx answer of GET /tickets/{n}/enduser, swapped into the box after the page.
    Blank fields are left out; nothing at all for someone who is not an internal person. The Teams link and tel: links open whatever
    happens to the record: static/call-log.js posts it beside them (data-call-log). hx-boost="false": the browser follows these itself. #}
-<div id="enduser-details">
+{# hx-history="false" when there is something to show: htmx then keeps no copy of this page in the browser's sessionStorage (for Back). #}
+<div id="enduser-details"{% if profile %} hx-history="false"{% endif %}>
   {% if failed %}<p class="note" role="status">The Entra details could not be loaded.</p>{% endif %}
   {% if profile %}
   {% if profile.fields or profile.phones %}
