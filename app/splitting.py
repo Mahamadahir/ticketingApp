@@ -199,6 +199,8 @@ def apply_requester_reply(
     (app/thanks_rules.py) and has no attachment is recorded and leaves the ticket Resolved. This is the one
     place that decides, for mail and portal alike; a caller that passes no text always reopens.
     (A reply on a Closed ticket never gets here: it opens a new ticket, app/reopening.py.)"""
+    from app.notifications import requester_engaged  # here because app.notifications builds on this module's callers
+
     if ticket.status == TicketStatus.RESOLVED and ticket.triaged_at is not None:
         from app.reopening import ReopenError, reopen_ticket  # here because app.reopening builds on this module
         from app.mailbox_changes import is_mailbox_request
@@ -208,6 +210,7 @@ def apply_requester_reply(
         if is_thanks_reply(session, text, has_attachment):
             record_event(session, ticket, EVENT_THANKS_IGNORED, actor_email, detail=(text or "").strip()[:200])
             return None  # a thank-you: recorded by the caller, not a reason to reopen
+        requester_engaged(session, ticket, actor_email)
 
         if is_mailbox_request(session, ticket):
             # A finished mailbox request is not reopened by a reply (#363): reopening starts nothing in Exchange, so the ticket would
@@ -222,6 +225,7 @@ def apply_requester_reply(
             return TicketStatus.RESOLVED.value, went_to.value
         except ReopenError:
             pass  # reopened by someone else a moment ago: carry on as for an open ticket
+    requester_engaged(session, ticket, actor_email)
     if has_sub_tickets(session, ticket):
         refresh_open_sub_tickets(session, ticket, actor_email)
         sync_original_status(session, ticket.id)
@@ -277,6 +281,7 @@ def make_sub_ticket(
     # Linked after triage, so triaging the part does not re-derive the original's status
     # once per part; it is derived once, by the caller, when every part exists.
     sub.split_from_id = original.id
+    sub.quiet_for_requester = original.quiet_for_requester  # a part of a quiet logged job is quiet too (#418)
     session.add(sub)
     if original.is_backdated:
         # A ticket logged after the fact has no SLA, and neither do its parts.
