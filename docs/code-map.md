@@ -961,7 +961,7 @@ Linked identities (phase 6E, #165): one person known by a second identity.
 File: `app/linked_identities.py`
 
 - Classes: `AccountSummary`, `LinkError`, `LinkRow`, `Outcome`
-- Functions: `apply_link`, `approve`, `check_address`, `check_code`, `check_pair`, `classified_keys`, `decline`, `find_account`, `is_privileged`, `link_accounts`, `link_address`, `link_by_code`, `link_of`, `may_unlink`, `moved_keys`, `needs_approval`, `normal_address`, `not_carried_over`, `request_code`, `requester_addresses`, `rows_for`, `self_service_link`, `settle`, `summarise`, `unlink`, `user_foreign_keys`
+- Functions: `apply_link`, `approve`, `check_address`, `check_code`, `check_pair`, `classified_keys`, `decline`, `find_account`, `is_privileged`, `link_accounts`, `link_address`, `link_by_code`, `link_error_sentence`, `link_of`, `may_unlink`, `moved_keys`, `needs_approval`, `normal_address`, `not_carried_over`, `refused`, `request_code`, `requester_addresses`, `rows_for`, `self_service_link`, `settle`, `summarise`, `unlink`, `user_foreign_keys`
 - Imports: `app.approvals`, `app.audit`, `app.config`, `app.identity`, `app.mail`, `app.models`, `app.never_follow`, `app.notifications`, `app.sessions`, `app.settings_store`, `app.teams`, `app.ticket_service`
 - Imported by: `app.admin_people`, `app.routers.admin`, `app.routers.link_account`
 - Tests: `test_admin_users_page.py`, `test_linked_identities.py`, `test_reactions.py`, `test_schema_values.py`
