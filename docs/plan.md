@@ -1176,6 +1176,9 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   It returns if access returns. Ticket numbers and subjects reach the page only through
   `bell_tickets`, which applies `visible_ticket_condition`. The Teams copy checks access again at send
   time (a queued post for a ticket that has since moved is unsendable).
+  *Quiet logged jobs (decided 23 Dec 2026, #418):* a ticket logged as already resolved by a `Resolved - <category>` forward
+  tells the requester and followers nothing about being resolved or later closed, in the bell or Teams, until the requester or a
+  follower who is not an agent replies or reopens it. A fixed rule, no setting; emails, agent notifications and ticket history are unchanged.
   *Built in 2B (19 Oct 2026):* `/settings/notifications` (a "Settings" link for everyone signed in;
   `app/notification_settings.py`). Each event type lists the channels it can use and which are on by
   default: assigned and mentioned (agents: the bell and Teams, both on), "an agent raises a ticket for
