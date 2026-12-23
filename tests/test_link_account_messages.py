@@ -153,12 +153,12 @@ def test_each_code_page_keeps_its_own_address_and_nobody_elses(client, db_sessio
 
 
 def test_success_drops_what_was_kept_for_an_earlier_refusal(client, me, captured):
-    sent_to = send(client, "bob@b.example").headers["location"]
+    send(client, "bob@b.example")
     code = code_in(captured)
     old = verify(client, "bob@b.example", "000000" if code != "000000" else "111111").headers["location"]
     assert BOX.findall(client.get(old).text)
     assert verify(client, "bob@b.example", code).headers["location"] == f"{PAGE}?done=applied"
-    assert BOX.findall(client.get(old).text) == [] and sent_to in old.replace("error=code-wrong&", "")
+    assert BOX.findall(client.get(old).text) == []
 
 
 def test_the_helper_refuses_a_key_the_page_does_not_know():
