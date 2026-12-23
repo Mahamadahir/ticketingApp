@@ -17,6 +17,7 @@ from app.config import settings
 from app.database import get_session
 from app.models import LinkedIdentity, User, UserRole
 from app.settings_store import LINK_CODE_MINUTES, count_setting
+from app.signin_messages import login_url
 from app.templating import templates
 
 router = APIRouter(prefix="/settings/link-account", tags=["settings"])
@@ -32,10 +33,7 @@ def _outcome_redirect(request: Request, outcome: links.Outcome) -> RedirectRespo
     if outcome.signed_out:
         # The signed-in account was merged into the other one: its sessions are over, sign in again as the main one.
         request.session.clear()
-        return RedirectResponse(
-            "/auth/login?" + urlencode({"error": "Your accounts are linked. Sign in again; you now use the main account."}),
-            status_code=303,
-        )
+        return RedirectResponse(login_url(done="linked"), status_code=303)
     return _back(done="applied" if outcome.applied else "requested")
 
 

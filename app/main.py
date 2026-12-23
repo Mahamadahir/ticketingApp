@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from html import escape
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
@@ -18,6 +18,7 @@ from app.config import settings, unsafe_setting_errors
 from app.log_redaction import redact_approval_tokens
 from app.static_url import STATIC_DIR, file_version
 from app.sessions import COOKIE_MAX_AGE_SECONDS
+from app.signin_messages import login_error_key, login_url
 from app.telemetry import quiet_http_client_logging, start_telemetry
 from app.models import User, UserRole
 from app.routers import action_links, admin, approvals, attachments, auth, bulk_resolve, data_protection, merging, ticket_deletion, dev_tools, feedback, health, legal, msp_mail, link_account, my_settings, notifications, people, portal, reports, teams_bot, tickets, webhooks
@@ -112,9 +113,7 @@ def handle_no_ticket_access(request: Request, exc: NoTicketAccess):
 
 
 def handle_not_authenticated(request: Request, exc: NotAuthenticated):
-    if exc.message:
-        return RedirectResponse(url="/auth/login?" + urlencode({"error": exc.message}))
-    return RedirectResponse(url="/auth/login")
+    return RedirectResponse(url=login_url(login_error_key(exc.message)))
 
 
 def root(user: User = Depends(get_current_user)):
