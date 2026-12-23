@@ -426,6 +426,10 @@ class Ticket(SQLModel, table=True):
     training_marked_by_id: Optional[int] = Field(default=None, foreign_key="user.id")
     training_marked_at: Optional[datetime] = Field(default=None)
     reopen_count: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    # A job logged as already resolved by a "Resolved - category" forward (#415) tells the requester and followers nothing about
+    # being resolved or closed (#418) while this is set. Set by app/logged_resolved.py, cleared for good once the requester engages
+    # (app/notifications.py `requester_engaged`, which also holds the rule).
+    quiet_for_requester: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
     # Chasing a quiet Awaiting user ticket (app/auto_close_chase.py): when the chase email was queued and
     # how many have been (0 or 1 today). Cleared whenever the ticket leaves Awaiting user (a reply, the
     # reopen link, an agent's change), which is what cancels a chase.

@@ -59,6 +59,10 @@
   "migrations": {
     "chain_tail": [
       {
+        "file": "migrations/versions/e418a7c2d9f5_ticket_quiet_for_requester.py",
+        "revision": "e418a7c2d9f5"
+      },
+      {
         "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
         "revision": "d7b3e9a15c28"
       },
@@ -73,17 +77,13 @@
       {
         "file": "migrations/versions/b531f0a2c7d4_message_forward_display.py",
         "revision": "b531f0a2c7d4"
-      },
-      {
-        "file": "migrations/versions/a551b3c4d5e6_pending_teams_files.py",
-        "revision": "a551b3c4d5e6"
       }
     ],
-    "count": 109,
+    "count": 110,
     "heads": [
       {
-        "file": "migrations/versions/d7b3e9a15c28_seed_mailbox_access_approvers_group.py",
-        "revision": "d7b3e9a15c28"
+        "file": "migrations/versions/e418a7c2d9f5_ticket_quiet_for_requester.py",
+        "revision": "e418a7c2d9f5"
       }
     ]
   },
@@ -870,6 +870,7 @@
         "tests/test_closing_email.py",
         "tests/test_email_reactions.py",
         "tests/test_job_runs.py",
+        "tests/test_logged_resolved.py",
         "tests/test_reactions.py"
       ]
     },
@@ -1269,7 +1270,8 @@
       "tests": [
         "tests/test_agent_signature.py",
         "tests/test_closing_email.py",
-        "tests/test_email_header.py"
+        "tests/test_email_header.py",
+        "tests/test_logged_resolved.py"
       ]
     },
     {
@@ -3027,6 +3029,7 @@
       "summary": "Merging duplicate tickets (#381). Nothing here commits: the route does, so the merge, its events and its audit entries land in",
       "tables": [],
       "tests": [
+        "tests/test_logged_resolved.py",
         "tests/test_merging.py"
       ]
     },
@@ -4192,6 +4195,7 @@
         "mark_read",
         "mentionable_agents",
         "mentioned_in",
+        "merged_in",
         "notification_text",
         "notify",
         "notify_account_deactivated",
@@ -4218,6 +4222,7 @@
         "notify_requesters",
         "notify_status_for_requesters",
         "notify_subrequests_created",
+        "requester_engaged",
         "retire_read_for_teams",
         "undo_clear_read",
         "undo_dismiss",
@@ -4254,6 +4259,7 @@
         "app.routers.my_settings",
         "app.routers.notifications",
         "app.routers.tickets",
+        "app.splitting",
         "app.subrequests",
         "app.teams",
         "app.teams_log_message",
@@ -4280,6 +4286,7 @@
         "tests/test_due_date_review.py",
         "tests/test_entra_check.py",
         "tests/test_inbound_mail.py",
+        "tests/test_logged_resolved.py",
         "tests/test_notification_dismiss.py",
         "tests/test_notifications.py",
         "tests/test_reply_notification.py",
@@ -4959,6 +4966,7 @@
       "tests": [
         "tests/test_acknowledged_backstop.py",
         "tests/test_email_reactions.py",
+        "tests/test_logged_resolved.py",
         "tests/test_reactions.py",
         "tests/test_schema_values.py"
       ]
@@ -5007,6 +5015,7 @@
       "tests": [
         "tests/test_auto_close_chase.py",
         "tests/test_closing_email.py",
+        "tests/test_logged_resolved.py",
         "tests/test_reopening.py",
         "tests/test_sla_reopen.py",
         "tests/test_thanks_rules.py"
@@ -5476,6 +5485,7 @@
         "tests/test_bulk_resolve.py",
         "tests/test_email_header.py",
         "tests/test_inbound_mail.py",
+        "tests/test_logged_resolved.py",
         "tests/test_mailbox_changes.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_msp.py",
@@ -8114,6 +8124,7 @@
       "tests": [
         "tests/test_approval_pauses_sla.py",
         "tests/test_backdating.py",
+        "tests/test_logged_resolved.py",
         "tests/test_problem_reviews.py",
         "tests/test_queue_page.py",
         "tests/test_queue_urgency_colour.py",
@@ -8180,6 +8191,7 @@
         "app.mailbox_changes",
         "app.messages",
         "app.models",
+        "app.notifications",
         "app.reopening",
         "app.settings_store",
         "app.sla",
@@ -8194,6 +8206,7 @@
       "tables": [],
       "tests": [
         "tests/test_auto_close_chase.py",
+        "tests/test_logged_resolved.py",
         "tests/test_scheduled_status.py",
         "tests/test_split_family.py",
         "tests/test_splitting.py",
@@ -9430,6 +9443,7 @@
         "tests/test_email_reactions.py",
         "tests/test_inbound_mail.py",
         "tests/test_linked_identities.py",
+        "tests/test_logged_resolved.py",
         "tests/test_mailbox_third_person.py",
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
@@ -9659,6 +9673,7 @@
       "tests": [
         "tests/test_entra_check.py",
         "tests/test_escalation_tidy.py",
+        "tests/test_logged_resolved.py",
         "tests/test_problem_reviews.py",
         "tests/test_sr_no_priority.py",
         "tests/test_ticket_types.py"
