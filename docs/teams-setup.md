@@ -212,8 +212,8 @@ the page again when you roll out; Microsoft updated it on 20 November 2026.
 - Forwards and their rules (an agent forwarding to the shared mailbox) are an email feature; Teams' equivalent for logging a colleague's message is Log as ticket (section 1). It does not read forward rules (`Resolved - <category>`, followers from the chain), copy files or join an earlier ticket: it makes one new ticket per message.
 - `Resolved - <category>` logging of a finished job (`app/logged_resolved.py`, #415) is an email forward only.
 
-Nothing is designed here. Further gaps belong in the issue tracker (for example #418, whether Resolved forwards notify the
-requester). If this list matters for a decision, confirm it against `app/inbound.py` and `app/teams_intake.py`.
+Nothing is designed here. Further gaps belong in the issue tracker. A ticket logged by a `Resolved - <category>` forward sends the
+requester and followers no "was resolved" or "was closed" Teams message or bell entry until they reply or reopen it (#418). If this list matters for a decision, confirm it against `app/inbound.py` and `app/teams_intake.py`.
 
 ## 5. Rollback
 
