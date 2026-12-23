@@ -329,7 +329,7 @@ def test_an_agent_without_access_reaches_neither(client, db_session, desk, graph
 @pytest.mark.parametrize("who", [EMAIL, "follower@example.com"])
 def test_the_requester_and_followers_never_reach_or_see_any_of_it(client, db_session, desk, graph, who):
     ticket = worked(db_session, desk)
-    db_session.add(TicketFollower(ticket_id=ticket.id, email="follower@example.com"))
+    db_session.add(TicketFollower(ticket_id=ticket.id, email="follower@example.com", added_by_email="agent@example.com"))
     db_session.commit()
     client.post(f"/tickets/{ticket.number}/call/teams")
     set_role(db_session, login_as(client, who), UserRole.END_USER)
