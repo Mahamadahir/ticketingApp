@@ -14,7 +14,7 @@ from app.config import settings
 from app.inbound import REPLY_ADDED, TICKET_CREATED, process_message
 from app.merging import merge_tickets
 from app.models import (
-    Category, LinkedIdentity, NeverFollowAddress, Notification, OutboundEmail, Ticket, TicketEvent, TicketFollower, ThanksRule, TicketStatus, TicketType, TreatAsEmptyRule,
+    Category, LinkedIdentity, NeverFollowAddress, Notification, OutboundEmail, Ticket, TicketEvent, TicketFollower, ThanksRule, TicketSource, TicketStatus, TicketType, TreatAsEmptyRule,
     User, UserRole,
 )
 from app.notifications import AGENT_EMAILED, TICKET_CLOSED, TICKET_RESOLVED
@@ -30,11 +30,11 @@ from app.settings_store import (
 )
 from app.sla import Level
 from app.splitting import apply_requester_reply, split_ticket
-from app.ticket_service import set_status
+from app.ticket_service import create_ticket, set_status
 from app.triage import triage_ticket
 from app.visibility import access_context
 from tests.conftest import add_membership, create_category, create_team
-from tests.test_inbound_mail import MAILBOX, FakeGraph, events_of, messages_of, mail, open_ticket
+from tests.test_inbound_mail import MAILBOX, FakeGraph, events_of, messages_of, mail
 from tests.test_outbound_mail import dev_mail  # noqa: F401  (a fixture)
 
 INTERNAL = [{"name": "X-MS-Exchange-Organization-AuthAs", "value": "Internal"}]
@@ -681,7 +681,8 @@ def merge_into(db_session, world, survivor, source):
 
 def test_merging_someones_own_ticket_into_a_logged_job_ends_the_quiet(db_session, world, people):
     ticket = reopened_by_agent(db_session)
-    theirs = open_ticket(db_session, requester_email=FRED, team_id=world.desk.id)
+    theirs = create_ticket(db_session, subject="My printer", requester_email=FRED, source=TicketSource.PORTAL, team_id=world.desk.id)
+    db_session.commit()
     merge_into(db_session, world, ticket, theirs)
     ticket = refreshed(db_session, ticket)
     resolve_again(db_session, world, ticket, send_email=False)
@@ -703,15 +704,10 @@ def split_in_two(db_session, world, ticket):
     return parts
 
 
-def part_of(db_session, world, part):
-    triage_ticket(db_session, part, world.agent, ticket_type=TicketType.INCIDENT, category=world.hardware, impact=Level.LOW, urgency=Level.LOW)
-    resolve_again(db_session, world, part, send_email=False)
-
-
 def test_the_parts_of_a_logged_job_are_quiet_too(db_session, world, people):
     first, _ = split_in_two(db_session, world, reopened_by_agent(db_session))
     assert first.quiet_for_requester
-    part_of(db_session, world, first)
+    resolve_again(db_session, world, first, send_email=False)  # a part of a triaged original is triaged already
     assert told(db_session, people) == []
 
 
