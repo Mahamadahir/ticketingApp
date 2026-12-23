@@ -67,6 +67,11 @@ def _graph_on() -> bool:
     return settings.graph_configured or settings.graph_directory_by_identity
 
 
+def directory_available() -> bool:
+    """Whether there is a real directory to ask. For callers with no local stand-in (app/requester_profile.py)."""
+    return _graph_on()
+
+
 def _stand_in_allowed() -> None:
     """The local stand-in directory knows only existing accounts, so outside development it must never answer in Graph's place:
     a person with no account would come back as "not found". Raises DirectoryUnavailable there instead."""
@@ -195,13 +200,13 @@ def resolve(session: Session, user: User, object_id: str, *, exclude_self: bool 
     return person
 
 
-def _rows_for(session: Session, text: str) -> list[dict]:
+def _rows_for(session: Session, text: str, timeout: Optional[float] = None) -> list[dict]:
     """Directory rows matching `text` (name or address), from Graph or the local stand-in. DirectoryError when Graph fails."""
     if _graph_on():
         from app.graph_client import graph_client
 
         try:
-            return list(graph_client.search_users(text))
+            return list(graph_client.search_users(text) if timeout is None else graph_client.search_users(text, timeout=timeout))
         except Exception as error:
             _log_graph_failure("people lookup", error)
             raise DirectoryUnavailable("The directory could not be searched just now.")
@@ -209,13 +214,19 @@ def _rows_for(session: Session, text: str) -> list[dict]:
     return _local_search(session, text)
 
 
-def internal_person(session: Session, address: str) -> Optional[Person]:
+def internal_person(
+    session: Session, address: str, *, timeout: Optional[float] = None, release_connection: bool = False,
+) -> Optional[Person]:
     """The enabled member account with a mailbox that owns this address (the picker's own test, `_refusal`: a guest, a disabled
     account and an outside address are not), or None. Every address of the person counts, so a linked address is as good as
     their main one (app/identity.py). The Person carries the directory's name, job title and department. Raises DirectoryError
-    when the directory could not be asked."""
-    for candidate in sorted(identity.addresses_of(session, address)):
-        for raw in _rows_for(session, candidate):
+    when the directory could not be asked. A page that must not wait passes a short `timeout` for each Graph call, and
+    `release_connection` to end the (read-only) transaction before the first one, so a slow Graph holds no database connection."""
+    candidates = sorted(identity.addresses_of(session, address))
+    if release_connection:
+        session.commit()
+    for candidate in candidates:
+        for raw in _rows_for(session, candidate, timeout):
             if raw.get("id") and _refusal(raw) is None and (raw.get("mail") or "").strip().lower() == candidate:
                 return _person(raw)
     return None

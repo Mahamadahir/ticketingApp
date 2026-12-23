@@ -37,6 +37,7 @@ from app.forwards import original_text, read_chain
 from app.quoted_text import split_quoted
 from app.reactions import NEGATIVE, POSITIVE, display_of, reactions_for_ticket
 from app.reply_channel import AGENT, EMAIL, PORTAL, SYSTEM, TEAMS_CHANNEL
+from app.requester_profile import CALL_WORDING
 from app.teams import MAX_ATTEMPTS as TEAMS_MAX_ATTEMPTS
 from app.ticket_emails import Delivery, describe, ticket_emails
 from app.visibility import Access, AccessContext, may_manage_note, ticket_access
@@ -278,6 +279,8 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"Updated the answer to {detail or 'a question'}" + (f": {to}." if to else " (it was cleared).")
     if t == "note_visibility_changed":
         return "Made a note visible to the requester." if to == "visible" else "Hid a note from the requester."
+    if t in CALL_WORDING:  # #250
+        return CALL_WORDING[t] + "."
     if t == "created":
         return f"Created the ticket{' (' + detail + ')' if detail else ''}."
     if t == "request_type":
@@ -397,6 +400,7 @@ _TITLES = {
     "taken_back_from_msp": "Took back from the MSP", "linked": "Linked", "unlinked": "Unlinked", "split": "Split",
     "split_from": "Split", "merged_in": "Merged", "merged_into": "Merged", "backdated": "Backdated", "follower_added": "Added a follower", "follower_removed": "Removed a follower",
     "approval_requested": "Asked for approval", "approval_decided": "Decided", "approval_outcome": "Approval",
+    "teams_call_started": "Started a call", "phone_call_started": "Started a call",
     "chased": "Chased", "requester_changed": "Changed the end user", "auto_closed": "Closed", "answer_changed": "Updated an answer",
 }
 

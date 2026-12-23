@@ -23,6 +23,7 @@ from sqlmodel import Session, select
 
 from app.models import Message, MessageDirection, Ticket, TicketEvent, TicketReaction, User
 from app.reactions import display_of
+from app.requester_profile import CALL_WORDING, EVENT_PHONE_CALL, EVENT_TEAMS_CALL
 from app.notification_settings import AGENT_ROLES
 from app.settings_store import ACTIVITY_GROUP_MINUTES, count_setting
 from app.status_display import status_label, status_tone
@@ -42,6 +43,7 @@ AGENT_ONLY_EVENTS = (
     "linked", "unlinked", "child_linked", "child_unlinked", "split", "split_from", "merged_in", "merged_into", "reclosed",
     "sent_to_msp", "msp_hold", "msp_hold_released", "msp_forwarded", "msp_forward_dismissed", "msp_acknowledged",
     "msp_told_no_longer_needed", "msp_not_told", "with_msp_through", "taken_back_from_msp", "linked_taken_back_from_msp",
+    EVENT_TEAMS_CALL, EVENT_PHONE_CALL,  # #250
 )
 
 
@@ -200,6 +202,8 @@ def describe(row) -> str:
         # The database may hand back the enum's name (OUTBOUND) or its value (outbound).
         text = _MESSAGE_WHAT.get(row.what.lower(), row.what)
         return f"{text}: {row.detail}" if row.detail else text
+    if row.what in CALL_WORDING:
+        return CALL_WORDING[row.what]
     text = row.what.replace("_", " ")
     if row.from_value or row.to_value:
         text += f": {row.from_value or 'none'} -> {row.to_value or 'none'}"
@@ -403,6 +407,8 @@ def phrase_of(row, names: Mapping[str, str]) -> str:
         return f"Merged {row.to_value} into this ticket" if row.to_value else "Merged a ticket into this one"
     if row.what == "merged_into":
         return f"Merged into {row.to_value}" if row.to_value else "Merged into another ticket"
+    if row.what in CALL_WORDING:  # #250
+        return CALL_WORDING[row.what]
     if row.what == "note_visibility_changed":  # #255
         return "Made a note visible to the requester" if row.to_value == "visible" else "Hid a note from the requester"
     return row.what.replace("_", " ").capitalize()

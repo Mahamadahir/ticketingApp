@@ -1,0 +1,20 @@
+{# The End user box's Entra details and Call user (#250): the htmx answer of GET /tickets/{n}/enduser, swapped into the box after the page.
+   Blank fields are left out; nothing at all for someone who is not an internal person. The Teams link and tel: links open whatever
+   happens to the record: static/call-log.js posts it beside them (data-call-log). hx-boost="false": the browser follows these itself. #}
+<div id="enduser-details">
+  {% if failed %}<p class="note" role="status">The Entra details could not be loaded.</p>{% endif %}
+  {% if profile %}
+  {% if profile.fields or profile.phones %}
+  <dl class="dl tp-dl">
+    {% for label, value in profile.fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    {% if profile.phones %}
+    <dt>Work phone</dt>
+    <dd>{% for phone in profile.phones %}{% if can_work and phone.href %}<a href="{{ phone.href }}" hx-boost="false" data-call-log="/tickets/{{ number }}/call/phone">{{ phone.shown }}</a>{% else %}{{ phone.shown }}{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
+    {% endif %}
+  </dl>
+  {% endif %}
+  {% if can_work and profile.teams_url %}
+  <p><a class="btn" href="{{ profile.teams_url }}" target="_blank" rel="noopener" hx-boost="false" data-call-log="/tickets/{{ number }}/call/teams">Call user</a></p>
+  {% endif %}
+  {% endif %}
+</div>
