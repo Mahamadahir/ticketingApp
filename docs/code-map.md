@@ -964,7 +964,7 @@ Linked identities (phase 6E, #165): one person known by a second identity.
 File: `app/linked_identities.py`
 
 - Classes: `AccountSummary`, `LinkError`, `LinkRow`, `Outcome`
-- Functions: `apply_link`, `approve`, `check_address`, `check_code`, `check_pair`, `classified_keys`, `decline`, `find_account`, `is_privileged`, `link_accounts`, `link_address`, `link_by_code`, `link_of`, `may_unlink`, `moved_keys`, `needs_approval`, `normal_address`, `not_carried_over`, `request_code`, `requester_addresses`, `rows_for`, `self_service_link`, `settle`, `summarise`, `unlink`, `user_foreign_keys`
+- Functions: `apply_link`, `approve`, `check_address`, `check_code`, `check_pair`, `classified_keys`, `decline`, `find_account`, `is_privileged`, `link_accounts`, `link_address`, `link_by_code`, `link_error_sentence`, `link_of`, `may_unlink`, `moved_keys`, `needs_approval`, `normal_address`, `not_carried_over`, `refused`, `request_code`, `requester_addresses`, `rows_for`, `self_service_link`, `settle`, `summarise`, `unlink`, `user_foreign_keys`
 - Imports: `app.approvals`, `app.audit`, `app.config`, `app.identity`, `app.mail`, `app.models`, `app.never_follow`, `app.notifications`, `app.sessions`, `app.settings_store`, `app.teams`, `app.ticket_service`
 - Imported by: `app.admin_people`, `app.routers.admin`, `app.routers.link_account`
 - Tests: `test_admin_users_page.py`, `test_linked_identities.py`, `test_reactions.py`, `test_schema_values.py`
@@ -2110,7 +2110,7 @@ File: `app/time_zones.py`
 - Functions: `clear_manual_zone`, `default_zone`, `end_of_day_for_email`, `end_of_day_for_user`, `end_of_day_utc`, `format_date`, `format_long_date`, `format_moment`, `in_business_hours`, `morning_of`, `next_business_morning`, `note_requester`, `parse_clock`, `parse_dates`, `parse_local_moment`, `refresh_requester_zones`, `relative_time`, `scheduled_morning_hour`, `set_browser_zone`, `set_manual_zone`, `valid_zone`, `windows_to_iana`, `zone_choices`, `zone_for_email`, `zone_for_user`
 - Imports: `app.graph_client`, `app.identity`, `app.models`, `app.settings_store`, `app.windows_zones`
 - Imported by: `app.admin_home`, `app.agent_mailbox`, `app.auth`, `app.backdating`, `app.due_today`, `app.entra_check`, `app.inbound`, `app.jobs`, `app.logged_resolved`, `app.mailbox_changes`, `app.messages`, `app.msp`, `app.portal_mailbox`, `app.report_kit`, `app.reports`, `app.required_by`, `app.routers.admin`, `app.routers.my_settings`, `app.routers.portal`, `app.routers.tickets`, `app.sla`, `app.team_activity`, `app.teams_mailbox`, `app.templating`, `app.ticket_service`
-- Tests: `test_admin_mail_pages.py`, `test_backdating.py`, `test_due_date.py`, `test_msp.py`, `test_msp_mail.py`, `test_portal_home.py`, `test_problem_reviews.py`, `test_queue_urgency_colour.py`, `test_requester_change.py`, `test_schema_values.py`, `test_team_activity_cards.py`, `test_time_zones.py`
+- Tests: `test_admin_mail_pages.py`, `test_backdating.py`, `test_due_date.py`, `test_msp.py`, `test_msp_mail.py`, `test_portal_home.py`, `test_portal_request.py`, `test_problem_reviews.py`, `test_queue_urgency_colour.py`, `test_requester_change.py`, `test_schema_values.py`, `test_team_activity_cards.py`, `test_time_zones.py`
 
 ### `app.treat_as_empty`
 

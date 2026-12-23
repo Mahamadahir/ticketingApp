@@ -1,7 +1,7 @@
 from sqlmodel import select
 
 from app.models import MembershipLevel, Notification, Team, Ticket, User, UserRole
-from app.notifications import count_unread, mentioned_in, notification_text, notify
+from app.notifications import count_unread, mentionable_agents, mentioned_in, notification_text, notify
 from tests.conftest import add_membership, create_category, create_team, login_as, set_role
 from tests.test_raising import desk, raise_it
 from tests.test_team_activity import classified, ticket_named
@@ -120,6 +120,41 @@ def test_mention_forms_and_what_they_do_not_match(client, db_session):
     assert who("mail bob@example.com") == []  # an address is not a mention
     assert who("@nobody") == [] and who("@") == [] and who("") == [] and who(None) == []
     assert who("@bobby") == []  # whole names only, not prefixes
+
+
+def test_an_address_ending_in_punctuation_can_be_mentioned(client, db_session):
+    team, category, _ = desk(client, db_session)
+    for email in ("it_@example.com", "ops-@example.com", "dev.@example.com", "alice@example.com", "it@other.example"):
+        agent_in_desk(client, db_session, email)
+    back_to(client)
+    classified(client, category, "Endings")
+    ticket = ticket_named(db_session, "Endings")
+    ann = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
+
+    def who(text):
+        return sorted(u.email for u in mentioned_in(db_session, ticket, text, ann))
+
+    for person, insert in mentionable_agents(db_session, ticket, ann):  # what the @ list writes notifies that person
+        assert who(f"@{insert} ") == [person.email]
+    assert who("@it_ can you look?") == ["it_@example.com"]  # as typed, not the stripped "it"
+    assert who("@IT_@example.com") == ["it_@example.com"]
+    assert who("@ops- and @dev.") == ["dev.@example.com", "ops-@example.com"]
+    assert who("Over to @alice.") == ["alice@example.com"]  # the end of a sentence
+    assert who("Over to @alice@example.com.") == ["alice@example.com"]
+    assert who("Ask @it.") == ["it@other.example"]  # nobody is "it.", so it is "it" and a full stop
+    assert who("Thanks @it_.") == ["it_@example.com"]  # only the full stop comes off first
+
+
+def test_a_shared_name_as_typed_does_not_fall_through_to_the_stripped_one(client, db_session):
+    team, category, _ = desk(client, db_session)
+    for email in ("it_@a.example", "it_@b.example", "it@c.example"):
+        agent_in_desk(client, db_session, email)
+    back_to(client)
+    classified(client, category, "Shared ending")
+    ticket = ticket_named(db_session, "Shared ending")
+    ann = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
+
+    assert mentioned_in(db_session, ticket, "@it_ please", ann) == []
 
 
 def test_a_name_two_agents_share_mentions_nobody(client, db_session):
