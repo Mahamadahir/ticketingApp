@@ -226,7 +226,7 @@ def internal_person(
     if release_connection:
         session.commit()
     for candidate in candidates:
-        for raw in _rows_for(session, candidate, timeout):
+        for raw in (_rows_for(session, candidate) if timeout is None else _rows_for(session, candidate, timeout)):
             if raw.get("id") and _refusal(raw) is None and (raw.get("mail") or "").strip().lower() == candidate:
                 return _person(raw)
     return None
