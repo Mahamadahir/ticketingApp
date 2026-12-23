@@ -20,6 +20,7 @@ from sqlmodel import Session, select
 
 from app.audit import log_action
 from app.config import settings
+from app.signin_messages import SSO_REFUSALS
 from app.models import LinkedIdentity, Ticket, TicketFollower, User, UserRole
 
 logger = logging.getLogger(__name__)
@@ -194,7 +195,7 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
     oid = normal_oid(oid)
     email = email.strip().lower()
     if oid is None:
-        raise SsoRefused("no_oid_claim", "Sign-in did not return an object id. Ask an administrator.")
+        raise SsoRefused("no_oid_claim", SSO_REFUSALS["no-oid-claim"])
 
     linked = _linked_sign_in(session, oid, email)
     if linked is not None:
@@ -217,7 +218,7 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
             )
             raise SsoRefused(
                 "oid_mismatch",
-                "This email address belongs to a different account. Ask an administrator to sort it out.",
+                SSO_REFUSALS["oid-mismatch"],
             )
         main = merged_into(session, user)
         if main is not None:
@@ -345,7 +346,7 @@ def _linked_sign_in(session: Session, oid: str, email: str) -> Optional[User]:
             )
             raise SsoRefused(
                 "linked_oid_mismatch",
-                "This email address is linked to another account. Ask an administrator to sort it out.",
+                SSO_REFUSALS["linked-oid-mismatch"],
             )
         if not link.entra_object_id:
             if session.exec(select(User.id).where(func.lower(User.entra_object_id) == oid)).first() is not None:
@@ -388,7 +389,7 @@ def _refresh_from_claims(session: Session, user: User, email: str, display_name:
             )
             raise SsoRefused(
                 "email_conflict",
-                "Your email address changed, and the new address belongs to another account. Ask an administrator.",
+                SSO_REFUSALS["email-conflict"],
             )
         old_email = user.email
         log_action(session, email, "user", user.id, "email_changed", f"{user.email} -> {email} (from the Entra sign-in)")
@@ -415,7 +416,7 @@ def _flush_or_refuse(session: Session, reason: str) -> None:
         with session.begin_nested():
             session.flush()
     except IntegrityError:
-        raise SsoRefused(reason, "This directory account is already linked to another user. Ask an administrator.")
+        raise SsoRefused(reason, SSO_REFUSALS["oid-in-use"])
 
 
 def refresh_job_title(session: Session, user: User, claim_title: Optional[str] = None) -> None:
