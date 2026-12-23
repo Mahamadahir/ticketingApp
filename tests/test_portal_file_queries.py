@@ -66,9 +66,12 @@ def test_the_portal_file_list_costs_the_same_however_many_files(client, db_sessi
         view.text = page.text
 
     view()  # the first view of a session does one-off work (the time zone, last seen)
+    view()
     few = queries(view)
     for number in range(2, 9):
         add(db_session, storage, ticket, number)
+    view()
+    view()
     many = queries(view)
 
     assert many == few

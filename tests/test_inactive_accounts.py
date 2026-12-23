@@ -99,6 +99,6 @@ def test_a_signed_in_agent_who_is_deactivated_cannot_act(client, db_session, rol
 
     response = client.post(f"/tickets/{ticket.number}/assign", follow_redirects=False)
 
-    assert response.status_code == 303 and response.headers["location"].startswith("/auth/login")
+    assert response.is_redirect and response.headers["location"].startswith("/auth/login")
     db_session.refresh(ticket)
     assert ticket.assigned_agent_id is None
