@@ -264,7 +264,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
         description=(
             "Tickets created in the range. Met: done by the deadline. Breached: done late, or overdue and not done. "
             "% met: met out of met plus breached. With no email to the requester, a ticket is judged by when it finished. "
-            "Pauses are already in the deadlines, but a service request's Due date does not move for one. "
+            "Awaiting user, Awaiting approval and Scheduled pauses are in the deadlines; a service request's Due date never moves. "
             "Problems have no resolution target, so only their first response counts. "
             "A reopened ticket counts once, for its first resolution."
         ),

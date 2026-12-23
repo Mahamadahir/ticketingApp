@@ -356,8 +356,9 @@ def test_the_service_levels_rule_is_said_once_and_each_target_keeps_one_line(cli
         assert f"How long a {priority} ticket may wait for its resolution.</span>" in page
 
 
-def test_a_group_with_no_lede_shows_none(client, db_session):
+def test_a_group_with_no_lede_shows_none(client, db_session, monkeypatch):
     admin(client, db_session)
+    monkeypatch.delitem(GROUP_LEDES, "teams")  # every group has one today
     assert "setting-lede" not in client.get("/admin/settings?group=teams").text
 
 

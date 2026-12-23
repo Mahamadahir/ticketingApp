@@ -7,7 +7,7 @@
   <div class="nr-form-head">
     <h2>2. {{ chosen_title }}</h2>
     <p class="nr-hint" id="mb-help-mine"{% if f.whose == "other" %} hidden{% endif %}>A colleague also gets your mail for the time you choose; you keep a copy. Deleting or turning off the "IT Support forwarding" rule in Outlook stops it.</p>
-    <p class="nr-hint" id="mb-help-other"{% if f.whose != "other" %} hidden{% endif %}>A colleague also gets this mail; the owner keeps a copy, is told and can stop it. Deleting or turning off the "IT Support forwarding" rule in Outlook stops it.</p>
+    <p class="nr-hint" id="mb-help-other"{% if f.whose != "other" %} hidden{% endif %}>A colleague also gets this mail; the owner keeps a copy, is told when it is set up and can stop it. Deleting or turning off the "IT Support forwarding" rule in Outlook stops it.</p>
   </div>
   <input type="hidden" name="request_type_id" value="{{ chosen.id }}" />
 

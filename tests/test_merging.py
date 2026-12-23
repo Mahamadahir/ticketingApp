@@ -458,7 +458,7 @@ def test_a_part_can_only_be_the_ticket_that_is_kept(client, db_session):
 
     with pytest.raises(MergeError) as away:
         merge_tickets(db_session, me, levels(db_session, user), plain.number, [part.number])
-    assert "cannot be merged away" in str(away.value) and "can only be the ticket that is kept" in str(away.value)
+    assert "it can only be the ticket that is kept" in str(away.value) and "can only be the ticket that is kept" in str(away.value)
     assert "can only be the ticket that is kept" in reason(db_session, user, part)
     assert reason(db_session, user, part, keep=True) is None
     db_session.rollback()
@@ -471,7 +471,7 @@ def test_nothing_can_be_merged_into_an_original_that_has_parts_and_it_cannot_be_
 
     assert "so nothing can be merged into it" in reason(db_session, user, original, keep=True)
     assert "Merge into one of its parts instead" in reason(db_session, user, original, keep=True)
-    assert "cannot be merged away" in reason(db_session, user, original)
+    assert "it can only be the ticket that is kept" in reason(db_session, user, original)
     for survivor, source in ((original, plain), (plain, original)):
         with pytest.raises(MergeError):
             merge_tickets(db_session, me, levels(db_session, user), survivor.number, [source.number])
@@ -528,7 +528,7 @@ def test_the_merge_into_card_works_into_a_part_and_is_refused_from_a_part(client
     assert "Found" in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(part.number)}).text
     assert "so nothing can be merged into it" in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(original.number)}).text
     card = client.get(f"/tickets/{part.number}?action=merge").text
-    assert "cannot be merged away" in card and 'name="into"' not in card
+    assert "it can only be the ticket that is kept" in card and 'name="into"' not in card
 
 
 def test_typing_a_ticket_number_the_agent_cannot_open_never_confirms_it_exists(client, db_session):

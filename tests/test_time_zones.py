@@ -537,7 +537,7 @@ def test_the_backdate_form_is_shown_and_read_in_the_agents_own_zone(client, db_s
     db_session.commit()
     page = client.get(f"/tickets/{ticket.number}?action=backdate").text
     assert 'name="reported_at" value="2026-10-26T01:00"' in page  # 16:00 UTC is 01:00 the next day in Tokyo
-    assert "times in your time zone (Asia/Tokyo)" in page
+    assert "your time (Asia/Tokyo)" in page
 
 
 def test_parse_local_moment_reads_winter_and_summer_time_in_london():
