@@ -101,7 +101,7 @@ def test_an_idle_session_ends_and_activity_keeps_it_alive(client, db_session):
     db_session.commit()
     response = client.get("/portal", follow_redirects=False)
     assert response.status_code in (302, 307) and response.headers["location"].startswith("/auth/login")
-    assert "signed+out" in response.headers["location"]
+    assert response.headers["location"] == "/auth/login?error=signed-out"
 
 
 def test_the_idle_timeout_is_an_admin_setting(client, db_session):
@@ -229,7 +229,7 @@ def test_a_local_account_that_is_inactive_cannot_sign_in(client, db_session):
     assert session_rows(db_session) == []
     # a wrong password still gets the usual message, not the deactivation one
     wrong = client.post("/auth/local-login", data={"email": "local@example.com", "password": "nope"}, follow_redirects=False)
-    assert "Invalid" in wrong.headers["location"]
+    assert wrong.headers["location"] == "/auth/login?error=invalid"
 
 
 def test_changing_a_role_ends_that_users_sessions(client, db_session):
@@ -335,6 +335,7 @@ def test_an_email_already_bound_to_another_oid_is_refused_and_audited(client, db
     assert response.status_code == 303 and response.headers["location"].startswith("/auth/login?error=")
     assert not signed_in(client)
     assert session_rows(db_session) == []
+    assert response.headers["location"] == "/auth/login?error=oid-mismatch"
     assert audits(db_session, "sso_oid_mismatch")
     assert db_session.exec(select(ActivityLog).where(ActivityLog.detail == "oid_mismatch")).first()
     user = db_session.exec(select(User)).one()

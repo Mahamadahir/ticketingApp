@@ -98,7 +98,9 @@
       "routes": [],
       "summary": "",
       "tables": [],
-      "tests": []
+      "tests": [
+        "tests/test_event_classification.py"
+      ]
     },
     {
       "classes": [
@@ -685,6 +687,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_reply_files.py",
         "tests/test_subject_access.py",
         "tests/test_teams_intake.py",
@@ -822,7 +825,9 @@
         "tests/test_hardening.py",
         "tests/test_login_lockout.py",
         "tests/test_outage_mode.py",
+        "tests/test_security.py",
         "tests/test_sessions.py",
+        "tests/test_signin_messages.py",
         "tests/test_visibility.py"
       ]
     },
@@ -1483,6 +1488,7 @@
         "tests/test_notification_followup.py",
         "tests/test_outbound_mail.py",
         "tests/test_pending_files.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_mailbox.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
@@ -2095,7 +2101,8 @@
         "app.audit",
         "app.config",
         "app.graph_client",
-        "app.models"
+        "app.models",
+        "app.signin_messages"
       ],
       "module": "app.identity",
       "routes": [],
@@ -2929,6 +2936,7 @@
         "app.routers.tickets",
         "app.routers.webhooks",
         "app.sessions",
+        "app.signin_messages",
         "app.static_url",
         "app.telemetry",
         "app.templating",
@@ -2951,6 +2959,7 @@
         "tests/test_htmx_errors.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_outage_mode.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_public_surface.py",
@@ -3697,6 +3706,7 @@
         "tests/test_hardening.py",
         "tests/test_htmx_errors.py",
         "tests/test_htmx_partials.py",
+        "tests/test_inactive_accounts.py",
         "tests/test_inbound_mail.py",
         "tests/test_job_runs.py",
         "tests/test_linked_identities.py",
@@ -3741,6 +3751,7 @@
         "tests/test_permissions.py",
         "tests/test_picker_followers_raise.py",
         "tests/test_portal.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -3780,6 +3791,7 @@
         "tests/test_service_level_box.py",
         "tests/test_sessions.py",
         "tests/test_shell.py",
+        "tests/test_signin_messages.py",
         "tests/test_signin_pages.py",
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
@@ -6210,6 +6222,7 @@
         "app.rate_limit",
         "app.routers.link_account",
         "app.sessions",
+        "app.signin_messages",
         "app.templating"
       ],
       "module": "app.routers.auth",
@@ -6504,6 +6517,7 @@
         "app.linked_identities",
         "app.models",
         "app.settings_store",
+        "app.signin_messages",
         "app.templating"
       ],
       "module": "app.routers.link_account",
@@ -7794,7 +7808,8 @@
         "app.routers.admin",
         "app.routers.auth",
         "app.routers.my_settings",
-        "app.scheduled_jobs"
+        "app.scheduled_jobs",
+        "app.signin_messages"
       ],
       "imports": [
         "app.database",
@@ -7806,7 +7821,8 @@
       "summary": "Server-side sign-in sessions (#157).",
       "tables": [],
       "tests": [
-        "tests/test_sessions.py"
+        "tests/test_sessions.py",
+        "tests/test_signin_messages.py"
       ]
     },
     {
@@ -7984,6 +8000,32 @@
         "tests/test_time_zones.py",
         "tests/test_tp_cards.py",
         "tests/test_triage.py"
+      ]
+    },
+    {
+      "classes": [],
+      "file": "app/signin_messages.py",
+      "functions": [
+        "break_glass_url",
+        "login_error_key",
+        "login_url",
+        "sso_refusal_key"
+      ],
+      "imported_by": [
+        "app.identity",
+        "app.main",
+        "app.routers.auth",
+        "app.routers.link_account"
+      ],
+      "imports": [
+        "app.sessions"
+      ],
+      "module": "app.signin_messages",
+      "routes": [],
+      "summary": "The messages of the sign-in and break-glass pages (#569), the pattern of app/job_errors.py: a redirect carries a short",
+      "tables": [],
+      "tests": [
+        "tests/test_signin_messages.py"
       ]
     },
     {
@@ -8259,6 +8301,7 @@
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_pending_files.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_reply_files.py",
@@ -8467,6 +8510,7 @@
       "summary": "The team activity feed: everything that happened on the tickets an agent can open,",
       "tables": [],
       "tests": [
+        "tests/test_event_classification.py",
         "tests/test_msp_mail.py",
         "tests/test_queue_status_sort.py",
         "tests/test_reactions.py",
@@ -9663,6 +9707,7 @@
         "may_set_training",
         "may_triage",
         "may_view_attachment",
+        "requester_file_messages",
         "require_access",
         "team_members",
         "ticket_access",
@@ -10057,6 +10102,12 @@
       "type": "str"
     },
     {
+      "default": "Field(default=12, ge=4, le=16)",
+      "env": "BCRYPT_ROUNDS",
+      "name": "bcrypt_rounds",
+      "type": "int"
+    },
+    {
       "default": "(url with credentials)",
       "env": "DATABASE_URL",
       "name": "database_url",
@@ -10419,6 +10470,7 @@
     "tests/test_entra_check.py",
     "tests/test_escalation.py",
     "tests/test_escalation_tidy.py",
+    "tests/test_event_classification.py",
     "tests/test_feedback_views.py",
     "tests/test_filter_bar_pages.py",
     "tests/test_follower_updates.py",
@@ -10432,6 +10484,7 @@
     "tests/test_htmx_errors.py",
     "tests/test_htmx_js_vals.py",
     "tests/test_htmx_partials.py",
+    "tests/test_inactive_accounts.py",
     "tests/test_inbound_mail.py",
     "tests/test_job_runs.py",
     "tests/test_link_targets.py",
@@ -10479,6 +10532,7 @@
     "tests/test_permissions.py",
     "tests/test_picker_followers_raise.py",
     "tests/test_portal.py",
+    "tests/test_portal_file_queries.py",
     "tests/test_portal_home.py",
     "tests/test_portal_mailbox.py",
     "tests/test_portal_new.py",
@@ -10523,6 +10577,7 @@
     "tests/test_service_level_box.py",
     "tests/test_sessions.py",
     "tests/test_shell.py",
+    "tests/test_signin_messages.py",
     "tests/test_signin_pages.py",
     "tests/test_sla.py",
     "tests/test_sla_reopen.py",

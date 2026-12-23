@@ -4,6 +4,7 @@ database is rebuilt from the models for every test, so it cannot be migrated).""
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg2
@@ -42,15 +43,15 @@ SELECT setval(pg_get_serial_sequence('ticketapproval','id'), 11);
 """
 
 
-@pytest.fixture
-def scratch():
+@contextmanager
+def scratch_database():
     """An empty scratch database (the test database's name plus _mig) and a runner for alembic in it."""
     parsed = make_url(TEST_DATABASE_URL)
     name = f"{parsed.database}_mig"
     admin = psycopg2.connect(host=parsed.host, port=parsed.port, user=parsed.username, password=parsed.password, dbname="postgres")
     admin.autocommit = True
     with admin.cursor() as cursor:
-        cursor.execute(f'DROP DATABASE IF EXISTS "{name}"')
+        cursor.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
         cursor.execute(f'CREATE DATABASE "{name}"')
     url = parsed.set(database=name).render_as_string(hide_password=False)
 
@@ -63,15 +64,30 @@ def scratch():
         assert result.returncode == 0, result.stderr
         return result
 
+    opened = []
+
     def connect():
+        # `with connect() as c` ends the transaction but does not close the connection, and a failed test's
+        # traceback keeps it alive, so each one is kept here and closed before the DROP (#332).
         connection = psycopg2.connect(host=parsed.host, port=parsed.port, user=parsed.username, password=parsed.password, dbname=name)
         connection.autocommit = True
+        opened.append(connection)
         return connection
 
-    yield alembic, connect
-    with admin.cursor() as cursor:
-        cursor.execute(f'DROP DATABASE IF EXISTS "{name}"')
-    admin.close()
+    try:
+        yield alembic, connect
+    finally:
+        for connection in opened:
+            connection.close()
+        with admin.cursor() as cursor:
+            cursor.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')  # also any connection not from connect()
+        admin.close()
+
+
+@pytest.fixture
+def scratch():
+    with scratch_database() as database:
+        yield database
 
 
 def rows(connect, query):
@@ -193,3 +209,21 @@ INSERT INTO ticketapproval (id, ticket_id, approver_id, decision, comment, creat
     ]
     assert rows(connect, "SELECT count(*) FROM approvalvote") == [(2,)]
     assert rows(connect, "SELECT count(*) FROM approvalgroupmember") == [(2,)]
+
+
+def test_the_scratch_database_drops_with_connections_still_open():
+    """A test that fails still holds its connections at teardown, which made the DROP fail with ObjectInUse and
+    every later test using the scratch database error too (#332)."""
+    parsed = make_url(TEST_DATABASE_URL)
+    stray = None
+    try:
+        with scratch_database() as (_, connect):
+            held = connect()
+            stray = psycopg2.connect(host=parsed.host, port=parsed.port, user=parsed.username,
+                                     password=parsed.password, dbname=f"{parsed.database}_mig")
+        assert held.closed
+        with scratch_database() as (_, connect):  # the name is free again
+            assert rows(connect, "SELECT 1") == [(1,)]
+    finally:
+        if stray is not None:
+            stray.close()
