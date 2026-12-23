@@ -963,7 +963,7 @@ File: `app/linked_identities.py`
 
 - Classes: `AccountSummary`, `LinkError`, `LinkRow`, `Outcome`
 - Functions: `apply_link`, `approve`, `check_address`, `check_code`, `check_pair`, `classified_keys`, `decline`, `find_account`, `is_privileged`, `link_accounts`, `link_address`, `link_by_code`, `link_of`, `may_unlink`, `moved_keys`, `needs_approval`, `normal_address`, `not_carried_over`, `request_code`, `requester_addresses`, `rows_for`, `self_service_link`, `settle`, `summarise`, `unlink`, `user_foreign_keys`
-- Imports: `app.approvals`, `app.audit`, `app.config`, `app.identity`, `app.mail`, `app.models`, `app.never_follow`, `app.notifications`, `app.sessions`, `app.settings_store`, `app.ticket_service`
+- Imports: `app.approvals`, `app.audit`, `app.config`, `app.identity`, `app.mail`, `app.models`, `app.never_follow`, `app.notifications`, `app.sessions`, `app.settings_store`, `app.teams`, `app.ticket_service`
 - Imported by: `app.admin_people`, `app.routers.admin`, `app.routers.link_account`
 - Tests: `test_admin_users_page.py`, `test_linked_identities.py`, `test_reactions.py`, `test_schema_values.py`
 
@@ -1865,7 +1865,7 @@ File: `app/teams.py`
 - Classes: `BotDelivery`, `Unsendable`, `Withdrawn`
 - Functions: `backoff_minutes`, `can_deliver`, `can_message_requester`, `deliver_pending`, `describe_failure`, `escape_markdown`, `gave_up`, `give_up`, `has_chat_with_bot`, `is_app_removed`, `is_permanent`, `link_for`, `link_target`, `markdown_body`, `markdown_lines`, `mention_name`, `message`, `new_ticket_card`, `new_ticket_post`, `notification_card`, `notification_post`, `notifications_on`, `plain`, `portal_link`, `post_card`, `queue_new_ticket`, `queue_notification`, `queue_requester_message`, `record_failure`, `reply_backoff_minutes`, `reply_falls_back`, `requester_message_post`, `route_for`, `send_bot`, `ticket_link`, `trim_address`
 - Imports: `app.action_links`, `app.attachments`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.config`, `app.identity`, `app.messages`, `app.models`, `app.notifications`, `app.person_data`, `app.reactions`, `app.reply_channel`, `app.settings_store`, `app.teams_conversations`
-- Imported by: `app.admin_home`, `app.approval_reminders`, `app.attachment_retries`, `app.auto_close_chase`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.inbound`, `app.jobs`, `app.mail`, `app.reply_channel`, `app.routers.admin`, `app.teams_log_message`, `app.thread`, `app.ticket_emails`, `app.ticket_service`
+- Imported by: `app.admin_home`, `app.approval_reminders`, `app.attachment_retries`, `app.auto_close_chase`, `app.bot_cards`, `app.bot_connector`, `app.bot_mailbox_cards`, `app.inbound`, `app.jobs`, `app.linked_identities`, `app.mail`, `app.reply_channel`, `app.routers.admin`, `app.teams_log_message`, `app.thread`, `app.ticket_emails`, `app.ticket_service`
 - Tests: `test_admin_frame.py`, `test_anonymisation.py`, `test_approval_reminders.py`, `test_attachment_retries.py`, `test_auto_close_chase.py`, `test_email_header.py`, `test_inbound_mail.py`, `test_linked_identities.py`, `test_notification_dismiss.py`, `test_outbound_mail.py`, `test_reactions.py`, `test_schema_values.py`, `test_teams.py`, `test_teams_approvals.py`, `test_teams_bot.py`, `test_teams_copy_sending.py`, `test_teams_dm.py`, `test_teams_followups.py`, `test_teams_hold.py`, `test_teams_intake.py`, `test_teams_mailbox.py`, `test_thread_channels.py`, `test_ticket_emails.py`, `test_wiring_3f.py`, `test_withdraw.py`
 
 ### `app.teams_approvals`

@@ -550,6 +550,7 @@ def request_code(
     per-person and per-address hourly limits (counted from the stored codes, so they hold across replicas). Commits
     the code before sending, so the limits count even when the send fails. Raises LinkError."""
     from app.mail import send_link_code
+    from app.teams import Unsendable
 
     now = now or _now()
     address = normal_address(address)
@@ -583,7 +584,7 @@ def request_code(
     try:
         send_link_code(session, address, code, me.display_name or me.email, minutes, send)
     except Exception as error:
-        log.warning("Link code email to %s failed: %s", address, type(error).__name__)
+        log.warning("Link code email to %s failed: %s", address, error if isinstance(error, Unsendable) else type(error).__name__)
         row = session.get(LinkCode, row.id)
         row.used_at = now  # that code was never delivered, so it is not a code anyone can use
         session.add(row)

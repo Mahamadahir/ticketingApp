@@ -280,8 +280,8 @@ def test_a_closed_ticket_is_not_reopened_the_page_says_to_reply(client, db_sessi
     page = public.get(f"/reopen/{found['reopen']}")
     posted = public.post(f"/reopen/{found['reopen']}")
 
-    assert "Reply to the email" in page.text and "Reopen this ticket" not in page.text
-    assert "Reply to the email" in posted.text
+    assert "Reply to our email" in page.text and "Reopen this ticket" not in page.text
+    assert "Reply to our email" in posted.text
     ticket = fresh(db_session, ticket)
     assert ticket.status == TicketStatus.CLOSED and ticket.reopen_count == 0
     assert all(t.used_at is None for t in tokens_of(db_session, ticket))

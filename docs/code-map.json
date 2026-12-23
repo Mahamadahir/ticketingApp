@@ -2413,6 +2413,7 @@
         "app.notifications",
         "app.sessions",
         "app.settings_store",
+        "app.teams",
         "app.ticket_service"
       ],
       "module": "app.linked_identities",
@@ -8527,6 +8528,7 @@
         "app.bot_mailbox_cards",
         "app.inbound",
         "app.jobs",
+        "app.linked_identities",
         "app.mail",
         "app.reply_channel",
         "app.routers.admin",

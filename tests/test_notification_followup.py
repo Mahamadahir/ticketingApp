@@ -47,7 +47,7 @@ def test_a_requester_who_has_not_opted_out_is_recorded_as_to_be_told(client, db_
 
     ticket, [notice] = notice_for(db_session, "Desk visit")
     assert (notice.to_value, notice.actor_email) == ("will be told", "agent@example.com")
-    assert "will be told by email" in notice.detail
+    assert "set to be told by email" in notice.detail
     assert "will be told" in client.get(f"/tickets/{ticket.number}").text  # the agent can see it
 
 

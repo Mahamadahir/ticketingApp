@@ -181,7 +181,7 @@ def test_the_ticket_is_announced_like_any_new_ticket(public, db_session, ann, mo
 def test_an_empty_message_or_help_gets_the_help_text_and_makes_nothing(public, connector, db_session, ann):
     say(public, "   ")
     say(public, "Help")
-    assert tickets(db_session) == [] and all("Start a message with new:" in t for k, t in replies(connector))
+    assert tickets(db_session) == [] and all("start with new:" in t for k, t in replies(connector))
 
 
 # ---- Replying --------------------------------------------------------------------------------------------

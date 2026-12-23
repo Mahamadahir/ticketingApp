@@ -625,7 +625,7 @@ def test_tickets_in_a_split_are_refused_whether_the_original_or_a_part(client, d
     assert split(client, original, ("One", ""), ("Two", "")).status_code == 200
     part, _ = subs_of(db_session, original)
 
-    assert "was split from another ticket" in reason(db_session, user, part)  # as a ticket to merge away; it can still be kept
+    assert "is part of a split" in reason(db_session, user, part)  # as a ticket to merge away; it can still be kept
     assert "was split into 2 tickets" in reason(db_session, user, original)
 
 

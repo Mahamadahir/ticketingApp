@@ -704,7 +704,7 @@ def test_the_help_text_says_mine_by_default_and_neutral_when_someone_elses_is_ch
     chosen = getattr(world, kind)
     page = client.get(f"/portal/new?request_type_id={chosen.id}").text
     assert help_lines(page) == (True, False)
-    assert ("Mail sent to you is also sent" if kind == "forwarding" else "access to your mailbox") in page
+    assert ("A colleague also gets your mail" if kind == "forwarding" else "access to your mailbox") in page
     assert "The owner is told when it is set up and can" in page  # the neutral paragraph is in the page for the script to show
     # the server shows the choice again after a refusal (no script needed)
     refused = ask(client, chosen, owner_object_id="")
