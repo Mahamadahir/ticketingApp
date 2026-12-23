@@ -6,7 +6,9 @@ page, on the card the change came from; a refusal comes back as that page, statu
 
 import re
 from datetime import datetime, timedelta, timezone
+from html import unescape
 
+import pytest
 from sqlalchemy import event
 from sqlmodel import select
 
@@ -608,14 +610,67 @@ def test_the_tabs_and_the_pending_count(client, db_session):
     assert '<th scope="col">Person</th>' not in tab  # the people table is the other tab
 
 
+def alert(html) -> str:
+    """The refusal shown on the Link requests tab, or "" when there is none."""
+    found = re.search(r'<p class="error" role="alert">(.*?)</p>', html, re.S)
+    return unescape(found.group(1)) if found else ""
+
+
+@pytest.mark.parametrize("key", sorted(links.LINK_ERRORS))
+def test_each_link_error_key_shows_its_own_sentence(client, db_session, key):
+    boss(client, db_session)
+    ann = person(db_session, "ann@example.com")
+    shown = alert(client.get(f"/admin/users?tab=links&link_error={key}&account={ann.id}").text)
+    assert shown == links.LINK_ERRORS[key].format(email="ann@example.com")
+
+
+@pytest.mark.parametrize("query", [
+    "link_error=Your+account+is+locked.+Sign+in+at+evil.example",
+    "link_error=nope",
+    "link_error=%7Bemail%7D",
+    "link_error=already-merged",  # names an account: without one there is no sentence
+    "link_error=already-merged&account=evil.example",
+    "link_error=already-merged&account=999999",
+    "link_error=main-inactive&account=99999999999999999999",
+    "link_error=main-inactive&account=%C2%B2",
+    "account=1",
+])
+def test_free_text_and_unknown_keys_show_nothing(client, db_session, query):
+    boss(client, db_session)
+    response = client.get(f"/admin/users?tab=links&{query}")
+    assert response.status_code == 200
+    assert alert(response.text) == "" and "evil.example" not in response.text
+
+
+def test_a_link_refusal_redirects_with_a_key_and_the_account_it_names(client, db_session):
+    boss(client, db_session)
+    main = person(db_session, "ann@a.example", role=UserRole.END_USER, is_active=False)
+    other = person(db_session, "ann@b.example", role=UserRole.END_USER)
+
+    def refusal(response) -> tuple[str, str]:
+        location = response.headers["location"]
+        return location, alert(client.get(location).text)
+
+    pair = f"/admin/links/preview?main_email={main.email}&other_email={other.email}"
+    location, shown = refusal(client.get(pair, follow_redirects=False))
+    assert location == f"/admin/users?tab=links&link_error=main-inactive&account={main.id}"
+    assert shown == "ann@a.example is inactive, so it cannot be the main account."
+    location, shown = refusal(client.post("/admin/links", data={"main_id": other.id, "secondary_id": other.id}, follow_redirects=False))
+    assert location == "/admin/users?tab=links&link_error=same-account" and shown == "That is the same account."
+    client.post("/admin/links", data={"main_id": other.id, "secondary_id": main.id})
+    location, shown = refusal(client.get(pair, follow_redirects=False))
+    assert location == f"/admin/users?tab=links&link_error=already-merged&account={main.id}"
+    assert shown == "ann@a.example is already linked into another account. Unlink it first."
+
+
 def test_the_link_requests_tab_shows_errors_and_old_addresses_on_request(client, db_session):
     boss(client, db_session)
-    html = client.get("/admin/users?tab=links&link_error=Nope").text
-    assert "Nope" in html and "No link requests are waiting." in html
+    html = client.get("/admin/users?tab=links&link_error=not-waiting").text
+    assert alert(html) == "That request is no longer waiting." and "No link requests are waiting." in html
     assert "/admin/users?tab=links&amp;aliases=1" in html
     assert "Showing old addresses" in client.get("/admin/users?tab=links&aliases=1").text
     preview = client.get("/admin/links/preview?main_email=nobody@example.com&other_email=nobody2@example.com", follow_redirects=False)
-    assert preview.headers["location"].startswith("/admin/users?tab=links&link_error=")
+    assert preview.headers["location"] == "/admin/users?tab=links&link_error=accounts-missing"
 
 
 def test_link_actions_return_to_the_link_requests_tab(client, db_session):
@@ -629,7 +684,7 @@ def test_link_actions_return_to_the_link_requests_tab(client, db_session):
 def test_a_link_error_does_not_break_the_list(client, db_session):
     boss(client, db_session)
     ann = person(db_session, "ann@example.com")
-    html = client.get("/admin/users?link_error=Nope").text
+    html = client.get("/admin/users?link_error=not-waiting").text
     assert f'href="/admin/users/{ann.id}"' in html
 
 
