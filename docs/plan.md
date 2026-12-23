@@ -1160,7 +1160,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   agent menu that shows the unread count and refreshes every 30 seconds (the poll does not clear
   the flash area). Two things notify so far: a ticket assigned to you (triage, assign, re-assign;
   never to the person who did it) and an @mention in an internal note. `@bob` matches the part of an
-  email address before the @, any case; `@bob@example.com` matches the whole address; a name two
+  email address before the @, any case (what was typed is tried first, so an address ending in `.`, `-` or `_` can be mentioned, then without a trailing full stop or dash); `@bob@example.com` matches the whole address; a name two
   accounts share matches neither; only agents who can open the ticket are told, and never the
   author. Emails to the requester do not mention anyone. Opening a notification and "mark all read"
   are POSTs, so a link scanner or prefetch cannot read them away. Everything that notifies goes

@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlmodel import select
 
-from app import reply_files
+from app import reply_files, time_zones
 from app.config import settings
 from app.main import app
 from app.messages import requester_status, requester_steps
@@ -24,8 +24,10 @@ from app.models import (
 from app.settings_store import INBOUND_MAX_ATTACHMENTS, set_setting
 from app.storage import LocalStorage, get_storage
 from app.visibility import access_context, may_view_attachment
-from tests.conftest import create_team, login_as, set_role
+from tests.conftest import create_team, freeze_now, login_as, set_role
 
+# The year is left out of a date only in the year being lived in, so the tests naming 12 November 2026 pin the clock.
+NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
 PDF = b"%PDF-1.7\n" + b"x" * 200
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x01" * 3000
 
@@ -87,7 +89,8 @@ def test_the_steps_for_each_status(db_session, status, expected):
     assert steps_of(db_session, make(db_session, status)) == expected
 
 
-def test_a_scheduled_request_names_its_day_as_the_second_step(db_session):
+def test_a_scheduled_request_names_its_day_as_the_second_step(db_session, monkeypatch):
+    freeze_now(monkeypatch, NOW, time_zones)
     ticket = make(db_session, TicketStatus.SCHEDULED, scheduled_for=date(2026, 11, 12))
     assert steps_of(db_session, ticket)[1] == ("Scheduled for Thursday 12 November", "current")
 
@@ -296,7 +299,8 @@ def test_the_page_says_how_many_files_and_how_big(client, db_session):
 
 
 @pytest.mark.parametrize("status", list(TicketStatus))
-def test_every_status_has_exactly_one_current_step_that_matches_the_chip(db_session, status):
+def test_every_status_has_exactly_one_current_step_that_matches_the_chip(db_session, status, monkeypatch):
+    freeze_now(monkeypatch, NOW, time_zones)
     ticket = make(db_session, status, scheduled_for=date(2026, 11, 12))
     chip = requester_status(db_session, ticket, "UTC")
     steps = requester_steps(ticket, chip)

@@ -252,6 +252,7 @@ def list_users(
     page: int = 1,
     inactive: Optional[str] = None,
     link_error: str = "",
+    account: str = "",
     aliases: int = 0,
     q: str = "",
     role: str = "",
@@ -286,7 +287,7 @@ def list_users(
                 "pending_count": len(pending_links),
                 "active_links": links.rows_for(session, links.ACTIVE, aliases=bool(aliases), limit=200),
                 "show_aliases": bool(aliases),
-                "link_error": link_error,
+                "link_error": links.link_error_sentence(session, link_error, account),
             },
         )
 
@@ -345,8 +346,10 @@ def _links_tab(return_to: str = "") -> str:
     return target if "tab=links" in target else LINKS_TAB  # only ever the Link requests tab
 
 
-def _users_with_link_error(message: str, return_to: str = "") -> RedirectResponse:
-    return RedirectResponse(back_to(_links_tab(return_to), LINKS_TAB, link_error=message), status_code=303)
+def _users_with_link_error(refusal: links.LinkError, return_to: str = "") -> RedirectResponse:
+    """Back to the Link requests tab with the refusal as its key (links.LINK_ERRORS), never its words."""
+    named = {"account": refusal.account_id} if refusal.account_id else {}
+    return RedirectResponse(back_to(_links_tab(return_to), LINKS_TAB, link_error=refusal.key, **named), status_code=303)
 
 
 @router.get("/links/preview", response_class=HTMLResponse)
@@ -362,11 +365,11 @@ def preview_link(
     main = session.exec(select(User).where(func.lower(User.email) == main_email.strip().lower())).first()
     secondary = session.exec(select(User).where(func.lower(User.email) == other_email.strip().lower())).first()
     if main is None or secondary is None:
-        return _users_with_link_error("Both addresses must belong to existing accounts (an account exists once its person has signed in).")
+        return _users_with_link_error(links.refused("accounts-missing"))
     try:
         links.check_pair(session, main, secondary)
     except links.LinkError as refusal:
-        return _users_with_link_error(str(refusal))
+        return _users_with_link_error(refusal)
     main_summary, secondary_summary = links.summarise(session, main), links.summarise(session, secondary)
     return templates.TemplateResponse(
         request,
@@ -393,7 +396,7 @@ def create_link(
         session.commit()
     except links.LinkError as refusal:
         session.rollback()
-        return _users_with_link_error(str(refusal))
+        return _users_with_link_error(refusal)
     return RedirectResponse(LINKS_TAB, status_code=303)
 
 
@@ -417,7 +420,7 @@ def approve_link(
         session.commit()
     except links.LinkError as refusal:
         session.rollback()
-        return _users_with_link_error(str(refusal), return_to)
+        return _users_with_link_error(refusal, return_to)
     return RedirectResponse(_links_tab(return_to), status_code=303)
 
 
@@ -434,7 +437,7 @@ def decline_link(
         session.commit()
     except links.LinkError as refusal:
         session.rollback()
-        return _users_with_link_error(str(refusal), return_to)
+        return _users_with_link_error(refusal, return_to)
     return RedirectResponse(_links_tab(return_to), status_code=303)
 
 
@@ -458,7 +461,7 @@ def unlink_link(
         session.rollback()
         if person is not None:
             return refusal_page(request, session, admin, person, "linked", str(refusal))
-        return _users_with_link_error(str(refusal), return_to)
+        return _users_with_link_error(refusal, return_to)
     return _person_redirect(person.id, "linked", "unlinked") if person is not None else RedirectResponse(_links_tab(return_to), status_code=303)
 
 
