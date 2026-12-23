@@ -812,6 +812,10 @@ is then the one kept), a ticket at the MSP or waiting for approval, a ticket the
 cannot work. A merged ticket counts as neither met nor breached in the SLA reports. No unmerge. Rules: `app/merging.py`; decisions in
 `docs/build-plan.md`.
 
+**SLA of a split ticket (#405).** A ticket with sub-tickets is measured through them: it has no resolution countdown of its own (the ticket
+page and queue say "Measured on its sub-tickets"), is not counted as breached or at risk, and is left out of the SLA report's resolution
+figures. An agent's split counts as its first response; automatic sub-requests do not. The parts keep their own clocks.
+
 **Status of the original while it has sub-tickets.** It is derived, so agents do
 not set it by hand: if every sub-ticket has the same status, the original takes
 it; if exactly one sub-ticket is still unfinished, the original takes that one's

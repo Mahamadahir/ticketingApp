@@ -3784,6 +3784,7 @@
         "tests/test_sla_targets.py",
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
+        "tests/test_split_sla.py",
         "tests/test_splitting.py",
         "tests/test_sr_no_priority.py",
         "tests/test_sso_cancel.py",
@@ -3926,6 +3927,7 @@
         "tests/test_msp_real_mail.py",
         "tests/test_reports_more.py",
         "tests/test_schema_values.py",
+        "tests/test_split_sla.py",
         "tests/test_super_admin_assignee.py",
         "tests/test_ticket_thread.py"
       ]
@@ -5169,6 +5171,7 @@
         "app.reopening",
         "app.report_kit",
         "app.sla",
+        "app.splitting",
         "app.ticket_service",
         "app.time_zones",
         "app.visibility"
@@ -8059,6 +8062,7 @@
       "imports": [
         "app.models",
         "app.settings_store",
+        "app.splitting",
         "app.ticket_service",
         "app.ticket_types",
         "app.time_zones"
@@ -8081,6 +8085,7 @@
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
         "tests/test_sla_targets.py",
+        "tests/test_split_sla.py",
         "tests/test_sr_no_priority.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_page_fragments.py",
@@ -8099,6 +8104,7 @@
         "apply_requester_reply",
         "check_manual_status",
         "derived_status",
+        "has_parts_sql",
         "has_sub_tickets",
         "lock_ticket",
         "make_sub_ticket",
@@ -8106,6 +8112,7 @@
         "prefilled_parts",
         "refresh_open_sub_tickets",
         "request_text",
+        "split_original_ids",
         "split_ticket",
         "sub_ticket_count",
         "sub_tickets_summary",
@@ -8124,10 +8131,12 @@
         "app.msp",
         "app.msp_actions",
         "app.reopening",
+        "app.reports",
         "app.resolution",
         "app.routers.bulk_resolve",
         "app.routers.portal",
         "app.routers.tickets",
+        "app.sla",
         "app.subrequests",
         "app.teams_log_message",
         "app.ticket_service"
@@ -8152,6 +8161,7 @@
         "tests/test_auto_close_chase.py",
         "tests/test_scheduled_status.py",
         "tests/test_split_family.py",
+        "tests/test_split_sla.py",
         "tests/test_splitting.py",
         "tests/test_subrequests.py",
         "tests/test_with_supplier.py"
@@ -10527,6 +10537,7 @@
     "tests/test_sla_targets.py",
     "tests/test_split_before_triage.py",
     "tests/test_split_family.py",
+    "tests/test_split_sla.py",
     "tests/test_splitting.py",
     "tests/test_sr_no_priority.py",
     "tests/test_sso_cancel.py",

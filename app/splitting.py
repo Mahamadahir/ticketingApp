@@ -11,6 +11,10 @@ and source. When the original is split the requester is emailed once (`messages.
 decided by the route (work access on the original); who may *see* the parts is decided by
 visibility, as for links.
 
+The SLA measures a ticket that has sub-tickets through them (#405): it has no resolution clock of its own, whatever made
+the parts (`has_sub_tickets`, `split_original_ids`, `has_parts_sql` are how that is asked). An agent's split is also the
+original's first response; automatic sub-requests are not.
+
 While it has sub-tickets the original's status is derived from them, not set by hand
 (derived_status, sync_original_status). What the requester sees as one mail thread, and
 which messages show on which ticket, is decided in app/messages.py."""
@@ -18,7 +22,8 @@ which messages show on which ticket, is decided in app/messages.py."""
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import exists, func
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from app.messages import add_note, record_split_notice
@@ -26,7 +31,7 @@ from app.models import (
     FINISHED_STATUSES, Category, Message, MessageDirection, MessageVisibility, RequestType, Ticket, TicketStatus, User,
 )
 from app.settings_store import MAX_SUB_TICKETS, count_setting
-from app.sla import Level, recalculate_deadlines
+from app.sla import Level, note_first_response, recalculate_deadlines
 from app.ticket_service import create_ticket, record_event, set_status
 from app.ticket_types import takes_priority
 from app.triage import TriageError, triage_ticket
@@ -142,6 +147,19 @@ def sync_original_status(session: Session, original_id: int) -> bool:
 
 def has_sub_tickets(session: Session, original: Ticket) -> bool:
     return session.exec(select(Ticket.id).where(Ticket.split_from_id == original.id).limit(1)).first() is not None
+
+
+def split_original_ids(session: Session, ticket_ids: list[int]) -> set[int]:
+    """Which of these tickets have sub-tickets, in one query (`has_sub_tickets` for a page of tickets)."""
+    if not ticket_ids:
+        return set()
+    return set(session.exec(select(Ticket.split_from_id).where(Ticket.split_from_id.in_(ticket_ids)).distinct()).all())
+
+
+def has_parts_sql():
+    """`has_sub_tickets` as a condition on the `Ticket` of an outer query."""
+    Part = aliased(Ticket)
+    return exists().where(Part.split_from_id == Ticket.id)
 
 
 def unfinished_sub_ticket_count(session: Session, original: Ticket) -> int:
@@ -346,6 +364,7 @@ def split_ticket(
         # leaves the untriaged queue (the parts are in it), its status can follow theirs and an agent can resolve it.
         original.triaged_at = now
         original.triaged_by_id = actor.id
+    note_first_response(original, now)  # an agent's split is the original's first response (#405)
     original.updated_at = now
     session.add(original)
     sync_original_status(session, original.id)

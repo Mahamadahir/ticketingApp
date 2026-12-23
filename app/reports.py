@@ -58,6 +58,7 @@ from app.ticket_service import EVENT_STATUS_CHANGED
 from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_SENT_TO_MSP
 from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL, review_today
 from app.msp_actions import EVENT_TAKEN_BACK
+from app.splitting import has_parts_sql
 from app.time_zones import format_moment
 from app.navigation import AGENT_ROLES
 from app.visibility import AccessContext, feedback_condition, visible_ticket_condition
@@ -203,7 +204,8 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     )
     # Resolution: decided when finished (on time or late), or when open and already overdue.
     # A problem has no resolution target, only a Next review date (app/problem_reviews.py): it is left out of these figures.
-    res_has = and_(resolution_due.is_not(None), Ticket.type != TicketType.PROBLEM)
+    # Nor has a ticket with sub-tickets: it is measured through its parts (#405). Its first response is counted.
+    res_has = and_(resolution_due.is_not(None), Ticket.type != TicketType.PROBLEM, ~has_parts_sql())
     res_met = and_(res_has, finished, resolved_when <= resolution_due)
     res_breached = and_(
         res_has,
@@ -242,9 +244,12 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     problems_left_out = session.execute(
         sa_select(func.count()).select_from(Ticket).where(*base, *tracked, Ticket.type == TicketType.PROBLEM)
     ).scalar_one()
+    split_left_out = session.execute(  # a problem is already counted by the note above
+        sa_select(func.count()).select_from(Ticket).where(*base, *tracked, Ticket.type != TicketType.PROBLEM, has_parts_sql())
+    ).scalar_one()
     no_sla = session.execute(
         sa_select(func.count()).select_from(Ticket).where(
-            *base, *tracked, Ticket.first_response_due_at.is_(None), Ticket.resolution_due_at.is_(None)
+            *base, *tracked, Ticket.first_response_due_at.is_(None), Ticket.resolution_due_at.is_(None), ~has_parts_sql()
         )
     ).scalar_one()
     return Report(
@@ -256,6 +261,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
             ("Left out: backdated tickets", str(backdated)),
             ("Left out: merged tickets", str(merged)),
             ("Left out: problems (measured by review dates)", str(problems_left_out)),
+            ("Left out: split tickets (measured on their parts)", str(split_left_out)),
             ("Left out: tickets without an SLA", str(no_sla)),
             ("Priority", PRIORITY_NOTE),
             ("First response not yet decided (clock running or paused)", str(undecided_fr)),
@@ -267,6 +273,7 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
             "(a service request's Due date does not move for a pause, so a ticket past its Due date is breached even while paused). "
             "A problem has no resolution target, so its resolution is not counted here (the Incidents per Problem report shows its review dates); its first response is. A ticket finished without "
             "an email to the requester is judged by when it finished (resolving counts as the first response when there was none). "
+            "A ticket with sub-tickets has its resolution measured on them, not on itself; its first response is counted (an agent's split is one). "
             "A ticket that was reopened is counted once, for its first resolution against the deadline it had then; the later "
             "resolutions, and the restarted target a reopen gives it, are not counted here (the Reopen rate report counts the reopen)."
         ),
@@ -401,7 +408,6 @@ def reopen_rate(session: Session, user: User, levels: AccessContext, filters: Re
             conditions.append(later.to_value == to_value)
         return exists().where(*conditions)
 
-    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
     team_name = func.coalesce(Team.name, NO_TEAM)
     query = (
         sa_select(
@@ -413,7 +419,7 @@ def reopen_rate(session: Session, user: User, levels: AccessContext, filters: Re
         .select_from(resolved)
         .join(Ticket, Ticket.id == resolved.c.ticket_id)
         .outerjoin(Team, Ticket.team_id == Team.id)
-        .where(*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id))
+        .where(*ticket_conditions(user, levels, filters), ~has_parts_sql())  # a split original: its parts are counted
         .group_by(team_name)
     )
     found = sorted(session.execute(query).all(), key=lambda row: row[0])
@@ -716,8 +722,8 @@ def training_needs(session: Session, user: User, levels: AccessContext, filters:
         .group_by(TicketEvent.ticket_id)
         .subquery()
     )
-    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
-    where = [*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id)]
+    # A split original is left out: its parts are counted, not the family twice.
+    where = [*ticket_conditions(user, levels, filters), ~has_parts_sql()]
     parent = aliased(Category)
     category_label = case(
         (Category.id.is_(None), NO_CATEGORY),

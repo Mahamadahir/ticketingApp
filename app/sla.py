@@ -16,6 +16,10 @@ A problem has no resolution target (#424): no one can promise when a cause is fo
 default time zone, so the queue, the chip and the stored deadline work as for a Due date. Its first response still comes from
 its priority. Pauses do not move a review date, as they do not move a Due date.
 
+A ticket with sub-tickets (app/splitting.py) is measured through them (#405): it shows no countdown, is not counted as
+breached or at risk and sorts with the tickets that have no running clock. Its stored deadlines stay as recorded. The
+functions here that take `has_parts` are told by the caller; the queue sort asks in SQL (`splitting.has_parts_sql`).
+
 A reopen restarts the resolution target (#355): the new deadline is the reopen time plus the type's resolution
 target (`targets_for`), counting only the time paused after the reopen, and a Due date is then no longer the target (it stays on the
 ticket). `resolution_restarted_at` holds the latest reopen. The first resolution is kept on the ticket
@@ -441,7 +445,7 @@ def note_first_response(ticket: Ticket, now: datetime) -> None:
 
 @dataclass
 class SlaView:
-    state: str  # none | paused | met | breached | ok | at_risk
+    state: str  # none | parts | paused | met | breached | ok | at_risk
     text: str
     due: Optional[datetime] = None
     which: Optional[str] = None  # first response | resolution | required by | due
@@ -520,10 +524,18 @@ def _dated_position(ticket: Ticket, now: datetime, rule: DatedRule) -> "tuple[bo
     return today >= day - timedelta(days=lead), today == day, today
 
 
-def sla_view(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None) -> SlaView:
+MEASURED_ON_PARTS = "Measured on its sub-tickets"  # what a ticket with sub-tickets says in place of a countdown (#405)
+
+
+def sla_view(
+    ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None, has_parts: bool = False,
+) -> SlaView:
     """The SLA position of a ticket, for display. The next deadline is the first
     response until an agent has emailed, then the resolution. A Due date that is the target goes amber by days
-    (`dated`, from `dated_rule`) instead of by percent of the window; without `dated` the percent rule applies."""
+    (`dated`, from `dated_rule`) instead of by percent of the window; without `dated` the percent rule applies.
+    `has_parts`: the ticket has sub-tickets, so nothing of its own counts down."""
+    if has_parts and not ticket.is_backdated:
+        return SlaView("parts", MEASURED_ON_PARTS)
     if not (has_sla(ticket) or ticket.due_on is not None) or ticket.is_backdated:
         return SlaView("none", "")
     if ticket.status in FINISHED_STATUSES:
@@ -598,6 +610,8 @@ def queue_sla(ticket: Ticket, view: SlaView, now: datetime) -> QueueSla:
     sla_view(ticket, ...) for the same moment."""
     if ticket.is_backdated:
         return QueueSla("gray", "No SLA · backdated")
+    if view.state == "parts":
+        return QueueSla("gray", MEASURED_ON_PARTS)
     if view.state == "none":
         return QueueSla("gray", "No SLA until triaged" if ticket.triaged_at is None else "No SLA")
     if view.state == "paused":
@@ -692,9 +706,18 @@ def _review_row(ticket: Ticket, now: datetime, dated: Optional[DatedRule]) -> Op
     return SlaRow("Next review", {"breached": "red", "at_risk": "amber"}.get(view.state, "green"), view.text)
 
 
-def sla_rows(ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None) -> list[SlaRow]:
+def sla_rows(
+    ticket: Ticket, now: datetime, at_risk_percent: int, dated: Optional[DatedRule] = None, has_parts: bool = False,
+) -> list[SlaRow]:
     """The first response and resolution rows of the ticket page's Service level card, in the same words as the
-    queue. Empty when the ticket has no clock (untriaged, or backdated: those are out of SLA figures)."""
+    queue. Empty when the ticket has no clock (untriaged, or backdated: those are out of SLA figures). With sub-tickets (`has_parts`) there is no countdown: the
+    first response only once it is met or missed, and a line saying the parts are measured."""
+    if has_parts and not ticket.is_backdated:
+        answered = ticket.first_responded_at
+        first = None if answered is None else _clock_row(
+            "First response", ticket.first_response_due_at, answered, ticket, now, at_risk_percent, ticket.sla_paused_seconds,
+        )
+        return ([first] if first is not None else []) + [SlaRow("Resolution", "gray", MEASURED_ON_PARTS)]
     if ticket.is_backdated or not (has_sla(ticket) or due_date_is_target(ticket)):
         return []
     has_due_date = due_date_is_target(ticket)
@@ -730,7 +753,7 @@ def at_risk_percent(session: Session) -> int:
 def breach_order(default_lead_days: int, descending: bool = False):
     """The "Time to breach" sort: every ticket with a running clock first, soonest breach first (a breached ticket's
     deadline is in the past, so the most overdue comes first), untriaged ones included and not pinned; then the tickets
-    with no running clock (paused, no target, backdated, finished). Same clock as `queue_order` and the SLA chip.
+    with no running clock (paused, no target, has sub-tickets, backdated, finished). Same clock as `queue_order` and the SLA chip.
     `descending` (the header sort's second click) puts the furthest deadline first among the running ones."""
     _paused, next_due, finished = _clock_terms(default_lead_days)
     running = and_(next_due.is_not(None), ~finished, Ticket.is_backdated.is_(False))
@@ -783,7 +806,10 @@ def finished_order():
 def _clock_terms(default_lead_days: int):
     """(paused, next_due, finished): the SQL terms for a ticket's running clock, shared by both queue sorts so they
     agree with each other and with the SLA chip (`sla_view`). `next_due` is the first response until an agent has
-    emailed, then the resolution, with a Due date counting as due some days early (see `queue_order`)."""
+    emailed, then the resolution, with a Due date counting as due some days early (see `queue_order`). A ticket with
+    sub-tickets has no `next_due` (#405)."""
+    from app.splitting import has_parts_sql  # here because app.splitting builds on this module
+
     type_lead = sa_select(RequestType.queue_lead_days).where(RequestType.id == Ticket.request_type_id).scalar_subquery()
     lead_days = func.coalesce(type_lead, default_lead_days)
     resolution_due = case(
@@ -794,6 +820,7 @@ def _clock_terms(default_lead_days: int):
     paused = Ticket.sla_paused_at.is_not(None)  # a Due date does not move, but the ticket still sorts as paused
     next_due = case(
         (paused, null()),
+        (has_parts_sql(), null()),
         (
             and_(
                 Ticket.first_responded_at.is_(None),
