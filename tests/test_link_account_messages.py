@@ -161,6 +161,12 @@ def test_success_drops_what_was_kept_for_an_earlier_refusal(client, me, captured
     assert BOX.findall(client.get(old).text) == []
 
 
+def test_the_address_typed_does_not_come_back_beside_another_message(client, me):
+    send(client, "not an address 0123")
+    for params in ({"error": "sso-cancelled"}, {"error": "not-in-force"}, {"error": "no-such-key"}):
+        assert "0123" not in client.get(PAGE, params=params).text
+
+
 def test_the_helper_refuses_a_key_the_page_does_not_know():
     with pytest.raises(KeyError):
         link_account.link_account_url("nope")

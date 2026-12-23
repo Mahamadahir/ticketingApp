@@ -24,8 +24,7 @@ router = APIRouter(prefix="/settings/link-account", tags=["settings"])
 
 LINK_FLOW_KEY = "link_oauth"  # the session key holding the state of a sign-in made to link a second identity
 # The URL carries only a message key, and `sent` the id of an emailed code (#575). What goes with a message (the address
-# to put back in the box, what a refusal names) is kept in the person's own session, under these two keys.
-ADDRESS_KEY = "link_address"
+# to put back in the box, what a refusal names) is kept in the person's own session, with the key it belongs to.
 REFUSAL_KEY = "link_refusal"
 
 # The page's own messages. Refusals from the linking rules use their keys in `links.LINK_ERRORS`.
@@ -56,14 +55,13 @@ def _back(error: str = "", done: str = "", sent: int = 0) -> RedirectResponse:
     return RedirectResponse(link_account_url(error, done, sent), status_code=303)
 
 
-def _refused(request: Request, refusal: links.LinkError, sent: int = 0) -> RedirectResponse:
-    request.session[REFUSAL_KEY] = {"key": refusal.key, "account": refusal.account_id, "values": refusal.values}
+def _refused(request: Request, refusal: links.LinkError, sent: int = 0, address: str = "") -> RedirectResponse:
+    request.session[REFUSAL_KEY] = {"key": refusal.key, "account": refusal.account_id, "values": refusal.values, "address": address}
     return _back(error=refusal.key, sent=sent)
 
 
 def _forget(request: Request) -> None:
     """After something worked, so an old message does not come back with an old URL."""
-    request.session.pop(ADDRESS_KEY, None)
     request.session.pop(REFUSAL_KEY, None)
 
 
@@ -79,12 +77,16 @@ def _latest_code(session: Session, user: User, address: str) -> int:
     return session.exec(query.order_by(LinkCode.id.desc()).limit(1)).first() or 0
 
 
+def _kept(request: Request, key: str) -> dict:
+    """What was kept for the refusal with this key, else nothing: another message does not borrow it."""
+    kept = request.session.get(REFUSAL_KEY) or {}
+    return kept if kept.get("key") == key else {}
+
+
 def _error_sentence(request: Request, session: Session, key: str) -> str:
     if key in PAGE_ERRORS:
         return PAGE_ERRORS[key]
-    kept = request.session.get(REFUSAL_KEY) or {}
-    if kept.get("key") != key:
-        kept = {}  # nothing kept for this key, so a sentence that names something shows nothing
+    kept = _kept(request, key)  # empty: a sentence that names something shows nothing
     return links.link_error_sentence(session, key, str(kept.get("account") or ""), kept.get("values"))
 
 
@@ -115,7 +117,7 @@ def link_account_page(
     active = links.rows_for(session, links.ACTIVE, user=user)
     # A code sent: its own address. A refused request for one: the address typed goes back in the box.
     code_address = _code_address(session, user, sent)
-    address = code_address or (request.session.get(ADDRESS_KEY, "") if error else "")
+    address = code_address or _kept(request, error).get("address", "")
     return templates.TemplateResponse(
         request,
         "my_link_account.html",
@@ -183,8 +185,7 @@ def send_code(
         row = links.request_code(session, user, address, other_is_main)
     except links.LinkError as refusal:
         session.rollback()
-        request.session[ADDRESS_KEY] = address
-        return _refused(request, refusal)
+        return _refused(request, refusal, address=address)
     _forget(request)
     return _back(sent=row.id)
 
@@ -203,8 +204,7 @@ def verify_code(
         session.commit()
     except links.LinkError as refusal:
         session.rollback()  # a wrong try was already committed by check_code
-        request.session[ADDRESS_KEY] = address
-        return _refused(request, refusal, sent=_latest_code(session, user, address))
+        return _refused(request, refusal, sent=_latest_code(session, user, address), address=address)
     return _outcome_redirect(request, outcome)
 
 
