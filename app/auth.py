@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from app import outage, sessions
 from app.audit import log_action
-from app.config import settings
+from app.config import BCRYPT_MIN_ROUNDS_OUTSIDE_DEV, settings
 from app.database import engine, get_session
 from app.identity import person_for_address
 from app.models import User, UserRole
@@ -24,7 +24,8 @@ BASE_LOCKOUT = timedelta(minutes=15)
 MAX_LOCKOUT_DOUBLINGS = 10
 SSO_SCOPES = ["User.Read"]
 
-# bcrypt only uses the first 72 bytes of a password.
+# bcrypt only uses the first 72 bytes of a password. Every new hash, and the dummy hash the timing-equalising
+# checks use, is made by hash_password, so BCRYPT_ROUNDS (app/config.py) sets the cost in one place.
 BCRYPT_MAX_BYTES = 72
 
 
@@ -41,7 +42,10 @@ def _password_bytes(password: str) -> bytes:
 
 
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt()).decode("ascii")
+    rounds = settings.bcrypt_rounds
+    if not settings.is_dev:  # the break-glass CLI hashes without the startup check, so the floor holds here too
+        rounds = max(rounds, BCRYPT_MIN_ROUNDS_OUTSIDE_DEV)
+    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt(rounds=rounds)).decode("ascii")
 
 
 def _verify_password(password: str, password_hash: str) -> bool:
