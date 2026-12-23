@@ -451,9 +451,22 @@ second is not Azure RBAC at all.
    hand:
 
    ```powershell
-   az role assignment create --assignee-object-id <worker identity principal id> --assignee-principal-type ServicePrincipal `
-     --role "Automation Job Operator" --scope <MAILBOX_AUTOMATION_RESOURCE_ID>
+   az role assignment create --name <the template's id> --assignee-object-id <worker identity principal id> `
+     --assignee-principal-type ServicePrincipal --role "Automation Job Operator" --scope <MAILBOX_AUTOMATION_RESOURCE_ID>
    ```
+
+   **Always pass `--name` with the template's id (issue #541).** Without it Azure picks a random id, and the next deploy with
+   `ASSIGN_ROLES` unset fails with `RoleAssignmentExists`. To get the id once the account exists, preview the module (this
+   changes nothing) and copy the last part of the `roleAssignments/...` line:
+
+   ```powershell
+   az deployment group what-if -g <resource group> -f infra/modules/automation.bicep -p location=uksouth tags='{}' `
+     name=<Automation account name> workerPrincipalId=<worker identity principal id> assignRoles=true
+   ```
+
+   Staging had a hand-made assignment with a random id. On 23 Dec 2026 it was deleted and created again with the template's id
+   (`6b47e0e4-27f9-506f-861c-0201397991de`). If an environment has the same clash, delete the hand-made assignment and create
+   it again straight away: the worker cannot start mailbox changes in between.
 
    Not confirmed (staging check): the role does not list `runbooks/read` or `automationAccounts/read`, and the job-create
    call names the runbook without reading it, so it should work. If Azure refuses, the next step up is **Automation Operator**
