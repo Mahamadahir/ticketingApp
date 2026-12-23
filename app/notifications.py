@@ -146,19 +146,24 @@ def can_be_told_about(session: Session, person: User, notification: Notification
 def mentioned_in(session: Session, ticket: Ticket, body: str, author: User) -> list[User]:
     """The agents an internal note mentions who can open the ticket, each once, never the author.
     @alice matches the part of an email address before the @ (or the whole address, @alice@x.com);
-    a name two accounts share matches neither, so nobody is notified by mistake."""
-    tokens = {match.rstrip(".-_").lower() for match in _MENTION.findall(body or "")}
-    tokens.discard("")
+    a name two accounts share matches neither, so nobody is notified by mistake. What was typed is tried as it
+    stands first (an address can end in . - or _, and the @ list writes it so), then with one such character less at
+    a time (`@alice.` at the end of a sentence, or `@it_.` for `it_`)."""
+    tokens = {match.lower() for match in _MENTION.findall(body or "")}
     if not tokens:
         return []
     agents = session.exec(select(User).where(User.role.in_(AGENT_ROLES), User.is_active)).all()
     levels_cache: dict[int, object] = {}
     found: list[User] = []
     for token in sorted(tokens):
-        if "@" in token:
-            matches = [a for a in agents if a.email.lower() == token]
-        else:
-            matches = [a for a in agents if a.email.lower().partition("@")[0] == token]
+        for end in range(len(token), len(token.rstrip(".-_")) - 1, -1):
+            form = token[:end]
+            if "@" in token:
+                matches = [a for a in agents if a.email.lower() == form]
+            else:
+                matches = [a for a in agents if a.email.lower().partition("@")[0] == form]
+            if matches:  # the form as typed wins, even when shared: it never falls through to someone else
+                break
         if len(matches) != 1:
             continue
         person = matches[0]
