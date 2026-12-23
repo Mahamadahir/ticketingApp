@@ -8156,6 +8156,7 @@
         "request_text",
         "split_original_ids",
         "split_ticket",
+        "sub_requests_only_sql",
         "sub_ticket_count",
         "sub_tickets_summary",
         "sync_original_status",

@@ -10,14 +10,14 @@ from app.msp import _eligible, hand_off_due_tickets
 from app.sla import (
     MEASURED_ON_PARTS, breach_order, header_sla, queue_order, queue_sla, sla_rows, sla_view,
 )
-from app.splitting import split_original_ids
+from app.splitting import split_original_ids, sub_requests_only_sql
 from tests.conftest import create_category, create_team, login_as
 from tests.test_agent_mailbox import fake_exchange, world as mailbox_world  # noqa: F401  (fixtures)
 from tests.test_agent_mailbox_multi import confirm_rows, give_the_ticket_a_category, parts_of, row
 from tests.test_msp import NOW as MSP_NOW
 from tests.test_msp import START, THURSDAY_MORNING, at_risk, included_team, mail_on, set_msp  # noqa: F401  (mail_on is a fixture)
 from tests.test_queue_page import figures
-from tests.test_reports import admin_user, make_ticket, notes, run, table
+from tests.test_reports import admin_user, make_event, make_ticket, notes, run, table
 from tests.test_resolution import dev_mail  # noqa: F401  (a fixture)
 from tests.test_sla import triaged_ticket
 from tests.test_splitting import split, subs_of
@@ -25,10 +25,22 @@ from tests.test_subrequests import raise_starter, starter, subs_of as sub_reques
 from tests.test_triage import agent, new_ticket, triage
 
 SPLIT_NOTE = "Left out: split tickets (measured on their parts)"
+SUB_REQUEST_NOTE = "Left out of first response too: split only into automatic sub-requests"
 
 
 def now():
     return datetime.now(timezone.utc)
+
+
+def triaged_ticket_elsewhere(client, db):
+    """A triaged incident in a team of its own, its agent signed in (the request type fixtures have their own teams)."""
+    team = create_team(db, "Second desk")
+    category = create_category(db, team, "Printers")
+    ticket = new_ticket(db, team, requester="other@example.com")
+    agent(client, db, member_of=[team], email="second@example.com")
+    assert triage(client, ticket, category).status_code == 200
+    db.refresh(ticket)
+    return ticket, team
 
 
 def make_parts(db, original, team, count=1, **fields):
@@ -79,6 +91,7 @@ def test_the_report_judges_the_split_against_the_first_response_deadline(client,
     split(client, original, ("One", ""), ("Two", ""))
     late = make_ticket(db_session, desk, now() - timedelta(hours=6), priority="p1", **overdue())
     make_parts(db_session, late, desk)  # split after its deadline: the response it records is late
+    split_events(db_session, late, "split")
     late.first_responded_at = now()
     db_session.add(late)
     db_session.commit()
@@ -250,6 +263,7 @@ def test_the_report_leaves_a_split_originals_resolution_out(client, db_session):
         db_session, desk, made, priority="p1", first_response_due_at=now(), first_responded_at=made,
         resolution_due_at=now() - timedelta(hours=5),
     )
+    split_events(db_session, original, "split")
     make_parts(
         db_session, original, desk, count=2, priority="p1", status=TicketStatus.RESOLVED, resolved_at=now(),
         resolution_due_at=now() + timedelta(hours=1), first_response_due_at=now() + timedelta(hours=1), first_responded_at=now(),
@@ -273,6 +287,90 @@ def test_the_report_leaves_a_split_originals_resolution_out(client, db_session):
     assert found["Left out: merged tickets"] == "1"
     assert found["Left out: problems (measured by review dates)"] == "1"
     assert found["Left out: tickets without an SLA"] == "0"
+
+
+# ---- Automatic sub-requests, and the times report ----------------------------------------------------
+
+
+def split_events(db, ticket, *event_types):
+    for event_type in event_types:
+        make_event(db, ticket, event_type, now())
+
+
+def answered_original(db, team, made, minutes, *event_types):
+    """A finished original answered `minutes` after it was made and resolved 600 minutes after, with one open part; the
+    events say how the part was made."""
+    original = make_ticket(
+        db, team, made, priority="p1", status=TicketStatus.RESOLVED, resolved_at=made + timedelta(minutes=600),
+        first_responded_at=made + timedelta(minutes=minutes), first_response_due_at=made + timedelta(minutes=60),
+        resolution_due_at=made + timedelta(minutes=60),
+    )
+    make_parts(db, original, team, priority="p1", resolution_due_at=now() + timedelta(days=1))
+    split_events(db, original, *event_types)
+    return original
+
+
+def three_kinds(db, team, made):
+    """An agent's split (answered in 10 minutes), automatic sub-requests only (answered in 20, and another never answered
+    and overdue) and one with both kinds (answered in 30)."""
+    answered_original(db, team, made, 10, "split")
+    answered_original(db, team, made, 20, "subrequest")
+    unanswered = make_ticket(db, team, made, priority="p1", first_response_due_at=made + timedelta(minutes=60))
+    make_parts(db, unanswered, team, priority="p1", resolution_due_at=now() + timedelta(days=1))
+    split_events(db, unanswered, "subrequest")
+    answered_original(db, team, made, 30, "subrequest", "split")
+
+
+def recent_days():
+    return {"from": f"{now() - timedelta(days=3):%Y-%m-%d}", "to": f"{now() + timedelta(days=1):%Y-%m-%d}"}
+
+
+def test_the_sla_report_leaves_out_the_first_response_of_automatic_sub_requests_only(client, db_session):
+    desk = create_team(db_session, "Desk")
+    admin = admin_user(client, db_session)
+    three_kinds(db_session, desk, now() - timedelta(days=1))
+
+    report = run(db_session, admin, "sla", recent_days(), now=now())
+
+    first_met, first_breached = table(report)[("All", "All")][:2]
+    assert (first_met, first_breached) == (2, 0)  # the agent's split and the one with both kinds
+    found = notes(report)
+    assert found[SPLIT_NOTE] == "4" and found[SUB_REQUEST_NOTE] == "2"
+
+
+def test_the_times_report_counts_no_split_resolution_and_no_automatic_first_response(client, db_session):
+    desk = create_team(db_session, "Desk")
+    admin = admin_user(client, db_session)
+    made = now() - timedelta(days=1)
+    three_kinds(db_session, desk, made)
+    # An ordinary ticket, so both halves have something: answered in 50 minutes, resolved in 100.
+    make_ticket(
+        db_session, desk, made, priority="p1", status=TicketStatus.RESOLVED,
+        first_responded_at=made + timedelta(minutes=50), resolved_at=made + timedelta(minutes=100),
+    )
+
+    report = run(db_session, admin, "times", recent_days(), now=now())
+
+    # First response: 10 and 30 (the originals an agent split) and 50. Resolution: the ordinary ticket only.
+    assert table(report)[("All", "All")] == [3, 30.0, 30.0, 1, 100.0, 100.0]
+    found = notes(report)
+    assert found[SPLIT_NOTE] == "4" and found[SUB_REQUEST_NOTE] == "2"
+
+
+def test_real_sub_requests_and_a_real_split_are_told_apart(client, db_session):
+    request_type, name, department, laptop, it, laptops = starter(db_session)
+    template(db_session, request_type, it, laptops)
+    login_as(client, "me@example.com")
+    assert raise_starter(client, request_type, name, department).status_code == 204
+    db_session.expire_all()
+    parent = db_session.exec(select(Ticket).where(Ticket.subject == "A new starter")).one()
+    client.post("/auth/logout")
+    original, _ = triaged_ticket_elsewhere(client, db_session)
+    split(client, original, ("One", ""), ("Two", ""))
+
+    found = db_session.exec(select(Ticket.id).where(sub_requests_only_sql())).all()
+
+    assert found == [parent.id]
 
 
 # ---- The mailbox card ---------------------------------------------------------------------------------

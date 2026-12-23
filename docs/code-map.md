@@ -1788,7 +1788,7 @@ Splitting one request into sub-tickets. Nothing here commits.
 File: `app/splitting.py`
 
 - Classes: `SplitError`
-- Functions: `all_sub_tickets_finished`, `apply_requester_reply`, `check_manual_status`, `derived_status`, `has_parts_sql`, `has_sub_tickets`, `lock_ticket`, `make_sub_ticket`, `max_sub_tickets`, `prefilled_parts`, `refresh_open_sub_tickets`, `request_text`, `split_original_ids`, `split_ticket`, `sub_ticket_count`, `sub_tickets_summary`, `sync_original_status`, `unfinished_sub_ticket_count`
+- Functions: `all_sub_tickets_finished`, `apply_requester_reply`, `check_manual_status`, `derived_status`, `has_parts_sql`, `has_sub_tickets`, `lock_ticket`, `make_sub_ticket`, `max_sub_tickets`, `prefilled_parts`, `refresh_open_sub_tickets`, `request_text`, `split_original_ids`, `split_ticket`, `sub_requests_only_sql`, `sub_ticket_count`, `sub_tickets_summary`, `sync_original_status`, `unfinished_sub_ticket_count`
 - Imports: `app.mailbox_changes`, `app.messages`, `app.models`, `app.reopening`, `app.settings_store`, `app.sla`, `app.thanks_rules`, `app.ticket_service`, `app.ticket_types`, `app.triage`
 - Imported by: `app.agent_mailbox`, `app.auto_close_chase`, `app.bulk_resolve`, `app.closing`, `app.due_today`, `app.intake`, `app.merging`, `app.messages`, `app.msp`, `app.msp_actions`, `app.reopening`, `app.reports`, `app.resolution`, `app.routers.bulk_resolve`, `app.routers.portal`, `app.routers.tickets`, `app.sla`, `app.subrequests`, `app.teams_log_message`, `app.ticket_service`
 - Tests: `test_auto_close_chase.py`, `test_scheduled_status.py`, `test_split_family.py`, `test_split_sla.py`, `test_splitting.py`, `test_subrequests.py`, `test_with_supplier.py`

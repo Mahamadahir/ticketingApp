@@ -813,8 +813,10 @@ cannot work. A merged ticket counts as neither met nor breached in the SLA repor
 `docs/build-plan.md`.
 
 **SLA of a split ticket (#405).** A ticket with sub-tickets is measured through them: it has no resolution countdown of its own (the ticket
-page and queue say "Measured on its sub-tickets"), is not counted as breached or at risk, and is left out of the SLA report's resolution
-figures. An agent's split counts as its first response; automatic sub-requests do not. The parts keep their own clocks.
+page and queue say "Measured on its sub-tickets"), is not counted as breached or at risk, and is left out of the resolution figures of the SLA
+compliance and Response and resolution times reports. An agent's split counts as its first response; automatic sub-requests do not, and a
+request split only into those is left out of both reports' first response figures too (owner decision, 23 Dec 2026). The parts keep their
+own clocks.
 
 **Status of the original while it has sub-tickets.** It is derived, so agents do
 not set it by hand: if every sub-ticket has the same status, the original takes

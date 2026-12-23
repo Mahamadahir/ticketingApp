@@ -13,7 +13,8 @@ visibility, as for links.
 
 The SLA measures a ticket that has sub-tickets through them (#405): it has no resolution clock of its own, whatever made
 the parts (`has_sub_tickets`, `split_original_ids`, `has_parts_sql` are how that is asked). An agent's split is also the
-original's first response; automatic sub-requests are not.
+original's first response; automatic sub-requests are not, and the reports leave such an original's first response out
+altogether (`sub_requests_only_sql`).
 
 While it has sub-tickets the original's status is derived from them, not set by hand
 (derived_status, sync_original_status). What the requester sees as one mail thread, and
@@ -22,13 +23,13 @@ which messages show on which ticket, is decided in app/messages.py."""
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import exists, func
+from sqlalchemy import and_, exists, func
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from app.messages import add_note, record_split_notice
 from app.models import (
-    FINISHED_STATUSES, Category, Message, MessageDirection, MessageVisibility, RequestType, Ticket, TicketStatus, User,
+    FINISHED_STATUSES, Category, Message, MessageDirection, MessageVisibility, RequestType, Ticket, TicketEvent, TicketStatus, User,
 )
 from app.settings_store import MAX_SUB_TICKETS, count_setting
 from app.sla import Level, note_first_response, recalculate_deadlines
@@ -160,6 +161,14 @@ def has_parts_sql():
     """`has_sub_tickets` as a condition on the `Ticket` of an outer query."""
     Part = aliased(Ticket)
     return exists().where(Part.split_from_id == Ticket.id)
+
+
+def sub_requests_only_sql():
+    """A ticket of the outer query whose sub-tickets all came from its request type's sub-request list (app/subrequests.py,
+    which records `subrequest` events): it has parts and no agent split it (no `split` event). One with both kinds was
+    split by an agent, so it is not one of these."""
+    agent_split = exists().where(TicketEvent.ticket_id == Ticket.id, TicketEvent.event_type == EVENT_SPLIT)
+    return and_(has_parts_sql(), ~agent_split)
 
 
 def unfinished_sub_ticket_count(session: Session, original: Ticket) -> int:
