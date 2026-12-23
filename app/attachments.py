@@ -291,10 +291,11 @@ def files_by_message(session: Session, user: User, levels: AccessContext, messag
     if not ids:
         return files
     tickets: dict[int, Ticket] = {}
+    seen: dict = {}  # what the requester may see, loaded once per ticket however many files there are (#340)
     for attachment in session.exec(select(Attachment).where(Attachment.message_id.in_(ids)).order_by(Attachment.id)).all():
         ticket = tickets.get(attachment.ticket_id) or session.get(Ticket, attachment.ticket_id)
         tickets[attachment.ticket_id] = ticket
-        if ticket is not None and may_view_attachment(session, user, attachment, ticket, levels):
+        if ticket is not None and may_view_attachment(session, user, attachment, ticket, levels, seen):
             files.setdefault(attachment.message_id, []).append(attachment)
     return files
 
