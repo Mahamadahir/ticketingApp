@@ -58,7 +58,7 @@ def test_the_break_glass_key_shows_its_sentence(client):
 def test_the_linked_key_is_a_success_notice_not_an_error(client):
     response = client.get("/auth/login", params={"done": "linked"})
     assert re.search(r'<p class="notice-bar notice-ok" role="status">', response.text)
-    assert "Could not sign in" not in response.text and 'role="alert"' not in response.text
+    assert "Could not sign in" not in response.text and "signin-error" not in response.text
     assert notices(client, "/auth/login", done="linked") == [LINKED]
 
 
@@ -156,3 +156,16 @@ def test_every_refusal_at_sign_in_has_a_key():
 def test_helper_urls_carry_only_the_key():
     for key in LOGIN_SENTENCES:
         assert parse_qs(urlsplit(messages.login_url(key)).query) == {"error": [key]}
+
+
+def test_every_message_for_a_refused_session_has_a_key():
+    """`NotAuthenticated(...)` carries a sentence; one that is not listed would be dropped from the sign-in page unnoticed."""
+    names = set()
+    for path in APP.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "NotAuthenticated":
+                for argument in node.args:
+                    names.update(n.attr for n in ast.walk(argument) if isinstance(n, ast.Attribute))
+                    assert not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value != "missing" for n in ast.walk(argument)), path
+    assert names == {"INACTIVE_MESSAGE", "SIGNED_OUT_MESSAGE"}
+    assert all(messages.login_error_key(getattr(sessions, name)) for name in names)
