@@ -327,8 +327,24 @@ def require_access(user: User, ticket: Ticket, levels: AccessContext, needed: Ac
         raise NoTicketAccess()
 
 
+def requester_file_messages(session: Session, user: User, ticket: Ticket) -> frozenset[int] | None:
+    """What a person who is not reading the ticket as an agent may take files from: the ids of the messages the requester may see
+    (app.messages.requester_visible_messages, the single rule for that), or None when they are neither the requester nor a follower."""
+    # Imported here: both modules import this one.
+    from app.messages import requester_visible_messages
+
+    if not (is_requester(ticket, user) or is_follower_of(session, ticket, user, include_internal=False)):
+        return None
+    return frozenset(m.id for m in requester_visible_messages(session, ticket))
+
+
 def may_view_attachment(
-    session: Session, user: User, attachment: Attachment, ticket: Ticket, levels: AccessContext
+    session: Session,
+    user: User,
+    attachment: Attachment,
+    ticket: Ticket,
+    levels: AccessContext,
+    seen: dict[int, frozenset[int] | None] | None = None,
 ) -> bool:
     """Whether this person may download the file. The only place that decides it; the download
     route asks and never looks at the ticket itself.
@@ -337,7 +353,9 @@ def may_view_attachment(
     Otherwise a requester, or someone following the ticket from outside: only files that arrived with a
     message the requester may see (app.messages.requester_visible_messages, which is the single
     rule for that), or a file they added themselves. Never an internal note's file.
-    The file of a deleted note (#255) is served to nobody, at once, while its note waits for the purge."""
+    The file of a deleted note (#255) is served to nobody, at once, while its note waits for the purge.
+    A page that lists many files passes one empty `seen` dict for the whole list, so what the requester may see is loaded
+    once per ticket and not once per file (#340). Never keep it beyond that list: it does not follow later changes."""
     from app.models import Message  # here: only this function needs it
 
     # `get` answers from the session when the message is already loaded (the ticket page loads its thread first), so a page of
@@ -349,14 +367,15 @@ def may_view_attachment(
         return True
     # Anyone else, including an agent who raised or follows a ticket outside their teams, is held
     # to what the requester may see.
-    # Imported here: both modules import this one.
-    from app.messages import requester_visible_messages
-
-    if not (is_requester(ticket, user) or is_follower_of(session, ticket, user, include_internal=False)):
+    seen = {} if seen is None else seen
+    if ticket.id not in seen:
+        seen[ticket.id] = requester_file_messages(session, user, ticket)
+    visible = seen[ticket.id]
+    if visible is None:
         return False
     if attachment.message_id is None:
         return attachment.uploaded_by_id == user.id
-    return attachment.message_id in {m.id for m in requester_visible_messages(session, ticket)}
+    return attachment.message_id in visible
 
 
 def may_manage_note(user: User, note, ticket: Ticket, levels: AccessContext) -> bool:

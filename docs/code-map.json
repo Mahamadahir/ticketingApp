@@ -98,7 +98,9 @@
       "routes": [],
       "summary": "",
       "tables": [],
-      "tests": []
+      "tests": [
+        "tests/test_event_classification.py"
+      ]
     },
     {
       "classes": [
@@ -685,6 +687,7 @@
         "tests/test_inbound_mail.py",
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_reply_files.py",
         "tests/test_subject_access.py",
         "tests/test_teams_intake.py",
@@ -1485,6 +1488,7 @@
         "tests/test_notification_followup.py",
         "tests/test_outbound_mail.py",
         "tests/test_pending_files.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_mailbox.py",
         "tests/test_scheduled_jobs.py",
         "tests/test_scheduled_jobs_page.py",
@@ -2953,6 +2957,7 @@
         "tests/test_htmx_errors.py",
         "tests/test_mailbox_reopen.py",
         "tests/test_outage_mode.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_public_surface.py",
@@ -3699,6 +3704,7 @@
         "tests/test_hardening.py",
         "tests/test_htmx_errors.py",
         "tests/test_htmx_partials.py",
+        "tests/test_inactive_accounts.py",
         "tests/test_inbound_mail.py",
         "tests/test_job_runs.py",
         "tests/test_linked_identities.py",
@@ -3743,6 +3749,7 @@
         "tests/test_permissions.py",
         "tests/test_picker_followers_raise.py",
         "tests/test_portal.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_home.py",
         "tests/test_portal_mailbox.py",
         "tests/test_portal_new.py",
@@ -8302,6 +8309,7 @@
         "tests/test_merging.py",
         "tests/test_msp_mail.py",
         "tests/test_pending_files.py",
+        "tests/test_portal_file_queries.py",
         "tests/test_portal_new.py",
         "tests/test_portal_request.py",
         "tests/test_reply_files.py",
@@ -8510,6 +8518,7 @@
       "summary": "The team activity feed: everything that happened on the tickets an agent can open,",
       "tables": [],
       "tests": [
+        "tests/test_event_classification.py",
         "tests/test_msp_mail.py",
         "tests/test_queue_status_sort.py",
         "tests/test_reactions.py",
@@ -9706,6 +9715,7 @@
         "may_set_training",
         "may_triage",
         "may_view_attachment",
+        "requester_file_messages",
         "require_access",
         "team_members",
         "ticket_access",
@@ -10468,6 +10478,7 @@
     "tests/test_entra_check.py",
     "tests/test_escalation.py",
     "tests/test_escalation_tidy.py",
+    "tests/test_event_classification.py",
     "tests/test_feedback_views.py",
     "tests/test_filter_bar_pages.py",
     "tests/test_follower_updates.py",
@@ -10481,6 +10492,7 @@
     "tests/test_htmx_errors.py",
     "tests/test_htmx_js_vals.py",
     "tests/test_htmx_partials.py",
+    "tests/test_inactive_accounts.py",
     "tests/test_inbound_mail.py",
     "tests/test_job_runs.py",
     "tests/test_link_targets.py",
@@ -10528,6 +10540,7 @@
     "tests/test_permissions.py",
     "tests/test_picker_followers_raise.py",
     "tests/test_portal.py",
+    "tests/test_portal_file_queries.py",
     "tests/test_portal_home.py",
     "tests/test_portal_mailbox.py",
     "tests/test_portal_new.py",
