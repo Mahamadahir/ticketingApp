@@ -112,7 +112,7 @@ def test_unlink_returns_to_the_links_tab_with_old_addresses_still_shown(client, 
     first = client.post(action, data=keep, follow_redirects=False)
     assert first.headers["location"] == "/admin/users?tab=links&aliases=1"
     again = client.post(action, data=keep, follow_redirects=False)  # refused: no longer in force
-    assert again.headers["location"].startswith("/admin/users?tab=links&aliases=1&link_error=")
+    assert again.headers["location"] == "/admin/users?tab=links&aliases=1&link_error=not-in-force"
 
 
 def test_approve_and_decline_keep_the_tab_view_even_when_refused(client, db_session):
@@ -120,7 +120,7 @@ def test_approve_and_decline_keep_the_tab_view_even_when_refused(client, db_sess
     keep = {"return_to": "/admin/users?tab=links&aliases=1"}
     for verb in ("approve", "decline"):
         refused = client.post(action.replace("/unlink", "") + f"/{verb}", data=keep, follow_redirects=False)
-        assert refused.headers["location"].startswith("/admin/users?tab=links&aliases=1&link_error=")
+        assert refused.headers["location"] == "/admin/users?tab=links&aliases=1&link_error=not-waiting"
 
 
 def test_a_return_that_is_not_the_users_page_is_ignored_by_the_links_routes(client, db_session):

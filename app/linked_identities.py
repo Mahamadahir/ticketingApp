@@ -144,7 +144,45 @@ def user_foreign_keys() -> set[str]:
 
 
 class LinkError(Exception):
-    """A link that must not happen, in words for the person who asked."""
+    """A link that must not happen, in words for the person who asked. A refusal a super admin can meet on Admin >
+    Users also has a `key` in LINK_ERRORS (and the `account_id` its sentence names): see `refused`."""
+
+    def __init__(self, message: str, key: str = "refused", account_id: Optional[int] = None):
+        super().__init__(message)
+        self.key, self.account_id = key, account_id
+
+
+# The refusals Admin > Users can show: key -> sentence. The page is reached by a redirect that carries the key, never
+# the words, so a link cannot put text of its own on the page (#339). `{email}` is read from the named account.
+LINK_ERRORS = {
+    "accounts-missing": "Both addresses must belong to existing accounts (an account exists once its person has signed in).",
+    "same-account": "That is the same account.",
+    "break-glass": "A break-glass account is never linked.",
+    "already-merged": "{email} is already linked into another account. Unlink it first.",
+    "main-inactive": "{email} is inactive, so it cannot be the main account.",
+    "already-waiting": "That identity is already linked, or a request for it is waiting.",
+    "not-waiting": "That request is no longer waiting.",
+    "main-cannot": "The main account can no longer take a link (it is inactive or itself linked).",
+    "linked-elsewhere": "That identity is already linked elsewhere.",
+    "not-in-force": "That link is not in force.",
+    "super-admin-only": "Only a super admin can unlink this one.",
+    "refused": "That link could not be changed.",
+}
+
+
+def refused(key: str, account: Optional[User] = None) -> LinkError:
+    """The LinkError for a LINK_ERRORS key, naming `account` where the sentence does."""
+    return LinkError(LINK_ERRORS[key].format(email=account.email if account else ""), key, account.id if account else None)
+
+
+def link_error_sentence(session: Session, key: str, account: str = "") -> str:
+    """The sentence for a key and account id from the URL, or "" when either is not one we know."""
+    template = LINK_ERRORS.get(key, "")
+    if "{email}" not in template:
+        return template
+    known = account.isascii() and account.isdigit() and len(account) < 10 and int(account) < 2**31
+    person = session.get(User, int(account)) if known else None
+    return template.format(email=person.email) if person else ""
 
 
 def _now() -> datetime:
@@ -198,14 +236,14 @@ def check_address(session: Session, address: str, *, quiet: bool = False) -> Non
 def check_pair(session: Session, main: User, secondary: User) -> None:
     """Whether these two accounts may be merged, main absorbing secondary."""
     if main.id == secondary.id:
-        raise LinkError("That is the same account.")
+        raise refused("same-account")
     if main.is_break_glass or secondary.is_break_glass:
-        raise LinkError("A break-glass account is never linked.")
+        raise refused("break-glass")
     for account in (main, secondary):
         if link_of(session, account) is not None:
-            raise LinkError(f"{account.email} is already linked into another account. Unlink it first.")
+            raise refused("already-merged", account)
     if not main.is_active:
-        raise LinkError(f"{main.email} is inactive, so it cannot be the main account.")
+        raise refused("main-inactive", main)
 
 
 def needs_approval(*accounts: Optional[User]) -> bool:
@@ -277,7 +315,7 @@ def _create(
         with session.begin_nested():
             session.flush()
     except IntegrityError:
-        raise LinkError("That identity is already linked, or a request for it is waiting.")
+        raise refused("already-waiting")
     return link
 
 
@@ -297,12 +335,12 @@ def apply_link(session: Session, link: LinkedIdentity, approver: Optional[User])
     is the super admin who linked or approved it, or None for a link that needed nobody. Re-checks everything,
     since a request can wait days. Does not commit."""
     if link.status != PENDING:
-        raise LinkError("That request is no longer waiting.")
+        raise refused("not-waiting")
     main = session.get(User, link.main_user_id)
     secondary = session.get(User, link.secondary_user_id) if link.secondary_user_id else None
     actor = approver.email if approver is not None else (session.get(User, link.requested_by_id).email if link.requested_by_id else "system")
     if main is None or main.is_break_glass or not main.is_active or link_of(session, main) is not None:
-        raise LinkError("The main account can no longer take a link (it is inactive or itself linked).")
+        raise refused("main-cannot")
     if secondary is not None:
         check_pair(session, main, secondary)
     link.status, link.activated_at = ACTIVE, _now()
@@ -312,7 +350,7 @@ def apply_link(session: Session, link: LinkedIdentity, approver: Optional[User])
         with session.begin_nested():
             session.flush()
     except IntegrityError:
-        raise LinkError("That identity is already linked elsewhere.")
+        raise refused("linked-elsewhere")
     if secondary is None:
         log_action(session, actor, "user", main.id, "identity_linked", f"{link.email} linked to {main.email} as an address ({link.method})")
         return
@@ -484,7 +522,7 @@ def approve(session: Session, link: LinkedIdentity, admin: User) -> None:
 def decline(session: Session, link: LinkedIdentity, by: User) -> None:
     """A super admin refuses a request, or the person takes it back. Does not commit."""
     if link.status != PENDING:
-        raise LinkError("That request is no longer waiting.")
+        raise refused("not-waiting")
     link.status, link.unlinked_at, link.unlinked_by_id = DECLINED, _now(), by.id
     session.add(link)
     log_action(session, by.email, "user", link.main_user_id, "identity_link_declined", f"{link.email}: declined or withdrawn")
@@ -507,9 +545,9 @@ def unlink(session: Session, link: LinkedIdentity, actor: User) -> None:
     from app.approvals import start_waiting_rounds
 
     if link.status != ACTIVE:
-        raise LinkError("That link is not in force.")
+        raise refused("not-in-force")
     if not may_unlink(session, actor, link):
-        raise LinkError("Only a super admin can unlink this one.")
+        raise refused("super-admin-only")
     link.status, link.unlinked_at, link.unlinked_by_id = UNLINKED, _now(), actor.id
     session.add(link)
     secondary = session.get(User, link.secondary_user_id) if link.secondary_user_id else None
