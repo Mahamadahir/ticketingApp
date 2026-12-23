@@ -14,7 +14,8 @@ emailed. The rules:
   full path ("Email / Email Forwarding", "Email > Email Forwarding", "Email/Email Forwarding"). Two categories with the same
   longest match are no match.
 - A match is triaged through `triage.triage_ticket`, assigned to the agent and resolved through `resolution.resolve_ticket` with no
-  email. No match: the ticket is assigned to the agent, left untriaged and not resolved, with the notes in the event.
+  email. The requester and followers get no "was resolved" or later "was closed" entry in the bell or Teams until the requester
+  engages (#418; the rule is in app/notifications.py). No match: the ticket is assigned to the agent, left untriaged and not resolved, with the notes in the event.
 - Training: a line among the notes (never the first line, never the words after the category on it) that is only a trigger word
   (setting `forward_resolved_training_words`, default "Training", comma separated; case and punctuation ignored) ticks "Training
   would help" (#491) on the resolved ticket, recorded against the forwarding agent, and is left out of the notes. It must be the
@@ -282,9 +283,13 @@ def _triage_and_resolve(session: Session, ticket, agent: User, category: Categor
         details.append("no notes were written, so the default note was used")
     if log.training:
         details.append("Training would help was ticked by a Training line")
+    ticket.quiet_for_requester = True  # before resolving: they are not told it was resolved or later closed (#418)
+    session.add(ticket)
     try:
         resolve_ticket(session, ticket, agent, text, send_email=False, training_would_help=True if log.training else None)
     except ResolveError as error:
+        ticket.quiet_for_requester = False  # not resolved: a normal ticket
+        session.add(ticket)
         details.append(f"it could not be resolved ({error}); it is triaged and assigned to {name}")
         return _Done(f"Logged by {name} by forwarding the original email, but not resolved (category {log.category_path})", details, triaged=True)
     _first_response_within_target(ticket)

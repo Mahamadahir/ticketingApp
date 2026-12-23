@@ -97,7 +97,9 @@ from app.splitting import (
     SplitError,
     all_sub_tickets_finished,
     check_manual_status,
+    has_parts_sql,
     has_sub_tickets,
+    split_original_ids,
     split_ticket,
     sub_ticket_count,
     sub_tickets_summary,
@@ -310,6 +312,7 @@ def _queue_figures(session: Session, user: User, visible, now: datetime, thresho
     )
     if visible is not None:
         clocked = clocked.where(visible)
+    clocked = clocked.where(~has_parts_sql())  # measured on their sub-tickets (#405)
     states = [sla_view(t, now, threshold, dated).state for t in session.exec(clocked).all()]
     untriaged = _count(session, open_tickets.where(Ticket.triaged_at.is_(None)))
     return {
@@ -417,7 +420,8 @@ def list_tickets(
     now = datetime.now(timezone.utc)
     threshold = at_risk_percent(session)
     dated = dated_rule(session)
-    views = {t.id: sla_view(t, now, threshold, dated) for t in tickets_page.items}
+    with_parts = split_original_ids(session, [t.id for t in tickets_page.items])
+    views = {t.id: sla_view(t, now, threshold, dated, t.id in with_parts) for t in tickets_page.items}
     results_only = wants_results_only(request, RESULTS_TARGET)
     # The header figures and tab counts ignore the filters, so a results-only swap leaves them alone (and skips the queries).
     figures = None if results_only else _queue_figures(session, user, visible, now, threshold, dated, previous)
@@ -3072,9 +3076,10 @@ def _fill_sla(ctx: dict, session: Session, ticket: Ticket, now: datetime) -> Non
     """The clocks the header chip and the Service level box draw."""
     at_risk = at_risk_percent(session)
     dated = dated_rule(session)
-    sla_now = sla_view(ticket, now, at_risk, dated)
+    has_parts = ticket.split_from_id is None and has_sub_tickets(session, ticket)  # a sub-ticket is never split
+    sla_now = sla_view(ticket, now, at_risk, dated, has_parts)
     ctx.update(
-        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk, dated),
+        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk, dated, has_parts),
         acknowledged=acknowledged_views(session, [ticket], now).get(ticket.id),
     )
 

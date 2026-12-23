@@ -819,6 +819,12 @@ is then the one kept), a ticket at the MSP or waiting for approval, a ticket the
 cannot work. A merged ticket counts as neither met nor breached in the SLA reports. No unmerge. Rules: `app/merging.py`; decisions in
 `docs/build-plan.md`.
 
+**SLA of a split ticket (#405).** A ticket with sub-tickets is measured through them: it has no resolution countdown of its own (the ticket
+page and queue say "Measured on its sub-tickets"), is not counted as breached or at risk, and is left out of the resolution figures of the SLA
+compliance and Response and resolution times reports. An agent's split counts as its first response; automatic sub-requests do not, and a
+request split only into those is left out of both reports' first response figures too (owner decision, 23 Dec 2026). The parts keep their
+own clocks.
+
 **Status of the original while it has sub-tickets.** It is derived, so agents do
 not set it by hand: if every sub-ticket has the same status, the original takes
 it; if exactly one sub-ticket is still unfinished, the original takes that one's
@@ -1177,6 +1183,9 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   It returns if access returns. Ticket numbers and subjects reach the page only through
   `bell_tickets`, which applies `visible_ticket_condition`. The Teams copy checks access again at send
   time (a queued post for a ticket that has since moved is unsendable).
+  *Quiet logged jobs (decided 23 Dec 2026, #418):* a ticket logged as already resolved by a `Resolved - <category>` forward
+  tells the requester and followers nothing about being resolved or later closed, in the bell or Teams, until the requester or a
+  follower who is not an agent replies or reopens it. A fixed rule, no setting; emails, agent notifications and ticket history are unchanged.
   *Built in 2B (19 Oct 2026):* `/settings/notifications` (a "Settings" link for everyone signed in;
   `app/notification_settings.py`). Each event type lists the channels it can use and which are on by
   default: assigned and mentioned (agents: the bell and Teams, both on), "an agent raises a ticket for

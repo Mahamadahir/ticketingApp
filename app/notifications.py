@@ -633,7 +633,9 @@ def notify_agent_emailed(
 ) -> list[Notification]:
     """The "IT Support emailed you" entry. `instead_of` is the kind of entry the same action also makes (Awaiting user,
     Resolved): whoever has that one switched on is told by it, so only the others get this, and nobody is told twice
-    or not at all."""
+    or not at all. When that entry is not going to be made (`_is_quiet`), everyone gets this one."""
+    if instead_of and _is_quiet(ticket, instead_of):
+        instead_of = None
     return notify_requesters(
         session, ticket, AGENT_EMAILED, f"{REF} {ticket.subject}: IT Support emailed you", actor_email,
         skip=(lambda person: is_enabled(session, person, instead_of, IN_APP)) if instead_of else None,
@@ -643,15 +645,66 @@ def notify_agent_emailed(
 def notify_status_for_requesters(
     session: Session, ticket: Ticket, status: TicketStatus, actor_email: Optional[str]
 ) -> list[Notification]:
-    """The requester's entry for a ticket moving to Awaiting user, Resolved or Closed; any other status tells nobody."""
+    """The requester's entry for a ticket moving to Awaiting user, Resolved or Closed; any other status tells nobody.
+    Nothing for Resolved or Closed on a quiet ticket (`_is_quiet`)."""
     kind, what = {
         TicketStatus.AWAITING_USER: (AWAITING_YOU, "is waiting for your reply"),
         TicketStatus.RESOLVED: (TICKET_RESOLVED, "was resolved"),
         TicketStatus.CLOSED: (TICKET_CLOSED, "was closed"),
     }.get(status, (None, None))
-    if kind is None:
+    if kind is None or _is_quiet(ticket, kind):
         return []
     return notify_requesters(session, ticket, kind, f"{REF} {ticket.subject} {what}", actor_email)
+
+
+def _is_quiet(ticket: Ticket, kind: str) -> bool:
+    """A job an agent logged as already resolved (app/logged_resolved.py, #415) is news to nobody who asked for it: the requester
+    and followers get no "was resolved" or "was closed" entry, in the bell or Teams, until the requester engages (#418)."""
+    return ticket.quiet_for_requester and kind in (TICKET_RESOLVED, TICKET_CLOSED)
+
+
+def requester_engaged(session: Session, ticket: Ticket, actor_email: str) -> None:
+    """Someone replied to or reopened the ticket. When they are the requester, or a follower who is not an agent (by person, so a
+    linked address counts), the ticket tells them of status changes like any other from now on (#418), and so do the ticket it
+    was split from and the other parts. An agent is not engaging by following it: the forward that logged the job makes the
+    forwarding agent a follower. Does not commit."""
+    quiet = _quiet_in_family(session, ticket)
+    if quiet and _is_requester_side(session, ticket, actor_email):
+        _end_quiet(session, quiet)
+
+
+def _is_requester_side(session: Session, ticket: Ticket, address: str) -> bool:
+    """Whether the address is the requester's, or a portal follower's who is not an agent."""
+    from app.followers import portal_audience  # here: followers builds on ticket_service, which imports this module
+
+    address, requester = address.strip().lower(), ticket.requester_email.strip().lower()
+    actor = person_for_address(session, address)
+    asker = person_for_address(session, requester)
+    if address == requester or (actor is not None and asker is not None and actor.id == asker.id):
+        return True  # also when the requester is an agent
+    if actor is not None and actor.role in AGENT_ROLES:
+        return False
+    audience = portal_audience(session, ticket)
+    return address in audience or (actor is not None and actor.id in {p.id for p in people_for_addresses(session, audience)})
+
+
+def merged_in(session: Session, survivor: Ticket, source: Ticket) -> None:
+    """A ticket that is not quiet was merged into one that is: what was asked for there must still be heard about (#418).
+    Does not commit."""
+    if not source.quiet_for_requester:
+        _end_quiet(session, _quiet_in_family(session, survivor))
+
+
+def _quiet_in_family(session: Session, ticket: Ticket) -> list[Ticket]:
+    """The quiet tickets among this one, the ticket it was split from and that ticket's parts."""
+    root = ticket.split_from_id or ticket.id
+    return list(session.exec(select(Ticket).where(or_(Ticket.id == root, Ticket.split_from_id == root), Ticket.quiet_for_requester)).all())
+
+
+def _end_quiet(session: Session, tickets: list[Ticket]) -> None:
+    for ticket in tickets:
+        ticket.quiet_for_requester = False
+        session.add(ticket)
 
 
 def notify_approval_outcome(

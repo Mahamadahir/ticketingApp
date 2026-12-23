@@ -11,6 +11,11 @@ and source. When the original is split the requester is emailed once (`messages.
 decided by the route (work access on the original); who may *see* the parts is decided by
 visibility, as for links.
 
+The SLA measures a ticket that has sub-tickets through them (#405): it has no resolution clock of its own, whatever made
+the parts (`has_sub_tickets`, `split_original_ids`, `has_parts_sql` are how that is asked). An agent's split is also the
+original's first response; automatic sub-requests are not, and the reports leave such an original's first response out
+altogether (`sub_requests_only_sql`).
+
 While it has sub-tickets the original's status is derived from them, not set by hand
 (derived_status, sync_original_status). What the requester sees as one mail thread, and
 which messages show on which ticket, is decided in app/messages.py."""
@@ -18,15 +23,16 @@ which messages show on which ticket, is decided in app/messages.py."""
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import and_, exists, func
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from app.messages import add_note, record_split_notice
 from app.models import (
-    FINISHED_STATUSES, Category, Message, MessageDirection, MessageVisibility, RequestType, Ticket, TicketStatus, User,
+    FINISHED_STATUSES, Category, Message, MessageDirection, MessageVisibility, RequestType, Ticket, TicketEvent, TicketStatus, User,
 )
 from app.settings_store import MAX_SUB_TICKETS, count_setting
-from app.sla import Level, recalculate_deadlines
+from app.sla import Level, note_first_response, recalculate_deadlines
 from app.ticket_service import create_ticket, record_event, set_status
 from app.ticket_types import takes_priority
 from app.triage import TriageError, triage_ticket
@@ -144,6 +150,27 @@ def has_sub_tickets(session: Session, original: Ticket) -> bool:
     return session.exec(select(Ticket.id).where(Ticket.split_from_id == original.id).limit(1)).first() is not None
 
 
+def split_original_ids(session: Session, ticket_ids: list[int]) -> set[int]:
+    """Which of these tickets have sub-tickets, in one query (`has_sub_tickets` for a page of tickets)."""
+    if not ticket_ids:
+        return set()
+    return set(session.exec(select(Ticket.split_from_id).where(Ticket.split_from_id.in_(ticket_ids)).distinct()).all())
+
+
+def has_parts_sql():
+    """`has_sub_tickets` as a condition on the `Ticket` of an outer query."""
+    Part = aliased(Ticket)
+    return exists().where(Part.split_from_id == Ticket.id)
+
+
+def sub_requests_only_sql():
+    """A ticket of the outer query whose sub-tickets all came from its request type's sub-request list (app/subrequests.py,
+    which records `subrequest` events): it has parts and no agent split it (no `split` event). One with both kinds was
+    split by an agent, so it is not one of these."""
+    agent_split = exists().where(TicketEvent.ticket_id == Ticket.id, TicketEvent.event_type == EVENT_SPLIT)
+    return and_(has_parts_sql(), ~agent_split)
+
+
 def unfinished_sub_ticket_count(session: Session, original: Ticket) -> int:
     return session.exec(
         select(func.count()).select_from(Ticket).where(
@@ -199,6 +226,8 @@ def apply_requester_reply(
     (app/thanks_rules.py) and has no attachment is recorded and leaves the ticket Resolved. This is the one
     place that decides, for mail and portal alike; a caller that passes no text always reopens.
     (A reply on a Closed ticket never gets here: it opens a new ticket, app/reopening.py.)"""
+    from app.notifications import requester_engaged  # here because app.notifications builds on this module's callers
+
     if ticket.status == TicketStatus.RESOLVED and ticket.triaged_at is not None:
         from app.reopening import ReopenError, reopen_ticket  # here because app.reopening builds on this module
         from app.mailbox_changes import is_mailbox_request
@@ -208,6 +237,7 @@ def apply_requester_reply(
         if is_thanks_reply(session, text, has_attachment):
             record_event(session, ticket, EVENT_THANKS_IGNORED, actor_email, detail=(text or "").strip()[:200])
             return None  # a thank-you: recorded by the caller, not a reason to reopen
+        requester_engaged(session, ticket, actor_email)
 
         if is_mailbox_request(session, ticket):
             # A finished mailbox request is not reopened by a reply (#363): reopening starts nothing in Exchange, so the ticket would
@@ -222,6 +252,7 @@ def apply_requester_reply(
             return TicketStatus.RESOLVED.value, went_to.value
         except ReopenError:
             pass  # reopened by someone else a moment ago: carry on as for an open ticket
+    requester_engaged(session, ticket, actor_email)
     if has_sub_tickets(session, ticket):
         refresh_open_sub_tickets(session, ticket, actor_email)
         sync_original_status(session, ticket.id)
@@ -277,6 +308,7 @@ def make_sub_ticket(
     # Linked after triage, so triaging the part does not re-derive the original's status
     # once per part; it is derived once, by the caller, when every part exists.
     sub.split_from_id = original.id
+    sub.quiet_for_requester = original.quiet_for_requester  # a part of a quiet logged job is quiet too (#418)
     session.add(sub)
     if original.is_backdated:
         # A ticket logged after the fact has no SLA, and neither do its parts.
@@ -346,6 +378,7 @@ def split_ticket(
         # leaves the untriaged queue (the parts are in it), its status can follow theirs and an agent can resolve it.
         original.triaged_at = now
         original.triaged_by_id = actor.id
+    note_first_response(original, now)  # an agent's split is the original's first response (#405)
     original.updated_at = now
     session.add(original)
     sync_original_status(session, original.id)

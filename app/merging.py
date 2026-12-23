@@ -41,7 +41,7 @@ from app.messages import merge_notice_text, record_merge_notice
 from app.models import (
     FINISHED_STATUSES, Attachment, AttachmentRetry, Message, PendingAttachment, MessageDirection, OutboundEmail, Ticket, TicketFollower, TicketStatus, TicketType, User,
 )
-from app.notifications import REF, TICKET_MERGED, notify
+from app.notifications import REF, TICKET_MERGED, merged_in, notify
 from app.settings_store import MERGE_EMAIL_ENABLED, get_flag
 from app.splitting import has_sub_tickets, sub_ticket_count
 from app.status_display import status_label
@@ -392,6 +392,7 @@ def merge_tickets(
         if add_requesters and not same_person(session, source.requester_email, survivor.requester_email):
             moved_followers += _follow_requester(session, source, survivor, user)
         session.exec(update(Ticket).where(Ticket.merged_into_id == source.id).values(merged_into_id=survivor.id))
+        merged_in(session, survivor, source)
         _close_as_merged(source, survivor, user, now)
         session.add(source)
         record_event(session, source, EVENT_MERGED_INTO, user.email, to_value=survivor.tag)
