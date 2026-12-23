@@ -8,18 +8,28 @@ import pytest
 from sqlmodel import select
 
 from app import forwards, logged_resolved
+from app.auto_close_chase import close_resolved_tickets
+from app.closing import close_ticket
 from app.config import settings
 from app.inbound import REPLY_ADDED, TICKET_CREATED, process_message
 from app.models import (
-    Category, NeverFollowAddress, OutboundEmail, Ticket, TicketEvent, TicketFollower, TicketStatus, TreatAsEmptyRule, User, UserRole,
+    Category, LinkedIdentity, NeverFollowAddress, Notification, OutboundEmail, Ticket, TicketEvent, TicketFollower, ThanksRule, TicketStatus, TicketType, TreatAsEmptyRule,
+    User, UserRole,
 )
+from app.notifications import AGENT_EMAILED, TICKET_CLOSED, TICKET_RESOLVED
+from app.reactions import Reactor, record_reaction
+from app.reopening import reopen_ticket
 from app.reports import REPORTS
 from app.report_kit import parse_filters
+from app.resolution import resolve_ticket
 from app.settings_store import (
     FORWARD_RESOLVED_ENABLED, FORWARD_RESOLVED_IMPACT, FORWARD_RESOLVED_NOTE, FORWARD_RESOLVED_TRAINING_WORDS, FORWARD_RESOLVED_TYPE,
     FORWARD_RESOLVED_WORDS,
     MSP_ADDRESS, set_setting,
 )
+from app.sla import Level
+from app.ticket_service import set_status
+from app.triage import triage_ticket
 from app.visibility import access_context
 from tests.conftest import add_membership, create_category, create_team
 from tests.test_inbound_mail import MAILBOX, FakeGraph, events_of, messages_of, mail
@@ -494,3 +504,159 @@ def test_a_blank_setting_ticks_nothing(db_session, world):
     db_session.commit()
     ticket = refreshed(db_session, log(db_session, "Resolved - Email Forwarding\nDone.\nTraining"))
     assert ticket.training_would_help is False and ticket.resolution_notes == "Done.\nTraining"
+
+
+# ---- The requester and followers are not told it was resolved or closed (#418) ------------------------------------------
+
+SAM, FRED = "sam@outside.example", "fred@outside.example"
+
+
+@pytest.fixture
+def people(db_session, world):
+    """Accounts for the original sender and for a follower (copied on the forward), so both have a bell."""
+    made = [User(email=email, display_name=email.split("@")[0].title(), role=UserRole.END_USER) for email in (SAM, FRED)]
+    db_session.add_all(made)
+    db_session.commit()
+    return made
+
+
+def log_quiet(db_session, above="Resolved - Email Forwarding\nDone."):
+    graph = FakeGraph()
+    graph.add("f1", sender=AGENT, subject="FW: Printer jam", body=f"{above}\n\n{block()}", internetMessageHeaders=INTERNAL,
+              ccRecipients=[{"emailAddress": {"address": FRED}}])
+    result = process_message(db_session, "f1", graph)
+    db_session.commit()
+    ticket = refreshed(db_session, result.ticket)
+    assert FRED in followers(db_session, ticket)
+    return ticket
+
+
+def told(db_session, people):
+    """(address, kind) of every bell or Teams row written for the requester or the follower."""
+    by_id = {person.id: person.email for person in people}
+    rows = db_session.exec(select(Notification).where(Notification.user_id.in_(by_id)).order_by(Notification.id)).all()
+    return sorted((by_id[row.user_id], row.kind) for row in rows)
+
+
+def both(kind):
+    return [(FRED, kind), (SAM, kind)]
+
+
+def auto_close(db_session, ticket):
+    assert ticket.id in close_resolved_tickets(db_session, datetime.now(timezone.utc) + timedelta(days=60))
+    db_session.commit()
+
+
+def close_by_hand(db_session, ticket):
+    set_status(db_session, ticket, TicketStatus.CLOSED, AGENT)
+    db_session.commit()
+
+
+def resolve_again(db_session, world, ticket, **options):
+    resolve_ticket(db_session, ticket, world.agent, "Fixed again.", **options)
+    db_session.commit()
+
+
+def reply(db_session, ticket, sender=SAM, body="It has stopped again", message_id="r1"):
+    graph = FakeGraph()
+    graph.add(message_id, sender=sender, subject=f"Re: [{ticket.reference}] Printer jam", body=body)
+    assert process_message(db_session, message_id, graph).outcome == REPLY_ADDED
+    db_session.commit()
+    return refreshed(db_session, ticket)
+
+
+@pytest.mark.parametrize("close", [auto_close, close_by_hand])
+def test_a_logged_job_tells_the_requester_and_followers_nothing_when_resolved_or_closed(db_session, world, people, close):
+    ticket = log_quiet(db_session)
+    assert ticket.status == TicketStatus.RESOLVED and told(db_session, people) == []
+    close(db_session, ticket)
+    assert refreshed(db_session, ticket).status == TicketStatus.CLOSED
+    assert told(db_session, people) == []  # no row at all, so nothing for Teams either
+    assert sent_mail(db_session) == []
+
+
+@pytest.mark.parametrize("who", [SAM, FRED])
+def test_after_a_reply_that_reopens_it_the_next_resolve_and_close_tell_them(db_session, world, people, who):
+    ticket = reply(db_session, log_quiet(db_session), sender=who)
+    assert ticket.status == TicketStatus.IN_PROGRESS
+    resolve_again(db_session, world, ticket, send_email=False)
+    assert told(db_session, people) == both(TICKET_RESOLVED)
+    close_by_hand(db_session, ticket)
+    assert told(db_session, people) == sorted(both(TICKET_RESOLVED) + both(TICKET_CLOSED))
+
+
+@pytest.mark.parametrize("who", [SAM, FRED, "sam.home@example.org"])
+def test_after_their_own_reopen_the_next_resolve_tells_them(db_session, world, people, who):
+    db_session.add(LinkedIdentity(main_user_id=people[0].id, email="sam.home@example.org", method="admin", status="active"))
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, who, "Not fixed")
+    db_session.commit()
+    resolve_again(db_session, world, ticket, send_email=False)
+    assert told(db_session, people) == both(TICKET_RESOLVED)
+
+
+def test_an_agent_reopening_it_is_not_the_requester_engaging(db_session, world, people, dev_mail):
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, AGENT, "Wrong category")
+    db_session.commit()
+    resolve_again(db_session, world, ticket)  # with the resolution email this time
+    assert told(db_session, people) == both(AGENT_EMAILED)  # not "was resolved", but the email that did go is not left unsaid
+    close_by_hand(db_session, ticket)
+    assert told(db_session, people) == both(AGENT_EMAILED)
+
+
+def test_closing_with_an_email_after_an_agents_reopen_says_only_that_they_were_emailed(db_session, world, people, dev_mail):
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, AGENT, "Wrong category")
+    close_ticket(db_session, ticket, world.agent, "Not needed.")
+    db_session.commit()
+    assert told(db_session, people) == both(AGENT_EMAILED)
+
+
+def test_a_reply_while_it_is_open_again_counts(db_session, world, people):
+    ticket = log_quiet(db_session)
+    reopen_ticket(db_session, ticket, AGENT, "Wrong category")
+    db_session.commit()
+    ticket = reply(db_session, ticket)
+    resolve_again(db_session, world, ticket, send_email=False)
+    assert told(db_session, people) == both(TICKET_RESOLVED)
+
+
+def test_a_thank_you_that_leaves_it_resolved_does_not_count(db_session, world, people):
+    db_session.add(ThanksRule(match_type="equals", pattern="thanks", max_length=50, created_by="system"))
+    ticket = reply(db_session, log_quiet(db_session), body="Thanks")
+    assert ticket.status == TicketStatus.RESOLVED
+    auto_close(db_session, ticket)
+    assert told(db_session, people) == []
+
+
+def test_a_reaction_does_not_count(db_session, world, people):
+    ticket = log_quiet(db_session)
+    record_reaction(
+        db_session, ticket, channel="email", message_kind="resolution", message_ref="m-1", raw_type="like",
+        reactor=Reactor(ref=SAM, user=people[0], address=SAM),
+    )
+    db_session.commit()
+    auto_close(db_session, ticket)
+    assert told(db_session, people) == []
+
+
+def test_a_forward_with_no_category_match_notifies_as_usual(db_session, world, people):
+    ticket = log_quiet(db_session, "Resolved - Nothing Like This\nDone.")
+    assert ticket.status == TicketStatus.NEW and not ticket.quiet_for_requester
+    triage_ticket(db_session, ticket, world.agent, ticket_type=TicketType.INCIDENT, category=world.hardware, impact=Level.LOW, urgency=Level.LOW)
+    resolve_again(db_session, world, ticket, send_email=False)
+    assert told(db_session, people) == both(TICKET_RESOLVED)
+    auto_close(db_session, ticket)
+    assert told(db_session, people) == sorted(both(TICKET_RESOLVED) + both(TICKET_CLOSED))
+
+
+def test_a_logged_job_that_could_not_be_resolved_is_a_normal_ticket(db_session, world, people, monkeypatch):
+    from app import resolution
+
+    def refuse(*args, **kwargs):
+        raise resolution.ResolveError("no")
+
+    monkeypatch.setattr(resolution, "resolve_ticket", refuse)
+    ticket = log_quiet(db_session)
+    assert ticket.status != TicketStatus.RESOLVED and not ticket.quiet_for_requester

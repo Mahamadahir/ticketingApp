@@ -35,7 +35,7 @@ from app.audit import log_action
 from app.followers import InvalidEmail, NeverFollowListed, TooManyFollowers, add_follower
 from app.messages import STATUS_CHOICES
 from app.models import FINISHED_STATUSES, RelatedTicket, Ticket, TicketEvent, TicketSource, TicketStatus
-from app.notifications import notify_reopened, notify_reply
+from app.notifications import notify_reopened, notify_reply, requester_engaged
 from app.thanks_rules import record_candidate
 from app.ticket_service import create_ticket, record_event, set_status
 
@@ -131,6 +131,8 @@ def reopen_ticket(
     check_can_reopen(ticket)
     if status is not None and status not in STATUS_CHOICES:
         raise ReopenError("A reopened ticket goes back to an open status")
+    if actor_email:
+        requester_engaged(session, ticket, actor_email)
 
     def derived_or_default(original: Ticket) -> TicketStatus:
         statuses = list(session.exec(select(Ticket.status).where(Ticket.split_from_id == original.id)).all())
