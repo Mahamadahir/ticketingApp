@@ -822,6 +822,7 @@
         "tests/test_hardening.py",
         "tests/test_login_lockout.py",
         "tests/test_outage_mode.py",
+        "tests/test_security.py",
         "tests/test_sessions.py",
         "tests/test_signin_messages.py",
         "tests/test_visibility.py"
@@ -10087,6 +10088,12 @@
       "env": "AZURE_CLIENT_ID",
       "name": "azure_client_id",
       "type": "str"
+    },
+    {
+      "default": "Field(default=12, ge=4, le=16)",
+      "env": "BCRYPT_ROUNDS",
+      "name": "bcrypt_rounds",
+      "type": "int"
     },
     {
       "default": "(url with credentials)",
