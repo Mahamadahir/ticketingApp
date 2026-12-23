@@ -389,7 +389,7 @@ def test_a_code_links_an_address_with_no_account_and_is_stored_hashed(client, db
     me = mk(db_session, "ann@a.example")
     login_as(client, "ann@a.example")
     response = client.post("/settings/link-account/code", data={"address": "Ann@B.example"}, follow_redirects=False)
-    assert response.status_code == 303 and "sent=1" in response.headers["location"]
+    assert response.status_code == 303 and "?sent=" in response.headers["location"]
     assert captured[-1].to == "ann@b.example"
     code = code_in(captured)
     row = db_session.exec(select(LinkCode)).one()

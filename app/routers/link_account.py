@@ -9,13 +9,13 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app import linked_identities as links
 from app.auth import NotAuthenticated, acquire_token_by_auth_code, build_auth_url, get_current_user
 from app.config import settings
 from app.database import get_session
-from app.models import LinkedIdentity, User, UserRole
+from app.models import LinkCode, LinkedIdentity, User, UserRole
 from app.settings_store import LINK_CODE_MINUTES, count_setting
 from app.signin_messages import SSO_NOT_FINISHED, login_url
 from app.templating import templates
@@ -23,8 +23,8 @@ from app.templating import templates
 router = APIRouter(prefix="/settings/link-account", tags=["settings"])
 
 LINK_FLOW_KEY = "link_oauth"  # the session key holding the state of a sign-in made to link a second identity
-# The URL carries only a message key (#575). What goes with it (the address typed, what a refusal names) is kept in the
-# person's own session, under these two keys.
+# The URL carries only a message key, and `sent` the id of an emailed code (#575). What goes with a message (the address
+# to put back in the box, what a refusal names) is kept in the person's own session, under these two keys.
 ADDRESS_KEY = "link_address"
 REFUSAL_KEY = "link_refusal"
 
@@ -39,7 +39,7 @@ PAGE_ERRORS = {
 }
 
 
-def link_account_url(error: str = "", done: str = "", sent: bool = False) -> str:
+def link_account_url(error: str = "", done: str = "", sent: int = 0) -> str:
     """This page with a message key. A key that is not listed is a mistake in the caller, so it raises KeyError."""
     query = {}
     if error:
@@ -48,17 +48,35 @@ def link_account_url(error: str = "", done: str = "", sent: bool = False) -> str
     if done:
         query["done"] = done
     if sent:
-        query["sent"] = "1"
+        query["sent"] = str(sent)
     return f"/settings/link-account?{urlencode(query)}"
 
 
-def _back(error: str = "", done: str = "", sent: bool = False) -> RedirectResponse:
+def _back(error: str = "", done: str = "", sent: int = 0) -> RedirectResponse:
     return RedirectResponse(link_account_url(error, done, sent), status_code=303)
 
 
-def _refused(request: Request, refusal: links.LinkError, sent: bool = False) -> RedirectResponse:
+def _refused(request: Request, refusal: links.LinkError, sent: int = 0) -> RedirectResponse:
     request.session[REFUSAL_KEY] = {"key": refusal.key, "account": refusal.account_id, "values": refusal.values}
     return _back(error=refusal.key, sent=sent)
+
+
+def _forget(request: Request) -> None:
+    """After something worked, so an old message does not come back with an old URL."""
+    request.session.pop(ADDRESS_KEY, None)
+    request.session.pop(REFUSAL_KEY, None)
+
+
+def _code_address(session: Session, user: User, code_id: int) -> str:
+    """The address a code was emailed to, read from the person's own code (so each tab keeps its own), else ""."""
+    row = session.get(LinkCode, code_id) if 0 < code_id < 2**31 else None
+    return row.address if row is not None and row.user_id == user.id else ""
+
+
+def _latest_code(session: Session, user: User, address: str) -> int:
+    """The id of this person's newest code for the address, or 0."""
+    query = select(LinkCode.id).where(LinkCode.user_id == user.id, LinkCode.address == links.normal_address(address))
+    return session.exec(query.order_by(LinkCode.id.desc()).limit(1)).first() or 0
 
 
 def _error_sentence(request: Request, session: Session, key: str) -> str:
@@ -71,6 +89,7 @@ def _error_sentence(request: Request, session: Session, key: str) -> str:
 
 
 def _outcome_redirect(request: Request, outcome: links.Outcome) -> RedirectResponse:
+    _forget(request)
     if outcome.signed_out:
         # The signed-in account was merged into the other one: its sessions are over, sign in again as the main one.
         request.session.clear()
@@ -94,14 +113,15 @@ def link_account_page(
 ):
     _refuse_break_glass(user)
     active = links.rows_for(session, links.ACTIVE, user=user)
-    # Only a page reached from the form puts the address back; a plain visit starts empty.
-    address = request.session.get(ADDRESS_KEY, "") if sent or error else ""
+    # A code sent: its own address. A refused request for one: the address typed goes back in the box.
+    code_address = _code_address(session, user, sent)
+    address = code_address or (request.session.get(ADDRESS_KEY, "") if error else "")
     return templates.TemplateResponse(
         request,
         "my_link_account.html",
         {
             "user": user, "active": active,
-            "pending": links.rows_for(session, links.PENDING, user=user), "address": address, "sent": bool(sent and address),
+            "pending": links.rows_for(session, links.PENDING, user=user), "address": address, "sent": bool(code_address),
             "done": done, "error": _error_sentence(request, session, error), "sso_configured": settings.sso_configured,
             "minutes": count_setting(session, LINK_CODE_MINUTES),
             "unlinkable": {row.link.id for row in active if links.may_unlink(session, user, row.link)},
@@ -159,14 +179,14 @@ def send_code(
     session: Session = Depends(get_session),
 ):
     _refuse_break_glass(user)
-    request.session[ADDRESS_KEY] = address
     try:
-        links.request_code(session, user, address, other_is_main)
+        row = links.request_code(session, user, address, other_is_main)
     except links.LinkError as refusal:
         session.rollback()
+        request.session[ADDRESS_KEY] = address
         return _refused(request, refusal)
-    request.session[ADDRESS_KEY] = links.normal_address(address)
-    return _back(sent=True)
+    _forget(request)
+    return _back(sent=row.id)
 
 
 @router.post("/verify")
@@ -178,13 +198,13 @@ def verify_code(
     session: Session = Depends(get_session),
 ):
     _refuse_break_glass(user)
-    request.session[ADDRESS_KEY] = address
     try:
         outcome = links.link_by_code(session, user, address, code)
         session.commit()
     except links.LinkError as refusal:
         session.rollback()  # a wrong try was already committed by check_code
-        return _refused(request, refusal, sent=True)
+        request.session[ADDRESS_KEY] = address
+        return _refused(request, refusal, sent=_latest_code(session, user, address))
     return _outcome_redirect(request, outcome)
 
 
@@ -204,6 +224,7 @@ def unlink(request: Request, link_id: int, user: User = Depends(get_current_user
     except links.LinkError as refusal:
         session.rollback()
         return _refused(request, refusal)
+    _forget(request)
     return _back(done="unlinked")
 
 
@@ -216,4 +237,5 @@ def cancel(request: Request, link_id: int, user: User = Depends(get_current_user
     except links.LinkError as refusal:
         session.rollback()
         return _refused(request, refusal)
+    _forget(request)
     return _back(done="cancelled")

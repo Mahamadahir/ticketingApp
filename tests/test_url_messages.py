@@ -69,6 +69,10 @@ TEXT_PARAMETERS = {
 
 # Pages that quote what the person typed into their own search or number box, inside a sentence of their own.
 ECHOES = {
+    ("/tickets", "q"),  # "... tickets you can open match "<q>""
+    ("/admin/settings", "q"),  # "Settings matching "<q>""
+    ("/merge", "into"),  # ""<into>" is not a ticket number" (at most 20 characters)
+    ("/tickets/{number}/merge-into", "into"),  # the same sentence in the Merge into card
 }
 
 
@@ -109,27 +113,33 @@ def test_no_page_shows_text_from_the_address(client, db_session):
         "{number}": "1", "{user_id}": "1", "{attachment_id}": "1", "{key}": next(iter(REPORTS)), "{name}": "no-job",
         "{page}": "privacy", "{token}": "no-token",
     }
-    shown, pages = set(), 0
+    shown, together, pages = set(), set(), 0
     for path, names in _routes().items():
         url = path
         for placeholder, value in values.items():
             url = url.replace(placeholder, value)
         assert "{" not in url, f"give {path} a value above"
-        tries = [names | set(MESSAGE_NAMES)] + [{name} for name in names]
-        for marked in tries:
-            params = {**ALWAYS, **{name: MARKER for name in marked}}
+
+        def marked(marked_names: set[str]) -> bool:
+            nonlocal pages
+            found = False
+            params = {**ALWAYS, **{name: MARKER for name in marked_names}}
             for headers in ({}, {"HX-Request": "true"}):
                 response = client.get(url, params=params, headers=headers, follow_redirects=False)
                 assert response.status_code < 500, f"{url} {params}"
                 if "text/html" in response.headers.get("content-type", ""):
                     pages += 1
-                    if MARKER.lower() in _text(response.text).lower():
-                        shown.update((path, name) for name in (marked if len(marked) == 1 else ()))
-                        shown.update({(path, "one of them")} if len(marked) > 1 else set())
+                    found = found or MARKER.lower() in _text(response.text).lower()
+            return found
+
+        # The usual message names, declared or not (a page may read the address itself).
+        assert not marked(set(MESSAGE_NAMES) - names), f"{path} shows one of {MESSAGE_NAMES} from the address"
+        shown.update((path, name) for name in names if marked({name}))
+        if len(names) > 1 and marked(names):
+            together.add(path)
     assert pages > 100, "too few pages were drawn for this to be a check"
-    together = {path for path, name in shown if name == "one of them"}
-    assert {(path, name) for path, name in shown if name != "one of them"} == set(ECHOES)
-    assert together == {path for path, _ in ECHOES}
+    assert shown == set(ECHOES)
+    assert together <= {path for path, _ in ECHOES}
 
 
 def test_query_parameters_are_read_directly_only_where_listed():

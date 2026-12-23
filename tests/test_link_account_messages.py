@@ -95,7 +95,7 @@ def verify(client, address, code):
 def shown(client, response, key) -> str:
     """The sentence on the page a refusal redirected to, after checking the URL carries only the key."""
     assert response.status_code == 303
-    assert response.headers["location"] in (f"{PAGE}?error={key}", f"{PAGE}?error={key}&sent=1")
+    assert re.fullmatch(rf"{PAGE}\?error={key}(&sent=\d+)?", response.headers["location"])
     found = BOX.findall(client.get(response.headers["location"]).text)
     assert len(found) == 1
     return html.unescape(found[0]).strip()
@@ -136,9 +136,29 @@ def test_the_address_typed_comes_back_from_the_session(client, me, captured):
     assert 'value="Not An Address 0123"' in client.get(response.headers["location"]).text
     assert "0123" not in client.get(PAGE).text  # a plain visit starts empty
 
-    response = send(client, "Bob@B.example")
-    assert response.headers["location"] == f"{PAGE}?sent=1"
-    assert "A 6-digit code was emailed to bob@b.example." in client.get(response.headers["location"]).text
+
+
+def test_each_code_page_keeps_its_own_address_and_nobody_elses(client, db_session, me, captured):
+    first = send(client, "Bob@B.example").headers["location"]
+    second = send(client, "carol@b.example").headers["location"]
+    send(client, "not an address")  # a refusal in another tab
+    assert "A 6-digit code was emailed to bob@b.example." in client.get(first).text
+    assert "A 6-digit code was emailed to carol@b.example." in client.get(second).text
+
+    mk(db_session, "dave@a.example")
+    login_as(client, "dave@a.example")
+    for url in (first, f"{PAGE}?sent=999999", f"{PAGE}?sent=99999999999"):
+        text = client.get(url).text
+        assert "bob@b.example" not in text and "6-digit code was emailed" not in text
+
+
+def test_success_drops_what_was_kept_for_an_earlier_refusal(client, me, captured):
+    sent_to = send(client, "bob@b.example").headers["location"]
+    code = code_in(captured)
+    old = verify(client, "bob@b.example", "000000" if code != "000000" else "111111").headers["location"]
+    assert BOX.findall(client.get(old).text)
+    assert verify(client, "bob@b.example", code).headers["location"] == f"{PAGE}?done=applied"
+    assert BOX.findall(client.get(old).text) == [] and sent_to in old.replace("error=code-wrong&", "")
 
 
 def test_the_helper_refuses_a_key_the_page_does_not_know():
