@@ -25,6 +25,7 @@ from app.approvals import (
 )
 from app.database import get_session
 from app import portal_mailbox
+from app.forwards import requester_text
 from app.messages import requester_visible_messages
 from app.rate_limit import APPROVALS, rate_limited
 from app.models import ApprovalVote, RequestType, Ticket, TicketApproval, TicketStatus, User
@@ -57,7 +58,7 @@ def _page(request: Request, session: Session, vote: ApprovalVote, token: str, me
             "approval": vote,
             "approver": approver,
             "request_type": request_type,
-            "description": said[0].body if said else "",
+            "description": requester_text(said[0]) if said else "",
             "withdrawn": approval.status == WITHDRAWN,
             "can_answer": vote.decision == PENDING and approval.status == PENDING and ticket.status == TicketStatus.AWAITING_APPROVAL,
             "rule": describe_rule(approval),

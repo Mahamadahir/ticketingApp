@@ -23,24 +23,30 @@ from typing import Callable, Optional
 
 import httpx
 from sqlalchemy import or_
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from app.config import settings
+from app.attachments import shown_name
 from app.models import Attachment, Message, Notification, TeamsPost, Ticket, TicketSource, User
 from app.notifications import PORTAL_KINDS, can_be_told_about, notification_text
+from app.settings_store import MAX_TEAMS_REPLY_FALLBACK_MINUTES, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, count_setting
 
 log = logging.getLogger("app.teams")
 
 NEW_TICKET = "new_ticket"
 REQUESTER_MESSAGE = "requester_message"  # a public message on a ticket raised in Teams, passed to the requester's chat with the bot (8D)
 NOTIFICATION = "notification"  # a person's unread notification: a direct message from the bot, else a post that @mentions them
+POST_KINDS = (NEW_TICKET, REQUESTER_MESSAGE, NOTIFICATION)  # TeamsPost.kind
 DIRECT = "direct"
 CHANNEL = "channel"
 # A failed post waits 2, 4, 8, 16, 32, 60, 60 minutes before its next try, so a Teams outage of a few
-# hours is ridden out; after that it is left alone with its reason.
+# hours is ridden out; after that it is left alone with its reason. A reply to a requester is the exception: it has
+# an email to fall back to, so it retries after 1, 2, 4, 8 ... minutes and is sent by email once the next wait would
+# pass the setting `teams_reply_email_fallback_minutes` (default 15), see `reply_falls_back`.
 MAX_ATTEMPTS = 8
 MAX_BACKOFF_MINUTES = 60
 BATCH = 20
+MAX_FILE_NAMES = 5  # a Teams reply names at most this many files, then "and N more" (#494)
 WEBHOOK_MISSING_RETRY_MINUTES = 5  # a channel post in a process that has no webhook URL is looked at again after this
 TIMEOUT_SECONDS = 10
 # A 4xx other than these means the request itself is refused (a revoked or wrong webhook), which
@@ -78,7 +84,7 @@ def can_message_requester(session: Session, ticket: Ticket) -> bool:
 
 
 def queue_requester_message(session: Session, message: Message, ticket: Ticket) -> Optional[TeamsPost]:
-    """Queues a message for the requester (an agent's "Email user", an automatic notice) to go to them in their chat with
+    """Queues a message for the requester (an agent's "Reply to user", an automatic notice) to go to them in their chat with
     the bot. Only when `can_message_requester` (a person with none is not left a failed row); app/reply_channel.py decides
     whether the reply goes to Teams at all. Which messages may go is decided again when it is sent
     (`requester_message_post`). One post per message, enforced by the database. Does not commit."""
@@ -101,6 +107,76 @@ def plain(text: str) -> str:
     is capped."""
     text = " ".join(text.split())[:MAX_CARD_TEXT]
     return "".join("\\" + c if c in MARKDOWN_CHARACTERS else c for c in text)
+
+
+def escape_markdown(text: str) -> str:
+    """Text from a person made safe for a markdown message: every markdown character is escaped so it shows as typed
+    (no formatting, no links). Unlike `plain`, line breaks stay and the length is not capped."""
+    return "".join("\\" + c if c in MARKDOWN_CHARACTERS else c for c in text)
+
+
+def markdown_lines(text: str) -> str:
+    """Text with its line breaks kept: markdown joins single newlines, so each becomes a hard break (two spaces and a
+    newline); a blank line stays a paragraph break."""
+    paragraphs = re.split(r"\n\s*\n", text.replace("\r\n", "\n").replace("\r", "\n").strip("\n"))
+    return "\n\n".join("  \n".join(line.strip() for line in paragraph.split("\n")) for paragraph in paragraphs)
+
+
+BARE_ADDRESS = r"(?i:https?)://[^\s<>\[\]]+"  # stops at a bracket, so `[https://x](https://x)` is two addresses, not one
+TRAILING_PUNCTUATION = ".,;:!?*'\"\u2018\u2019\u201c\u201d\u2026"
+
+
+def trim_address(address: str) -> str:
+    """An address as typed in a sentence, without what follows it: final punctuation, a closing quote, or a `)` that has no
+    `(` in the address."""
+    while address:
+        if address[-1] in TRAILING_PUNCTUATION or any(address[-1] == close and address.count(close) > address.count(open_) for open_, close in ("()", "{}")):
+            address = address[:-1]
+        else:
+            break
+    return address
+
+
+def link_target(address: str) -> str:
+    """An address as the target of a markdown link: the characters that would end the link are percent-encoded."""
+    return "".join(f"%{ord(c):02X}" if c in " ()<>\\" else c for c in address)
+
+
+def markdown_body(session: Session, ticket: Ticket, body: str) -> str:
+    """The agent's words for a markdown message: escaped, with the feedback, reopen and new-request links that
+    `put_links_in` inserts kept as working links with readable text, and each http(s) address the agent typed made a
+    link whose text is the address (#559). All are found in one pass and the rest escaped around them, so a link is never
+    escaped itself. Only for the agent's words: a requester's text goes through `escape_markdown` or `plain`."""
+    from app.action_links import FEEDBACK, PATHS, REOPEN, new_request_url, put_links_in
+
+    text = put_links_in(session, ticket, body)
+    new_request_prefix = "Make a new request: "
+    patterns = []
+    base = settings.public_base_url.rstrip("/")
+    if base:
+        patterns.append((re.escape(base + PATHS[FEEDBACK]) + r"[\w-]+", "Give feedback"))
+        patterns.append((re.escape(base + PATHS[REOPEN]) + r"[\w-]+", "Reopen this request"))
+    new_request = new_request_url(ticket)
+    if new_request:
+        patterns.append(("(?:" + re.escape(new_request_prefix) + ")?" + re.escape(new_request), "Make a new request"))
+    # Last, so the readable links above win at the same place: any http(s) address the agent typed (#559).
+    patterns.append((BARE_ADDRESS, None))
+    found = re.compile("|".join(f"(?P<l{i}>{pattern})" for i, (pattern, _) in enumerate(patterns)))
+    out, last = [], 0
+    for m in found.finditer(text):
+        label = patterns[int(m.lastgroup[1:])][1]
+        if label is None:
+            address = trim_address(m.group(0))
+            if address.lower() in ("http://", "https://") or text[:m.start()].endswith("]("):
+                continue  # nothing after the scheme, or the target of markdown link syntax the agent typed: shown as typed
+            out.append(escape_markdown(text[last:m.start()]) + f"[{escape_markdown(address)}]({link_target(address)})")
+            last = m.start() + len(address)  # the trimmed punctuation is escaped with the text after it
+            continue
+        url = m.group(0).removeprefix(new_request_prefix)
+        out.append(escape_markdown(text[last:m.start()]) + f"[{label}]({url})")
+        last = m.end()
+    out.append(escape_markdown(text[last:]))
+    return markdown_lines("".join(out))
 
 
 def ticket_link(ticket: Ticket) -> Optional[str]:
@@ -264,7 +340,8 @@ class BotDelivery:
     service_url: str
     conversation_id: str
     card: Optional[dict] = None
-    text: Optional[str] = None  # a plain text message instead of a card (an agent's reply to a requester, 8D)
+    text: Optional[str] = None  # a text message instead of a card (an agent's reply to a requester, 8D)
+    markdown: bool = False  # the text is markdown (an agent's reply, #549); every other text goes out as plain
     # What it is about, so the activity id Teams gives back can be kept for reactions (#298, app/reactions.py): the ticket, the
     # kind of message (resolution, awaiting_user, approval, other) and, for an agent's message, which one.
     ticket_id: Optional[int] = None
@@ -346,6 +423,19 @@ def notification_post(session: Session, post: TeamsPost, bot_refused: bool = Fal
     raise Unsendable("No Teams conversation with the bot, and notifications to the channel are switched off")
 
 
+def _is_live_started_notice(session: Session, ticket: Ticket, message: Message) -> bool:
+    """Whether this message is the "it has started" notice of a mailbox change that is still on (`MailboxChange.started_message_id`)."""
+    from app.models import MAILBOX_ACTIVE, MailboxChange
+
+    if message.channel != "system":
+        return False  # only an automatic notice is one: no query for an agent's message
+    return session.exec(
+        select(MailboxChange.id).where(
+            MailboxChange.started_message_id == message.id, MailboxChange.ticket_id == ticket.id, MailboxChange.state == MAILBOX_ACTIVE,
+        ).limit(1)
+    ).first() is not None
+
+
 def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool = False) -> "BotDelivery":
     """The text of a message for the requester, under the ticket's reference so they can tell which request it is about.
     The same rules as the email (app/mail.py build_message_mail): the ticket is triaged and the message is one the
@@ -353,7 +443,7 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
     one with a chat. Only their own chat: never the channel."""
     from app.action_links import put_links_in
     from app.identity import person_for_address
-    from app.messages import is_triaged, mail_subject, requester_visible_messages
+    from app.messages import is_triaged, mail_reference, requester_visible_messages, thread_subject
     from app.person_data import is_placeholder_address
     from app.teams_conversations import reference_for
 
@@ -377,21 +467,33 @@ def requester_message_post(session: Session, post: TeamsPost, bot_refused: bool 
     conversation = reference_for(session, person)
     if conversation is None:
         raise Unsendable("No conversation with the bot")
-    body = put_links_in(session, ticket, message.body)
     link = link_for(ticket, AUDIENCE_REQUESTER)
-    footer = f"\n\nOpen in the portal: {link}" if link else ""
-    files = session.exec(
-        select(func.count()).select_from(Attachment).where(Attachment.message_id == message.id, Attachment.is_inline.is_(False))
-    ).one()
-    if files:
-        # The bot sends no files: the line says so and points to the portal, where the requester can download them.
-        # (The email copy, when there is one, carries them.)
-        noun = "1 file" if files == 1 else f"{files} files"
-        footer = f"\n\n{noun} attached: open it in the portal" + (f": {link}" if link else ".")
+    footer = f"\n\n[Open in the portal]({link})" if link else ""
+    attachments = session.exec(
+        select(Attachment).where(Attachment.message_id == message.id, Attachment.is_inline.is_(False)).order_by(Attachment.id)
+    ).all()
+    if attachments:
+        # The bot sends no files: the line names them (at most MAX_FILE_NAMES) and points to the portal, where the requester can
+        # download them. (The email copy, when there is one, carries them.) #494 item 10
+        names = [shown_name(a) for a in attachments[:MAX_FILE_NAMES]]
+        more = len(attachments) - len(names)
+        listed = ", ".join(escape_markdown(n) for n in names) + (f" and {more} more" if more else "")
+        pronoun = "it" if len(attachments) == 1 else "them"
+        footer = f"\n\nFiles: {listed}." + (f" [Open {pronoun} in the portal]({link})" if link else f" Open {pronoun} in the portal.")
     from app.reactions import kind_of_requester_message
 
+    if _is_live_started_notice(session, ticket, message):
+        # The notice that a mailbox change has started, while it is on: a card with Stop now (#454, app/teams_mailbox.py).
+        from app.bot_mailbox_cards import started_card
+
+        return BotDelivery(
+            conversation.service_url, conversation.conversation_id, card=started_card(f"{mail_reference(session, ticket)} · {thread_subject(session, ticket)}\n\n{put_links_in(session, ticket, message.body)}", ticket),
+            ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
+        )
+    subject = escape_markdown(" ".join(thread_subject(session, ticket).split()))
+    header = f"**{mail_reference(session, ticket)}" + (f" · {subject}" if subject else "") + "**"
     return BotDelivery(
-        conversation.service_url, conversation.conversation_id, text=f"{mail_subject(session, ticket)}\n\n{body}{footer}",
+        conversation.service_url, conversation.conversation_id, text=f"{header}\n\n{markdown_body(session, ticket, message.body)}{footer}", markdown=True,
         ticket_id=ticket.id, kind=kind_of_requester_message(ticket), message_id=message.id,
     )
 
@@ -410,13 +512,33 @@ def backoff_minutes(attempts: int) -> int:
     return min(2**attempts, MAX_BACKOFF_MINUTES)
 
 
-def record_failure(post: TeamsPost, error: Exception, now: datetime) -> None:
+def reply_backoff_minutes(attempts: int) -> int:
+    """How long a reply to a requester that has failed `attempts` times waits: 1, 2, 4, 8 ... minutes, doubling."""
+    return 2 ** (attempts - 1)
+
+
+def reply_falls_back(attempts: int, fallback_minutes: int) -> bool:
+    """Whether a reply to a requester that has failed `attempts` times goes by email now: the next retry would come
+    2**attempts - 1 minutes after the first failure (the 1, 2, 4 ... minute waits so far plus one more), and that is past
+    the setting. Counted from the waits, not the clock, so no extra column is needed; the worker's delay of up to a
+    minute on each try is not counted."""
+    return 2**attempts - 1 > fallback_minutes
+
+
+def record_failure(post: TeamsPost, error: Exception, now: datetime, fallback_minutes: Optional[int] = None) -> None:
     """Notes a failed send on the row: one more attempt, the reason (never a URL), and when to try next, or
-    nothing more to try when the request itself was refused. Every kind of post, webhook or bot, fails this way."""
+    nothing more to try when the request itself was refused. Every kind of post, webhook or bot, fails this way.
+    A reply to a requester (`fallback_minutes` is given for it) retries sooner and stops once the next wait would pass
+    that many minutes from the first failure; the caller then sends the email (`gave_up`)."""
     post.attempts += 1
     post.last_error = describe_failure(error)
     if is_permanent(error):
         post.attempts = MAX_ATTEMPTS
+    elif post.kind == REQUESTER_MESSAGE and fallback_minutes is not None:
+        if reply_falls_back(post.attempts, fallback_minutes):
+            post.attempts = MAX_ATTEMPTS
+        else:
+            post.next_attempt_at = now + timedelta(minutes=reply_backoff_minutes(post.attempts))
     else:
         post.next_attempt_at = now + timedelta(minutes=backoff_minutes(post.attempts))
 
@@ -434,7 +556,7 @@ def send_bot(delivery: BotDelivery) -> Optional[str]:
 
     ref = ConversationRef(delivery.service_url, delivery.conversation_id)
     if delivery.text is not None:
-        return send_text(ref, delivery.text)
+        return send_text(ref, delivery.text, markdown=delivery.markdown)
     return send_card(ref, delivery.card)
 
 
@@ -446,7 +568,7 @@ def deliver_pending(
     bot_send: Optional[Callable[[BotDelivery], Optional[str]]] = None,
 ) -> tuple[int, int]:
     """Sends the oldest unsent posts that are due, up to `limit`: a webhook payload through `send`, a direct message
-    from the bot through `bot_send`. A post that fails waits longer each time (see MAX_ATTEMPTS) and is given up on
+    from the bot through `bot_send`. A post that fails waits longer each time (see MAX_ATTEMPTS; a reply to a requester retries after 1, 2, 4 ... minutes up to the fallback setting, then goes by email) and is given up on
     at once if Teams refuses the request itself. The row keeps the reason. One failure never stops the rest. A post
     that needs the webhook waits, untried, in a process that has no URL. Returns (sent, failed). Does not commit;
     the worker commits after the job."""
@@ -518,7 +640,8 @@ def deliver_pending(
             failed += 1
             continue
         if error is not None:
-            record_failure(post, error, now)
+            fallback = min(count_setting(session, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES), MAX_TEAMS_REPLY_FALLBACK_MINUTES) if post.kind == REQUESTER_MESSAGE else None
+            record_failure(post, error, now, fallback)
             if post.attempts >= MAX_ATTEMPTS:
                 gave_up(session, post)
             log.warning("Teams post %s failed (attempt %s): %s", post.id, post.attempts, post.last_error)

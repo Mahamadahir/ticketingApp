@@ -13,7 +13,7 @@ from sqlmodel import select
 from app import inbound, intake
 from app.attachments import store_attachment
 from app.config import settings
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, INBOUND_MAX_CC, INBOUND_MAX_PER_SENDER_HOUR, set_setting
+from app.settings_store import INBOUND_MAX_ATTACHMENTS, INBOUND_MAX_CC, INBOUND_MAX_PER_SENDER_HOUR, MSP_ADDRESS, set_setting
 from app.database import engine
 from app.graph_client import GraphClient
 from app.inbound import (
@@ -42,12 +42,15 @@ from app.models import (
     InboundMail,
     Message,
     MessageDirection,
+    NeverFollowAddress,
     RequesterTimeZone,
     Ticket,
     TicketEvent,
     TicketFollower,
     TicketSource,
     TicketStatus,
+    User,
+    UserRole,
 )
 from app.storage import LocalStorage
 from app.teams import MAX_ATTEMPTS
@@ -77,6 +80,7 @@ class FakeGraph:
         self.broken: Exception | None = None
         self.fetched: list[str] = []
         self.downloaded: list[str] = []
+        self.listed: list[str] = []  # each get_attachments call
 
     def add(self, message_id="m1", **fields):
         self.messages[message_id] = graph_message(message_id, **fields)
@@ -88,7 +92,7 @@ class FakeGraph:
             "isInline": inline, "@odata.type": "#microsoft.graph.fileAttachment", **extra,
         }
         self.files.setdefault(message_id, []).append((item, data))
-        self.messages[message_id]["hasAttachments"] = True
+        self.messages[message_id]["hasAttachments"] = not inline  # Graph's flag leaves inline pictures out (#345)
 
     def get_message(self, message_id):
         self.fetched.append(message_id)
@@ -97,6 +101,7 @@ class FakeGraph:
         return self.messages.get(message_id)
 
     def get_attachments(self, message_id):
+        self.listed.append(message_id)
         return [item for item, _ in self.files.get(message_id, [])]
 
     def get_attachment_bytes(self, message_id, attachment_id):
@@ -212,11 +217,122 @@ def test_the_cc_line_is_limited_so_one_mail_cannot_fill_the_follower_list(db_ses
     assert len(db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == result.ticket.id)).all()) == 2
 
 
+def _followers(db_session, ticket):
+    db_session.expire_all()
+    rows = db_session.exec(select(TicketFollower).where(TicketFollower.ticket_id == ticket.id).order_by(TicketFollower.id)).all()
+    return [f.email for f in rows]
+
+
+def test_a_colleague_on_the_to_line_follows_the_ticket(db_session):
+    ticket = open_ticket(db_session, to=[MAILBOX, "Ann@example.com"])
+    assert _followers(db_session, ticket) == ["ann@example.com"]
+
+
+def test_to_addresses_come_before_cc_in_the_order_the_mail_lists_them(db_session):
+    ticket = open_ticket(db_session, to=[MAILBOX, "a@example.com", "c@example.com"], cc=["b@example.com", "A@example.com"])
+    assert _followers(db_session, ticket) == ["a@example.com", "c@example.com", "b@example.com"]
+
+
+def test_the_mailbox_the_msp_a_never_follow_address_and_the_sender_on_the_to_line_never_follow(db_session):
+    set_setting(db_session, MSP_ADDRESS, "msp@supplier.example")
+    db_session.add(NeverFollowAddress(email="list@example.com", added_by="admin@example.com"))
+    db_session.commit()
+    ticket = open_ticket(
+        db_session, to=[MAILBOX, "msp@supplier.example", "list@example.com", "jo@example.com", "ok@example.com"],
+    )
+    assert _followers(db_session, ticket) == ["ok@example.com"]
+
+
+def test_the_limit_counts_to_and_cc_together(db_session):
+    set_setting(db_session, INBOUND_MAX_CC, "3")
+    ticket = open_ticket(db_session, to=["t1@example.com", "t2@example.com"], cc=["c1@example.com", "c2@example.com"])
+    assert _followers(db_session, ticket) == ["t1@example.com", "t2@example.com", "c1@example.com"]
+
+
+def test_the_mailbox_and_the_sender_do_not_use_up_the_limit(db_session):
+    set_setting(db_session, INBOUND_MAX_CC, "2")
+    ticket = open_ticket(db_session, to=[MAILBOX, "jo@example.com", "a@example.com"], cc=["b@example.com", "c@example.com"])
+    assert _followers(db_session, ticket) == ["a@example.com", "b@example.com"]
+
+
+def test_a_reply_on_an_existing_ticket_adds_nobody_from_its_to_line(db_session):
+    ticket = open_ticket(db_session, message_id="a")
+    result = ingest_mail(db_session, mail("x1", conversation_id="conv-a", subject="Re: Printer jam", to=[MAILBOX, "lee@example.com"]))
+    db_session.commit()
+    assert result.outcome == REPLY_ADDED
+    assert _followers(db_session, ticket) == []
+
+
+def test_a_forward_with_text_follows_the_original_sender_and_the_other_recipients(db_session):
+    db_session.add(User(email="owen@corp.example", display_name="Owen Owner", role=UserRole.END_USER))
+    db_session.commit()
+    graph = FakeGraph()
+    graph.add(
+        "f1", sender="owen@corp.example", subject="FW: Printer jam",
+        toRecipients=[{"emailAddress": {"address": a}} for a in (MAILBOX, "kim@example.com", "owen@corp.example")],
+        body="Please look\n\n________________________________\nFrom: Sam Outside <sam@outside.example>\nSent: 27 November 2026 09:00\n"
+             "To: Owen Owner <owen@corp.example>\nSubject: Printer jam\n\nIt is jammed.",
+        # Exchange stamped it as internal mail: the forward rules apply only then (#356).
+        internetMessageHeaders=[{"name": "X-MS-Exchange-Organization-AuthAs", "value": "Internal"}],
+    )
+    result = process_message(db_session, "f1", graph)
+    db_session.commit()
+    assert result.ticket.requester_email == "owen@corp.example"
+    assert sorted(_followers(db_session, result.ticket)) == ["kim@example.com", "sam@outside.example"]
+
+
 def test_a_mail_with_no_subject_or_text_still_opens_a_ticket(db_session):
     result = ingest_mail(db_session, mail(subject="  ", body="   "))
     db_session.commit()
     assert result.ticket.subject == "(no subject)"
     assert messages_of(db_session, result.ticket)[0].body == "(no message text)"
+
+
+@pytest.mark.parametrize(
+    "subject, expected",
+    [
+        ("FW: Printer jam", "Printer jam"),
+        ("Fwd: Printer jam", "Printer jam"),
+        ("RE: FW: Re: Printer jam", "Printer jam"),
+        ("fw : Printer jam", "Printer jam"),
+        ("FWD:RE:Printer jam", "Printer jam"),
+        ("RE: [INC-8] Printer jam", "Printer jam"),
+        ("[SR-12] RE: Printer jam", "Printer jam"),
+        ("[URGENT] printer down", "[URGENT] printer down"),
+        ("Re: [URGENT] printer down", "[URGENT] printer down"),
+        ("Printer jam - re: floor 2", "Printer jam - re: floor 2"),
+        ("Printer jam [INC-8]", "Printer jam [INC-8]"),
+        ("Refund request", "Refund request"),
+        ("FW:", "(no subject)"),
+        ("Re: [INC-8]", "(no subject)"),
+    ],
+)
+def test_the_subject_of_a_ticket_an_email_opens_loses_leading_reply_and_forward_prefixes(subject, expected):
+    assert intake.ticket_subject(subject) == expected
+
+
+def test_a_new_ticket_from_a_forward_or_reply_takes_the_clean_subject_but_is_matched_by_the_mails_own(db_session):
+    first = open_ticket(db_session, subject="FW: Printer jam")
+    assert first.subject == "Printer jam"
+    # A reply naming the ticket still matches it by the reference, and never changes its subject.
+    result = ingest_mail(db_session, mail("r1", subject=f"RE: [{first.reference}] Something else"))
+    db_session.commit()
+    assert result.outcome == REPLY_ADDED and result.ticket.id == first.id and first.subject == "Printer jam"
+
+
+def test_a_follow_on_ticket_opened_after_closure_takes_the_clean_subject(db_session):
+    from app.resolution import resolve_ticket
+    from app.ticket_service import set_status
+
+    old = open_ticket(db_session)
+    triage_by_hand(db_session, old)
+    resolve_ticket(db_session, old, None, "Replaced the roller", send_email=False)
+    set_status(db_session, old, TicketStatus.CLOSED, "system")
+    db_session.commit()
+    result = ingest_mail(db_session, mail("r1", subject=f"RE: [{old.reference}] Printer jam"))
+    db_session.commit()
+    assert result.outcome == TICKET_CREATED and result.ticket.id != old.id
+    assert result.ticket.subject == "Printer jam"
 
 
 def test_a_long_subject_and_body_are_cut_not_refused(db_session):
@@ -728,6 +844,62 @@ def test_files_on_an_automatic_reply_are_not_even_fetched(db_session, storage):
     graph.attach("m1", "report.pdf", PDF)
     process_message(db_session, "m1", graph, storage)
     assert graph.downloaded == [] and db_session.exec(select(Attachment)).all() == []
+
+
+# ---- Inline pictures: always asked for, whatever hasAttachments says (#345) ---------------------------
+
+
+def test_a_pasted_screenshot_on_its_own_is_kept_although_graph_says_no_attachments(db_session, storage):
+    graph = FakeGraph()
+    graph.add("m1")
+    graph.attach("m1", "image001.png", BIG_PNG, inline=True)
+    assert graph.messages["m1"]["hasAttachments"] is False
+    result = process_message(db_session, "m1", graph, storage)
+    db_session.commit()
+    [kept] = db_session.exec(select(Attachment)).all()
+    assert (kept.filename, kept.is_inline, kept.message_id) == ("image001.png", True, result.message.id)
+
+
+def test_a_mail_with_no_attachments_makes_one_attachments_call_and_keeps_nothing(db_session, storage):
+    graph = FakeGraph()
+    graph.add("m1")
+    result = process_message(db_session, "m1", graph, storage)
+    assert result.outcome == TICKET_CREATED
+    assert graph.listed == ["m1"] and graph.downloaded == []
+    assert db_session.exec(select(Attachment)).all() == []
+
+
+def test_automatic_mail_and_a_flooding_sender_still_make_no_attachments_call(db_session, storage):
+    set_setting(db_session, INBOUND_MAX_PER_SENDER_HOUR, "1")
+    graph = FakeGraph()
+    graph.add("auto", internetMessageHeaders=headers(Auto_Submitted="auto-replied"))
+    graph.add("m1")
+    graph.add("m2")
+    process_message(db_session, "auto", graph, storage)
+    assert process_message(db_session, "m1", graph, storage).outcome == TICKET_CREATED
+    assert process_message(db_session, "m2", graph, storage).outcome == IGNORED_FLOOD
+    assert graph.listed == ["m1"]
+
+
+def test_only_inline_pictures_is_not_a_real_attachment_and_a_real_file_is():
+    def incoming(name, inline):
+        return inbound.IncomingAttachment(name, data=b"x", inline=inline)
+
+    plain = IncomingMail(graph_message_id="x", sender="jo@example.com", has_attachments=False)
+    assert inbound._has_real_attachment(plain, [incoming("logo.png", True)]) is False
+    assert inbound._has_real_attachment(plain, [incoming("logo.png", True), incoming("a.pdf", False)]) is True
+    assert inbound._has_real_attachment(plain, []) is False
+
+
+def test_pictures_in_the_body_cannot_use_up_the_file_limit_before_a_real_file(db_session, storage):
+    set_setting(db_session, INBOUND_MAX_ATTACHMENTS, "1")
+    graph = FakeGraph()
+    graph.add("m1")
+    graph.attach("m1", "image001.png", BIG_PNG, inline=True)
+    graph.attach("m1", "report.pdf", PDF)
+    process_message(db_session, "m1", graph, storage)
+    db_session.commit()
+    assert [a.filename for a in db_session.exec(select(Attachment)).all()] == ["report.pdf"]
 
 
 # ---- Reading Graph's answer ----------------------------------------------------------------------

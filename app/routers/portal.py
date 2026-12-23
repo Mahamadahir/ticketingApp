@@ -3,7 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from app.templating import templates
+from app.templating import is_htmx, templates
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -11,6 +11,7 @@ from app.audit import log_action
 from app.config import settings
 from app.auth import get_current_user
 from app.database import get_session
+from app.picked_address import PickRefused, address_for_pick
 from app.followers import (
     MAX_EXTERNAL_FOLLOWERS,
     InvalidEmail,
@@ -22,6 +23,7 @@ from app.followers import (
 )
 from app.approvals import (
     APPROVED,
+    DECLINED,
     MAX_COMMENT_LENGTH,
     PENDING,
     SELF_APPROVED_COMMENT,
@@ -52,6 +54,7 @@ from app.visibility import ASSIGNEE_ROLES, Access, access_context, may_set_requi
 from app.attachments import files_by_message
 from app import reply_files
 from app.storage import Storage, get_storage
+from app.forwards import requester_text
 from app.messages import (
     about_labels,
     attach_files,
@@ -72,9 +75,10 @@ from app.request_questions import answer_rows, form_rows
 from app.request_types import (
     PROBLEM_TITLE, active_request_types, approval_notice, is_offered, offers_someone_elses, portal_cards, portal_tiles, request_type_of,
 )
-from app import people_directory, portal_mailbox
+from app import mailbox_changes, merging, people_directory, portal_mailbox
+from app.requester_change import typed_address
 from app.mailbox_changes import MailboxChangeError, cancel_by_requester, changes_for_ticket, stop_now
-from app.portal_mailbox import AccessForm, ConfirmAccess, ConfirmNoCopy, ForwardingForm, MailboxFormError, OwnerRefused, TargetRefused
+from app.portal_mailbox import AccessForm, ConfirmAccess, ForwardingForm, MailboxFormError, OwnerRefused, TargetRefused
 from app.rate_limit import PEOPLE_SEARCH, rate_limited
 from app.required_by import RequiredByError, offers_required_by, parse_required_by, set_required_by
 from app.models import FINISHED_STATUSES, Category, MessageDirection, RequestType, Ticket, TicketSource, TicketStatus, TicketType, User, UserRole
@@ -136,11 +140,11 @@ def _upload_limits(session: Session) -> dict:
     }
 
 
-def _read_files(session: Session, user: User, files: list) -> list:
+def _read_files(session: Session, user: User, files: list, names: Optional[list[str]] = None) -> list:
     """A person's uploaded files, checked: the rules of every stored file for anyone, plus the total-size limit for a
     requester (an agent, replying or raising, is not held to the total). The one place a portal route reads files."""
     read = reply_files.read_uploads if is_agent(user) else reply_files.read_requester_uploads
-    return read(session, files)
+    return read(session, files, names)
 
 
 def _upload_hint(session: Session, user: User) -> dict:
@@ -149,7 +153,8 @@ def _upload_hint(session: Session, user: User) -> dict:
 
 def _render_new_form(
     request: Request, user: User, session: Session, chosen_type_id: Optional[int] = None,
-    mailbox_form: Optional[ForwardingForm] = None, form_error: str = "", confirm_text: str = "", status_code: int = 200,
+    mailbox_rows: Optional[list[ForwardingForm]] = None, form_error: str = "", confirm_text: str = "", status_code: int = 200,
+    subject: str = "", description: str = "", files_note: bool = False,
 ) -> HTMLResponse:
     types = active_request_types(session)
     chosen = next((t for t in types if t.id == chosen_type_id), None)  # a card's kind; one no longer offered is ignored
@@ -160,16 +165,21 @@ def _render_new_form(
             mailbox_mode = "unavailable"
         else:
             mailbox_mode = "access" if chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS else "forwarding"
-        if mailbox_mode == "access" and mailbox_form is None:
-            # The box the kind is named for starts ticked; the person can tick the other as well.
-            mailbox_form = AccessForm(full_access=chosen.mailbox_action == "full_access", send_as=chosen.mailbox_action == "send_as")
+    if not mailbox_rows:
+        # The box the kind is named for starts ticked; the person can tick the other as well.
+        mailbox_rows = [
+            AccessForm(full_access=chosen.mailbox_action == "full_access", send_as=chosen.mailbox_action == "send_as")
+            if mailbox_mode == "access" and chosen is not None else ForwardingForm()
+        ]
     return templates.TemplateResponse(
         request,
         "portal_new_ticket.html",
         {
             "mailbox_mode": mailbox_mode,
             "mailbox_can_other": chosen is not None and offers_someone_elses(chosen),
-            "mailbox_form": mailbox_form or ForwardingForm(),
+            "mailbox_form": mailbox_rows[0],  # the one window; the people are the rows' targets
+            "mailbox_targets": [(r.target_object_id, r.target_name) for r in mailbox_rows if r.target_object_id],
+            "mailbox_max_people": portal_mailbox.MAX_PEOPLE,  # forwarding and access alike: one inbox rule or one grant for each person (#397, #403)
             "mailbox_error": form_error,
             "mailbox_confirm_text": confirm_text,
             "mailbox_zone": zone_for_user(session, user),
@@ -191,6 +201,9 @@ def _render_new_form(
             "cards": portal_cards(session),
             "teams_bot_on": settings.teams_bot_configured,
             "chosen": chosen,
+            "carried_subject": subject,  # typed before the kind was switched (#494); the kind's own answers are not carried
+            "carried_description": description,
+            "files_note": files_note,
             "chosen_title": chosen.name if chosen else PROBLEM_TITLE,
             "question_rows": form_rows(session, chosen.id) if chosen else [],
             "offers_required_by": chosen is not None and chosen.offers_required_by,
@@ -252,18 +265,20 @@ def _conversation(
             who = "You" if mine else sender or "Someone"
             initial = user.display_name if mine else sender
         rows.append({
-            "message": message, "who": who, "initials": initial, "is_it": is_it, "msp": bool(message.msp_forward),
+            "message": message, "body": requester_text(message), "who": who, "initials": initial, "is_it": is_it, "msp": bool(message.msp_forward),
             "files": files.get(message.id, []),
         })
     return rows
 
 
-def _render_ticket(request: Request, ticket: Ticket, user: User, session: Session) -> HTMLResponse:
+def _render_ticket(request: Request, ticket: Ticket, user: User, session: Session, *, notice: str = "", status_code: int = 200) -> HTMLResponse:
     visible = requester_visible_messages(session, ticket)
     mine = _is_requester(ticket, user)
     emails = identity.requester_emails(user)
     zone = zone_for_user(session, user)
-    status = requester_status(session, ticket, zone, can_reopen=mine, is_requester=mine)
+    # A finished mailbox request is not reopened by its requester: they make a new request (#363).
+    new_request = mine and ticket.status == TicketStatus.RESOLVED and mailbox_changes.is_mailbox_request(session, ticket)
+    status = requester_status(session, ticket, zone, can_reopen=mine and not new_request, is_requester=mine)
     request_info = request_type_of(session, ticket)
     assignee = session.get(User, ticket.assigned_agent_id) if ticket.assigned_agent_id else None
     # The files an agent attached to an email (open from the portal, as the Teams message says) and the ones this person
@@ -272,10 +287,16 @@ def _render_ticket(request: Request, ticket: Ticket, user: User, session: Sessio
         message_id: [f for f in files if not f.is_inline]
         for message_id, files in files_by_message(session, user, access_context(session, user), visible).items()
     }
+    merged_target = session.get(Ticket, ticket.merged_into_id) if ticket.merged_into_id else None
+    merged_readable = merged_target is not None and (
+        _is_requester(merged_target, user) or is_follower_of(session, merged_target, user)
+    )
     return templates.TemplateResponse(
         request,
         "portal_ticket_detail.html",
         {
+            "merged_target": merged_target,
+            "merged_readable": merged_readable,
             "ticket": ticket,
             "thread": _conversation(session, ticket, user, emails, visible, message_files, mine),
             "about": about_labels(session, visible),
@@ -310,7 +331,11 @@ def _render_ticket(request: Request, ticket: Ticket, user: User, session: Sessio
             "can_set_required_by": (offers_required_by(session, ticket) or ticket.required_by is not None)
             and may_set_required_by(user, ticket, access_context(session, user)),
             "can_withdraw": _is_requester(ticket, user) and ticket.status == TicketStatus.AWAITING_APPROVAL,
-            "can_reopen": _is_requester(ticket, user) and ticket.status == TicketStatus.RESOLVED,
+            "can_reopen": _is_requester(ticket, user) and ticket.status == TicketStatus.RESOLVED and not new_request,
+            "new_request_url": mailbox_changes.new_request_path(ticket) if new_request else "",
+            "new_request_line": mailbox_changes.NEW_REQUEST_LINE,
+            "mailbox_ended": portal_mailbox.ended_line(session, ticket) if mine else "",
+            "notice": notice,
             # The earlier or later request this one is linked to by a reply after closure, if the person can read it.
             "related": [
                 (other, which) for other, which in related_tickets(session, ticket)
@@ -322,6 +347,7 @@ def _render_ticket(request: Request, ticket: Ticket, user: User, session: Sessio
             "mailboxes": portal_mailbox.views(session, ticket, user) if mine else [],
             "user": user,
         },
+        status_code=status_code,
     )
 
 
@@ -354,14 +380,16 @@ def list_my_tickets(
     rows = []
     for ticket in tickets_page.items:
         mine = ticket.requester_email.strip().lower() in emails
-        status = requester_status(session, ticket, zone, can_reopen=mine, is_requester=mine)
+        mailbox_request = mine and ticket.status == TicketStatus.RESOLVED and mailbox_changes.is_mailbox_request(session, ticket)
+        status = requester_status(session, ticket, zone, can_reopen=mine and not mailbox_request, is_requester=mine)
         rows.append({
             "ticket": ticket,
             "kind": requester_kind(ticket, kinds.get(ticket.request_type_id)),
             "status": status,
-            "last_update": requester_last_update(session, ticket, zone, emails, can_reopen=mine, viewer_id=user.id, status=status),
+            "last_update": requester_last_update(session, ticket, zone, emails, can_reopen=mine and not mailbox_request, viewer_id=user.id, status=status),
             "following": not mine,
-            "can_reopen": mine and ticket.status == TicketStatus.RESOLVED,
+            "can_reopen": mine and ticket.status == TicketStatus.RESOLVED and not mailbox_request,
+            "new_request_url": mailbox_changes.new_request_path(ticket) if mailbox_request else "",
         })
     return templates.TemplateResponse(
         request,
@@ -375,6 +403,7 @@ def list_my_tickets(
             "first_name": (user.display_name.split() or [user.email])[0],
             "teams_bot_on": settings.teams_bot_configured,
             "waiting_on_me": count_pending_for(session, user),
+            "owner_requests": portal_mailbox.owner_request_count(session, user),
             "user": user,
         },
     )
@@ -384,11 +413,40 @@ def list_my_tickets(
 def new_ticket_form(
     request: Request,
     request_type_id: Optional[str] = None,
+    again: Optional[str] = None,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """The raise form. `request_type_id` (a quick-start tile on My requests) chooses the kind of request in advance."""
-    return _render_new_form(request, user, session, optional_int(request_type_id))
+    """The raise form. `request_type_id` (a quick-start tile on My requests) chooses the kind of request in advance. `again` is the
+    number of the person's own finished mailbox request (Make a new request, #363): the form is that request's kind with its person
+    and settings filled in and no times. It is read from the request, not from the address; a number that is not theirs, or not a
+    mailbox request, gives the ordinary form."""
+    chosen = optional_int(request_type_id)
+    number = optional_int(again)
+    ticket = get_by_number(session, number) if number is not None else None
+    filled = portal_mailbox.filled_again(session, user, ticket) if ticket is not None else None
+    if filled is not None:
+        chosen = ticket.request_type_id or chosen
+    return _render_new_form(request, user, session, chosen, mailbox_rows=[filled] if filled is not None else None)
+
+
+@router.post("/new/type", response_class=HTMLResponse)
+def switch_request_type(
+    request: Request,
+    request_type_id: Optional[str] = None,
+    subject: str = Form("", max_length=500),
+    description: str = Form("", max_length=MAX_MESSAGE_LENGTH + 1000),
+    had_files: str = Form("", max_length=5),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """A card of New request clicked with the subject and description already typed (#494): the form of that kind opens with both
+    filled in. It is a POST, not a link with the text in the address, so a description of the longest length survives. The kind's
+    own answers differ by kind and are not carried; files cannot be, so `had_files` makes the form say so."""
+    return _render_new_form(
+        request, user, session, optional_int(request_type_id),
+        subject=subject, description=description, files_note=bool(had_files),
+    )
 
 
 @router.get("/questions", response_class=HTMLResponse)
@@ -411,83 +469,85 @@ def request_questions(
 def find_people(
     request: Request,
     q: str = Query("", max_length=100),
+    outside_address: bool = Query(False),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """The people picker (#309): up to ten people matching what was typed (at least two characters), as a list of buttons the
     form's script turns into a choice. Only enabled members with a mail address, never the person themselves. The object id
-    in each button is what the form stores; the server fetches it again on submit."""
+    in each button is what the form stores; the server fetches it again on submit. `outside_address` (Copy someone on updates, #498)
+    also offers "Use {address}" for a valid address nobody found has, and drops the mailbox forms' blocklist, which is not about
+    followers; the mailbox forms do not send it and keep both rules."""
     error = ""
     try:
-        found = people_directory.search(session, user, q)
+        found = people_directory.search(session, user, q, use_blocklist=not outside_address)
     except people_directory.DirectoryError as problem:
         found, error = [], str(problem)
     return templates.TemplateResponse(
         request, "_people_results.html",
-        {"people": found, "error": error, "too_short": len(q.strip()) < people_directory.MIN_QUERY_LENGTH},
+        {
+            "people": found, "error": error, "too_short": len(q.strip()) < people_directory.MIN_QUERY_LENGTH,
+            "use_address": _address_to_use(q, found) if outside_address else "",
+        },
     )
+
+
+def _address_to_use(text: str, found: list) -> str:
+    typed = typed_address(text)
+    return typed if typed and all((p.mail or "").lower() != typed for p in found) else ""
 
 
 @router.post("/mailbox-change")
 def request_mailbox_change(
     request: Request,
     request_type_id: str = Form(..., max_length=20),
-    target_object_id: str = Form("", max_length=100),
-    target_name: str = Form("", max_length=200),
+    target_object_id: list[str] = Form([]),
+    target_name: list[str] = Form([]),
     whose: str = Form(portal_mailbox.MINE, max_length=10),
     owner_object_id: str = Form("", max_length=100),
     owner_name: str = Form("", max_length=200),
-    keep_copy: Optional[str] = Form(None, max_length=10),
     start_mode: str = Form(portal_mailbox.NOW, max_length=10),
     start_date: str = Form("", max_length=20),
     start_time: str = Form("", max_length=10),
     end_date: str = Form("", max_length=20),
     end_time: str = Form("", max_length=10),
-    confirm_no_copy: Optional[str] = Form(None, max_length=10),
     full_access: Optional[str] = Form(None, max_length=10),
     send_as: Optional[str] = Form(None, max_length=10),
     confirm_access: Optional[str] = Form(None, max_length=10),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Ask for the signed-in person's OWN mail to be forwarded (#309), or for someone to be given Full access and/or Send As on it
-    (#310). The mailbox is never a field: it is whoever is signed in, and a posted mailbox is ignored. The other person is only ever
-    the object id the people picker stored, fetched again here. The kind of request decides which form this is."""
+    """Ask for the signed-in person's OWN mail to be forwarded (#309), or for people to be given Full access and/or Send As on it
+    (#310), or the same for someone else's mailbox with approval (#311). The mailbox is never a field for someone's own mail: it is
+    whoever is signed in. The people are only ever the object ids the people picker stored (one hidden field for each person chosen,
+    at most `portal_mailbox.MAX_PEOPLE`, #397), fetched again here. One window, so one request with one change for each person and
+    kind (`portal_mailbox.submit_rows`). The kind of request decides which form this is."""
     type_id = optional_int(request_type_id)
     chosen = session.get(RequestType, type_id) if type_id is not None else None
     access = chosen is not None and chosen.mailbox_action in portal_mailbox.ACCESS_ACTIONS
     if chosen is None or not chosen.is_active or not (access or chosen.mailbox_action == "forwarding"):
         raise HTTPException(status_code=400, detail="Choose a kind of request from the list")
-    common = dict(
-        target_object_id=target_object_id.strip(), target_name=target_name.strip(), keep_copy=keep_copy == "on",
-        whose=portal_mailbox.OTHER if whose == portal_mailbox.OTHER else portal_mailbox.MINE,
-        owner_object_id=owner_object_id.strip(), owner_name=owner_name.strip(),
-        start_mode=portal_mailbox.LATER if start_mode == portal_mailbox.LATER else portal_mailbox.NOW,
-        start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time, confirm_no_copy=confirm_no_copy == "1",
-    )
-    form = (
-        AccessForm(**common, full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1")
-        if access else ForwardingForm(**common)
+    people = [(oid.strip()[:100], (target_name[i] if i < len(target_name) else "").strip()[:200]) for i, oid in enumerate(target_object_id)]
+    people = [p for p in people if p[0]][: portal_mailbox.MAX_PEOPLE + 1]  # one over, so the form says it is too many
+    rows = portal_mailbox.rows_for(
+        chosen, people, whose=whose, owner_object_id=owner_object_id, owner_name=owner_name, start_mode=start_mode,
+        start_date=start_date, start_time=start_time, end_date=end_date, end_time=end_time,
+        full_access=full_access == "on", send_as=send_as == "on", confirm_access=confirm_access == "1",
     )
     try:
-        if access:
-            ticket = portal_mailbox.submit_access(session, user, chosen, form)
-        else:
-            ticket = portal_mailbox.submit_forwarding(session, user, chosen, form)
-        log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
+        tickets = portal_mailbox.submit_rows(session, user, chosen, rows)
+        for ticket in tickets:
+            log_action(session, user.email, "ticket", ticket.id, "raised", ticket.source.value)
         session.flush()
-    except (ConfirmNoCopy, ConfirmAccess) as warning:
+    except ConfirmAccess as warning:
         session.rollback()
-        return _render_new_form(request, user, session, chosen.id, form, confirm_text=str(warning), status_code=200)
+        return _render_new_form(request, user, session, chosen.id, rows, confirm_text=str(warning), status_code=200)
     except MailboxFormError as error:
         session.rollback()
-        if isinstance(error, TargetRefused):
-            form.target_object_id = form.target_name = ""  # asked to choose again
-        if isinstance(error, OwnerRefused):
-            form.owner_object_id = form.owner_name = ""
-        return _render_new_form(request, user, session, chosen.id, form, form_error=str(error), status_code=400)
+        rows = portal_mailbox.forget_person(rows, error)
+        return _render_new_form(request, user, session, chosen.id, rows, form_error=str(error), status_code=400)
     session.commit()
-    return RedirectResponse(f"/portal/{ticket.number}", status_code=303)
+    return RedirectResponse(f"/portal/{tickets[0].number}", status_code=303)
 
 
 @router.post("/new")
@@ -496,6 +556,7 @@ def raise_new_ticket(
     subject: str = Form(..., max_length=500),
     description: str = Form(..., max_length=MAX_MESSAGE_LENGTH + 1000),
     for_email: Optional[str] = Form(None, max_length=500),
+    for_object_id: Optional[str] = Form(None, max_length=100),
     ticket_type: TicketType = Form(TicketType.INCIDENT),
     request_type_id: Optional[str] = Form(None),
     category_id: Optional[str] = Form(None),
@@ -508,6 +569,7 @@ def raise_new_ticket(
     resolution_notes: Optional[str] = Form(None, max_length=MAX_MESSAGE_LENGTH + 1000),
     answers: dict[int, str] = Depends(form_answers),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -519,7 +581,7 @@ def raise_new_ticket(
         raise HTTPException(status_code=400, detail=f"The description can be at most {MAX_MESSAGE_LENGTH} characters")
     try:
         # Before anything is written, so a refusal leaves nothing. An agent is not held to the requester's total.
-        new_files = _read_files(session, user, files)
+        new_files = _read_files(session, user, files, file_names)
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
     try:
@@ -549,7 +611,7 @@ def raise_new_ticket(
                 str(error) if isinstance(error, (MomentError, RequiredByError)) else "Choose impact and urgency from the lists"
             )
         ticket = raise_ticket(
-            session, user, subject=subject, description=description, for_email=for_email,
+            session, user, subject=subject, description=description, for_email=for_email, for_object_id=for_object_id,
             ticket_type=ticket_type, category=chosen_category, impact=level_impact, urgency=level_urgency,
             assignee=assignee, reported_at=moments[0], resolved_at=moments[1], request_type=chosen_request_type,
             resolution_notes=resolution_notes, required_by=day, answers=answers, files=new_files, storage=storage,
@@ -566,18 +628,92 @@ def raise_new_ticket(
         # The agent may have classified it into a team they are not in, which they cannot open.
         can_open = ticket_access(user, ticket, access_context(session, user)) >= Access.READ
         destination = f"/tickets/{ticket.number}" if can_open else "/tickets"
-    if request.headers.get("HX-Request"):
+    if is_htmx(request):
         return Response(status_code=204, headers={"HX-Redirect": destination})
     return RedirectResponse(destination, status_code=303)
+
+
+@router.get("/mailbox-access", response_class=HTMLResponse)
+def my_mailbox_access(
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Changes someone else asked for on the signed-in person's own mailbox (#517): forwarding, Full access or Send As that IT Support
+    set up for another person. The owner sees who gets what and when, and can Stop now or Cancel, with the same effect as the person
+    who asked. Nothing else of the request is shown: they are not its requester, so they have no request page."""
+    return templates.TemplateResponse(
+        request, "portal_mailbox_access.html", {"requests": portal_mailbox.owner_requests(session, user), "user": user},
+    )
+
+
+def _owner_request(session: Session, number: int, user: User) -> Ticket:
+    """The ticket for an owner's Stop or Cancel: 404 unless every change on it is on the signed-in person's own mailbox."""
+    ticket = get_by_number(session, number)
+    if ticket is None or identity.is_requester(ticket, user) or not portal_mailbox.owner_changes(session, ticket, user):
+        raise HTTPException(status_code=404, detail="Request not found")  # a request they raised themselves is the request page's
+    return ticket
+
+
+@router.post("/mailbox-access/{number}/cancel")
+def owner_cancel_mailbox_change(
+    number: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """The owner cancels what someone asked for on their mailbox before it starts (#517): `cancel_request_by_requester` for the whole
+    request, worded as the owner's, and the person who asked is emailed. Refused with the page redrawn once it has started."""
+    ticket = _owner_request(session, number, user)
+    try:
+        mailbox_changes.cancel_request_by_requester(session, ticket, user.email, by_owner=True)
+    except MailboxChangeError:
+        session.rollback()
+        return RedirectResponse("/portal/mailbox-access", status_code=303)
+    session.commit()
+    return RedirectResponse("/portal/mailbox-access", status_code=303)
+
+
+@router.post("/mailbox-access/{number}/stop")
+def owner_stop_mailbox_change(
+    number: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """The owner stops what someone asked for on their mailbox while it is on (#517): `stop_request_now`, worded as the owner's."""
+    ticket = _owner_request(session, number, user)
+    try:
+        mailbox_changes.stop_request_now(session, ticket, user.email, by_owner=True)
+    except MailboxChangeError:
+        session.rollback()
+        return RedirectResponse("/portal/mailbox-access", status_code=303)
+    session.commit()
+    return RedirectResponse("/portal/mailbox-access", status_code=303)
 
 
 @router.get("/approvals", response_class=HTMLResponse)
 def my_approvals(
     request: Request,
+    done: Optional[str] = None,
+    decision: Optional[str] = None,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Requests waiting for this person to approve or decline."""
+    """Requests waiting for this person to approve or decline. `done` and `decision` (the no-JavaScript redirect after a vote made
+    here, #494) give the status line; it is shown only for a request this person has really voted on that way."""
+    return _render_approvals(request, user, session, _voted_line(session, user, done, decision))
+
+
+def _voted_line(session: Session, user: User, done: Optional[str], decision: Optional[str]) -> str:
+    """"Approved INC-1042", for a vote this person made on that request; else nothing (a made-up address shows no line)."""
+    number = optional_int(done)
+    ticket = get_by_number(session, number) if number is not None else None
+    vote = vote_for(session, ticket, user) if ticket is not None else None
+    if vote is None or decision not in (APPROVED, DECLINED) or vote.decision != decision:
+        return ""
+    return f"{decision.capitalize()} {ticket.reference}"
+
+
+def _render_approvals(request: Request, user: User, session: Session, status_line: str = ""):
     zone = zone_for_user(session, user)
     cards = []
     for vote, ticket in pending_for(session, user):
@@ -595,7 +731,8 @@ def my_approvals(
             "mailbox_note": portal_mailbox.approval_summary(session, ticket),
         })
     return templates.TemplateResponse(
-        request, "portal_approvals.html", {"cards": cards, "max_comment_length": MAX_COMMENT_LENGTH, "zone": zone, "user": user}
+        request, "portal_approvals.html",
+        {"cards": cards, "max_comment_length": MAX_COMMENT_LENGTH, "zone": zone, "user": user, "status_line": status_line},
     )
 
 
@@ -605,10 +742,12 @@ def decide_approval(
     request: Request,
     decision: str = Form(...),
     comment: str = Form("", max_length=MAX_COMMENT_LENGTH + 500),
+    came_from: str = Form("", max_length=20),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """An approver approves or declines a request waiting for them."""
+    """An approver approves or declines a request waiting for them. A vote made on the Approvals page (the hidden `came_from`, not
+    the Referer header) goes back to that page with the rest; a vote on the request's own page shows the request (#494)."""
     ticket = get_by_number(session, number)
     vote = vote_for(session, ticket, user) if ticket is not None else None
     if vote is None:
@@ -620,6 +759,12 @@ def decide_approval(
         raise HTTPException(status_code=400, detail=str(error))
     session.commit()
     session.refresh(ticket)
+    if came_from == "approvals":
+        if not is_htmx(request):
+            return RedirectResponse(f"/portal/approvals?done={ticket.number}&decision={decision}", status_code=303)
+        response = _render_approvals(request, user, session, _voted_line(session, user, str(ticket.number), decision))
+        response.headers["HX-Push-Url"] = "/portal/approvals"
+        return response
     return _render_ticket(request, ticket, user, session)
 
 
@@ -639,6 +784,7 @@ def add_comment(
     request: Request,
     body: str = Form(..., max_length=MAX_MESSAGE_LENGTH),
     files: list[UploadFile] = File(default=[]),
+    file_names: list[str] = Form(default=[]),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
     storage: Storage = Depends(get_storage),
@@ -648,9 +794,19 @@ def add_comment(
     ticket and to the people who can read the message, and the message is recorded with channel=portal."""
     ticket = _get_commentable_ticket(session, number, user)
     try:
-        new_files = _read_files(session, user, files)  # before anything is written, so a refusal leaves nothing
+        new_files = _read_files(session, user, files, file_names)  # before anything is written, so a refusal leaves nothing
     except reply_files.FilesRefused as error:
         raise HTTPException(status_code=400, detail=str(error))
+    came_from = None
+    if ticket.merged_into_id is not None:
+        # A reply on a merged ticket (#381) goes to the ticket it was merged into, tagged with the number it was written on, and
+        # never opens a new request. The person follows it (the merge made them a follower unless the agent unticked that).
+        came_from, ticket = ticket, merging.follow(session, ticket)
+        if not (_is_requester(ticket, user) or is_follower_of(session, ticket, user, include_internal=False)):
+            try:
+                add_follower(session, ticket, user.email, user.email)
+            except (InvalidEmail, NeverFollowListed, TooManyFollowers):
+                pass  # the reply is still recorded on the survivor: the person just cannot read it there
 
     if ticket.status == TicketStatus.CLOSED:
         # Serialise two replies on the same closed ticket (a double click); if an earlier reply already
@@ -670,13 +826,16 @@ def add_comment(
         log_action(session, user.email, "ticket", follow_on.id, "commented", body[:200])
         session.commit()
         destination = f"/portal/{follow_on.number}"
-        if request.headers.get("HX-Request"):
+        if is_htmx(request):
             return Response(status_code=204, headers={"HX-Redirect": destination})
         return RedirectResponse(destination, status_code=303)
 
     message = record_inbound(
         session, ticket, sender=user.display_name, body=body, author_user_id=user.id, reply_by=user.email, channel=PORTAL,
     )
+    if came_from is not None:
+        message.merged_from_ticket_id = came_from.id
+        session.add(message)
     attach_files(session, ticket, message, user, new_files, storage)
     note_requester_wrote(session, ticket, user.email, PORTAL)
     log_action(session, user.email, "ticket", ticket.id, "commented", body[:200])
@@ -687,17 +846,24 @@ def add_comment(
     session.commit()
     session.refresh(ticket)
 
-    return _render_ticket(request, ticket, user, session)
+    notice = ""
+    if ticket.status == TicketStatus.RESOLVED and ticket.triaged_at is not None and _is_requester(ticket, user) and mailbox_changes.is_mailbox_request(session, ticket):
+        notice = "Your message has been passed to IT Support, but it has not reopened this request. " + mailbox_changes.NEW_REQUEST_LINE
+    return _render_ticket(request, ticket, user, session, notice=notice)
 
 
 @router.post("/{number}/reopen")
 def reopen_my_ticket(
+    request: Request,
     number: int,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """The signed-in requester reopens their resolved ticket (no emailed link needed). Followers cannot."""
     ticket = _get_own_ticket(session, number, user)
+    if ticket.status == TicketStatus.RESOLVED and mailbox_changes.is_mailbox_request(session, ticket):
+        # A doctored form: reopening would start nothing in Exchange, so the requester is told to make a new request (#363).
+        return _render_ticket(request, ticket, user, session, notice=mailbox_changes.NEW_REQUEST_LINE, status_code=409)
     try:
         reopen_ticket(session, ticket, user.email, "The requester reopened it from the portal")
     except ReopenError:
@@ -768,9 +934,15 @@ def cancel_my_mailbox_change(
     session: Session = Depends(get_session),
 ):
     """Cancel the change before it starts (#309). The page asked first (a confirm step); once the start has come it is refused."""
-    ticket, change = _own_mailbox_change(session, number, user, change_id)
+    ticket = _get_own_ticket(session, number, user)
     try:
-        cancel_by_requester(session, change, user.email)
+        if (change_id or "").strip():  # one change by its id (older pages); junk is a 404 in `_own_mailbox_change`
+            _, change = _own_mailbox_change(session, number, user, change_id)
+            cancel_by_requester(session, change, user.email)
+        else:  # the whole request, as one action (#397)
+            if not changes_for_ticket(session, ticket):
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            mailbox_changes.cancel_request_by_requester(session, ticket, user.email)
     except MailboxChangeError:
         session.rollback()  # started since the page was drawn: show it as it is now
         return RedirectResponse(f"/portal/{ticket.number}", status_code=303)
@@ -786,9 +958,15 @@ def stop_my_mailbox_change(
     session: Session = Depends(get_session),
 ):
     """Stop forwarding now (#309): the end becomes now and the worker's next run removes it."""
-    ticket, change = _own_mailbox_change(session, number, user, change_id)
+    ticket = _get_own_ticket(session, number, user)
     try:
-        stop_now(session, change, user.email)
+        if (change_id or "").strip():  # one change by its id (older pages); junk is a 404 in `_own_mailbox_change`
+            _, change = _own_mailbox_change(session, number, user, change_id)
+            stop_now(session, change, user.email)
+        else:  # the whole request, as one action (#397)
+            if not changes_for_ticket(session, ticket):
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            mailbox_changes.stop_request_now(session, ticket, user.email)
     except MailboxChangeError:
         session.rollback()
         return RedirectResponse(f"/portal/{ticket.number}", status_code=303)
@@ -800,14 +978,18 @@ def stop_my_mailbox_change(
 def add_ticket_follower(
     number: int,
     request: Request,
-    email: str = Form(..., max_length=254),
+    email: str = Form("", max_length=254),
+    follower_object_id: str = Form("", max_length=100),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """The requester copies someone else on updates to their ticket."""
+    """The requester copies someone else on updates to their ticket. A person chosen in the picker comes as an object id, fetched
+    again here (#498); with none, the typed address is used as before."""
     ticket = _get_own_ticket(session, number, user)
     try:
-        follower = add_follower(session, ticket, email, user.email)
+        follower = add_follower(session, ticket, address_for_pick(session, user, follower_object_id, email), user.email)
+    except PickRefused as refused:
+        raise HTTPException(status_code=400, detail=str(refused))
     except InvalidEmail:
         raise HTTPException(status_code=400, detail="That is not a valid email address")
     except NeverFollowListed as listed:

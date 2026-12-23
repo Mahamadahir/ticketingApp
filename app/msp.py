@@ -44,8 +44,9 @@ from app.email_templates import render_template, ticket_values
 from app.followers import add_follower, followers_of
 from app.mail import own_first_message
 from app.never_follow import is_msp
-from app.messages import add_note, mail_subject, record_msp_message, record_notice, requester_visible_messages
+from app.messages import add_note, agent_signature, mail_subject, record_msp_message, record_notice, requester_visible_messages, with_signature
 from app.identity import person_for_address
+from app.run_summary import RunSummary
 from app.models import (
     FINISHED_STATUSES,
     Attachment,
@@ -61,6 +62,7 @@ from app.models import (
     TicketEscalator,
     TicketEvent,
     TicketStatus,
+    TicketType,
     User,
 )
 from app.bank_holidays import cached_holidays
@@ -86,7 +88,7 @@ from app.settings_store import (
 )
 from app.splitting import has_sub_tickets
 from app.ticket_service import record_event, set_status
-from app.time_zones import default_zone, format_moment, in_business_hours, morning_of, next_business_morning, parse_clock, parse_dates
+from app.time_zones import default_zone, format_long_date, format_moment, in_business_hours, morning_of, next_business_morning, parse_clock, parse_dates
 
 log = logging.getLogger("app.worker")
 
@@ -110,6 +112,7 @@ FORWARD_PENDING = "pending"
 FORWARD_FORWARDED = "forwarded"
 FORWARD_DISMISSED = "dismissed"
 FORWARD_INTERNAL = "internal"  # the acknowledgement: agents only, never forwarded
+FORWARD_STATES = (FORWARD_NOT_NEEDED, FORWARD_PENDING, FORWARD_FORWARDED, FORWARD_DISMISSED, FORWARD_INTERNAL)  # Message.msp_forward
 BY_AGENT = "agent"
 BY_AUTOMATIC = "automatic"
 
@@ -201,7 +204,11 @@ def _sla_text(ticket: Ticket, zone: str) -> str:
     parts = []
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None:
         parts.append(f"first response by {format_moment(ticket.first_response_due_at, zone)}")
-    if ticket.resolution_due_at is not None:
+    if ticket.type == TicketType.PROBLEM:
+        # A problem's stored deadline is the end of its Next review day: IT's own check, not a resolution target.
+        if ticket.next_review_on is not None:
+            parts.append(f"next review {format_long_date(ticket.next_review_on, zone)}")
+    elif ticket.resolution_due_at is not None:
         parts.append(f"resolution by {format_moment(ticket.resolution_due_at, zone)}")
     return "; ".join(parts) or "none set"
 
@@ -299,6 +306,12 @@ def _handoff_label(session: Session) -> str:
     return f"{_handoff_hour(session):02d}:00"
 
 
+def _signed(session: Session, body: str, actor: Optional[User]) -> str:
+    """An agent's email to the MSP ends with their signature (#400), so the preview shows it and the row keeps it as sent; the
+    automatic handoff (no actor) has none."""
+    return body if actor is None else with_signature(body, agent_signature(session, actor.display_name, actor.job_title))
+
+
 def compose(
     session: Session, ticket: Ticket, *, scope: str, reason: str, actor: Optional[User] = None
 ) -> MspPreview:
@@ -327,7 +340,7 @@ def compose(
     cc = msp_cc(session, ticket, address, actor)  # whoever sends it is copied, as an escalator is on every message
     return MspPreview(
         to=address, cc=cc, subject=mail_subject(session, ticket),
-        body=render_template(session, "msp_handoff", values).body, scope=scope,
+        body=_signed(session, render_template(session, "msp_handoff", values).body, actor), scope=scope,
         notice=render_template(session, "msp_sent_notice", ticket_values(ticket)).body,
         mail_is_off=not is_on(), attachment_ids=attachment_ids,
     )
@@ -480,10 +493,12 @@ def handoff_window(session: Session, now: datetime) -> Optional[tuple[datetime, 
 
 
 def _due_before(ticket: Ticket, end: datetime) -> bool:
-    """Whether a target still to be met falls due before `end` (already late counts)."""
+    """Whether a target still to be met falls due before `end` (already late counts). A problem's review date is
+    IT's own check, never a reason to hand it over: only its first response counts (keep in step with
+    `_handoff_candidates`)."""
     if ticket.first_responded_at is None and ticket.first_response_due_at is not None and ticket.first_response_due_at < end:
         return True
-    return ticket.resolution_due_at is not None and ticket.resolution_due_at < end
+    return ticket.type != TicketType.PROBLEM and ticket.resolution_due_at is not None and ticket.resolution_due_at < end
 
 
 def _eligible(session: Session, ticket: Ticket, start: datetime, end: datetime) -> bool:
@@ -507,7 +522,7 @@ def _handoff_candidates(session: Session, start: datetime, end: datetime) -> lis
                 Ticket.msp_hold.is_(False),
                 or_(
                     and_(Ticket.first_responded_at.is_(None), Ticket.first_response_due_at < end),
-                    Ticket.resolution_due_at < end,
+                    and_(Ticket.type != TicketType.PROBLEM, Ticket.resolution_due_at < end),
                 ),
             )
             .order_by(Ticket.id)
@@ -602,14 +617,16 @@ def warn_before_handoff(session: Session, now: Optional[datetime] = None) -> int
     return told
 
 
-def run_msp_handoff(session: Session) -> None:
-    """The recurring job (registered in app/scheduled_jobs.py): the evening warning, then the handoff itself."""
+def run_msp_handoff(session: Session) -> RunSummary:
+    """The recurring job (registered in app/scheduled_jobs.py): the evening warning, then the handoff itself.
+    Summary: sent (tickets handed to the MSP), warned (assignees warned about tonight's handoff)."""
+    warned = 0
     try:
         with session.begin_nested():
-            warn_before_handoff(session)
+            warned = warn_before_handoff(session)
     except Exception:
         log.exception("MSP handoff warning failed")  # a bell entry must never stop the handoff itself
-    hand_off_due_tickets(session)
+    return RunSummary.of(sent=hand_off_due_tickets(session), warned=warned)
 
 
 # ---- Mail from the MSP (5B) --------------------------------------------------------------------------------
@@ -788,9 +805,9 @@ def forward_waiting_messages(session: Session, now: Optional[datetime] = None) -
     return sent
 
 
-def run_msp_forwards(session: Session) -> None:
-    """The recurring job (registered in app/scheduled_jobs.py)."""
-    forward_waiting_messages(session)
+def run_msp_forwards(session: Session) -> RunSummary:
+    """The recurring job (registered in app/scheduled_jobs.py). Summary: forwarded."""
+    return RunSummary.of(forwarded=forward_waiting_messages(session))
 
 
 # ---- The MSP's own ticket number, and mail that matches nothing ---------------------------------------------
@@ -798,6 +815,7 @@ def run_msp_forwards(session: Session) -> None:
 STATUS_OPEN = "open"
 STATUS_LINKED = "linked"
 STATUS_DISMISSED = "dismissed"
+UNMATCHED_STATUSES = (STATUS_OPEN, STATUS_LINKED, STATUS_DISMISSED)  # MspUnmatchedMail.status
 ACK_ALERT_WINDOW = timedelta(days=3)  # a handoff older than this is not alerted about (a newly switched-on alert must not flood)
 MAX_NUMBER = 40
 MAX_UNMATCHED_BODY = 20000
@@ -907,7 +925,7 @@ def receive_acknowledgement(
     if learn and number:
         record_event(
             session, ticket, EVENT_MSP_ACKNOWLEDGED, sender, from_value=previous if previous != number else None, to_value=number,
-            detail=f"The MSP has it as MSP ticket #{number}",
+            detail=f"The MSP has it as MSP ticket {number}",
         )
         log_action(session, sender, "ticket", ticket.id, "msp_acknowledged", number)
     return message
@@ -954,7 +972,7 @@ def link_unmatched(session: Session, item: MspUnmatchedMail, ticket: Ticket, act
     if item.msp_number:
         other = ticket_by_msp_number(session, item.msp_number)
         if other is not None and other.id != ticket.id:
-            raise MspError(f"The MSP's ticket #{item.msp_number} already belongs to {other.reference}")
+            raise MspError(f"The MSP's ticket {item.msp_number} already belongs to {other.reference}")
     recipients = [a.strip() for a in ((item.to_addresses or "") + "," + (item.cc_addresses or "")).split(",") if a.strip()]
     if item.is_acknowledgement:
         message = receive_acknowledgement(
@@ -967,7 +985,7 @@ def link_unmatched(session: Session, item: MspUnmatchedMail, ticket: Ticket, act
             session.add(ticket)
             record_event(
                 session, ticket, EVENT_MSP_ACKNOWLEDGED, actor.email, to_value=item.msp_number,
-                detail=f"Linked by {actor.email}: the MSP has it as MSP ticket #{item.msp_number}",
+                detail=f"Linked by {actor.email}: the MSP has it as MSP ticket {item.msp_number}",
             )
     message.graph_message_id = item.graph_message_id
     item.status = STATUS_LINKED
@@ -1052,11 +1070,12 @@ def alert_unacknowledged(session: Session, now: Optional[datetime] = None) -> in
     return told
 
 
-def run_msp_ack_alerts(session: Session) -> None:
-    """The recurring job (registered in app/scheduled_jobs.py)."""
+def run_msp_ack_alerts(session: Session) -> RunSummary:
+    """The recurring job (registered in app/scheduled_jobs.py). Summary: alerted."""
     told = alert_unacknowledged(session)
     if told:
         log.info("MSP acknowledgement alerts raised for %s ticket(s)", told)
+    return RunSummary.of(alerted=told)
 
 
 # ---- Reporting data (the reports themselves are phase 7) --------------------------------------------------

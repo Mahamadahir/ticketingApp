@@ -581,10 +581,10 @@ def test_a_request_waiting_for_approval_cannot_be_split(client, db_session):
     assert response.status_code == 400 and "waiting for approval" in response.text
 
 
-def test_the_clock_keeps_running_while_waiting(client, db_session):
+def test_the_clock_stops_while_waiting_for_a_group_that_pauses_the_sla(client, db_session):
     person(client, db_session, "boss@example.com")
     ticket = raised_and_triaged(client, db_session, request_type(db_session, ["boss@example.com"]))
-    assert ticket.sla_paused_at is None and ticket.resolution_due_at is not None
+    assert ticket.sla_paused_at is not None and ticket.resolution_due_at is not None  # on by default (#421)
 
 
 def test_a_super_admin_can_waive_the_approval_and_agents_cannot(client, db_session):
@@ -929,3 +929,25 @@ def test_nobody_to_ask_on_a_reopen_waits_for_approvers(client, db_session):
     second_agent(client, db_session)
     client.post(f"/tickets/{ticket.number}/status", data={"status": "open"})
     assert status(db_session, ticket) == TicketStatus.AWAITING_APPROVAL  # #161: it waits for approvers, not skips
+
+
+def test_the_portal_approvals_page_has_no_width_of_its_own_like_the_other_portal_pages():
+    """#470: the page fills the portal content column; a max-width on .ap made it narrower than My requests and the request page."""
+    from pathlib import Path
+
+    css = (Path(__file__).parent.parent / "app" / "static" / "styles.css").read_text()
+    rules = [line for line in css.splitlines() if line.startswith((".ap {", ".ap-card {"))]
+    assert rules and not any("max-width" in rule for rule in rules)
+    assert any(line.startswith(".portal-shell .content {") and "max-width" in line for line in css.splitlines())  # the one width every portal page shares
+
+
+def test_the_portal_approvals_page_keeps_its_structure(client, db_session):
+    person(client, db_session, "boss@example.com")
+    ticket = raised_and_triaged(client, db_session, request_type(db_session, ["boss@example.com"]))
+    client.post("/auth/logout")
+    login_as(client, "boss@example.com")
+
+    page = client.get("/portal/approvals").text
+    assert '<div class="ap">' in page and 'class="card ap-card"' in page
+    assert f'hx-post="/portal/{ticket.number}/approval"' in page
+    assert 'name="decision" value="approved"' in page and 'name="decision" value="declined"' in page and 'name="comment"' in page

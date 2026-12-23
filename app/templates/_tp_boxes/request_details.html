@@ -1,0 +1,17 @@
+{# The Request details box (the page includes it when there are answers or they can be edited). #}
+  <section class="card tp-card tp-box" id="box-request" aria-labelledby="request-heading">
+    <h2 id="request-heading">Request details</h2>
+    {% if answers %}
+    <dl class="dl tp-dl">
+      {% for a in answers %}<dt>{{ a.label }}</dt><dd>{{ a.display }}</dd>{% endfor %}
+    </dl>
+    {% endif %}
+    {% if answers_changed_at %}<p class="note">Answers were changed on {{ answers_changed_at|local_time }} after they were first given.{% if answers_changed_after_subrequests %} Sub-requests were already made from the earlier answers; nothing was added or removed for the change, so check them.{% endif %}</p>{% endif %}
+    {% if pending_subrequests %}<p class="note">Once this request is approved these sub-requests will be made: {{ pending_subrequests|join("; ") }}.</p>{% endif %}
+    {% if can_edit_answers and not can_triage and edit_questions %}
+    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/answers" hx-post="/tickets/{{ ticket.number }}/answers" hx-target="main" hx-swap="innerHTML">
+      {% with div_id = "edit-answers", rows = edit_questions, oob = false %}{% include "_request_questions.html" %}{% endwith %}
+      <button type="submit" class="btn">Save answers</button>
+    </form>
+    {% endif %}
+  </section>

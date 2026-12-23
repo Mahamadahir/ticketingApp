@@ -16,6 +16,7 @@ from app.main import app
 from app.messages import add_visible_note, requester_visible_messages
 from app.models import (
     Attachment,
+    TicketType,
     AuditLog,
     Message,
     MessageDirection,
@@ -31,6 +32,7 @@ from app.models import (
 )
 from app.sla import SlaView, header_sla
 from app.storage import LocalStorage, get_storage
+from app.templating import _file_size
 from app.ticket_actions import CARDS, action_chips
 from tests.conftest import add_membership, create_category, create_team, login_as, set_role
 from tests.test_sla import triaged_ticket
@@ -117,13 +119,13 @@ def labels(result):
 
 def test_a_triaged_ticket_offers_email_note_reassign_escalate_and_msp_then_resolve_and_the_more_items():
     row, more = labels(chips())
-    assert row == ["Email user", "Add note", "Re-assign", "Escalate", "Send to MSP", "Resolve"]
+    assert row == ["Reply to user", "Add note", "Re-assign", "Escalate", "Send to MSP", "Resolve"]
     assert more == ["Backdate", "Close"]
 
 
 def test_an_untriaged_ticket_offers_triage_in_place_of_reassign_and_escalate():
     row, more = labels(chips(triaged=False, triaged_actions=False, can_triage=True, can_reassign=False, can_resolve=False, can_close=False))
-    assert row == ["Add note", "Triage", "Send to MSP"]  # no Email user until triaged
+    assert row == ["Add note", "Triage", "Send to MSP"]  # no Reply to user until triaged
     assert "Re-assign" not in row and "Escalate" not in row and "Resolve" not in row
     assert chips(triaged=False, triaged_actions=False, can_triage=True, can_resolve=False).row[1].primary  # Triage is the primary chip
 
@@ -181,10 +183,10 @@ def test_the_page_draws_the_chip_row_for_a_triaged_open_ticket(client, db_sessio
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket).text
 
-    assert chip_labels(html) == ["Email user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]
-    assert more_labels(html) == ["Close"]  # Backdate joins it for a ticket an agent raised for someone (backdating.may_backdate)
+    assert chip_labels(html) == ["Reply to user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]
+    assert more_labels(html) == ["Merge into...", "Close"]  # Backdate joins it for a ticket an agent raised for someone (backdating.may_backdate)
     save(db_session, ticket, source=TicketSource.AGENT)
-    assert more_labels(page(client, ticket).text) == ["Backdate", "Close"]
+    assert more_labels(page(client, ticket).text) == ["Backdate", "Merge into...", "Close"]
     assert 'aria-label="More actions"' in html and "More actions</summary>" not in html  # the old menu is gone
     assert primary_chips(html) == ["Resolve"]  # Resolve is the one primary button
 
@@ -196,7 +198,7 @@ def test_an_untriaged_ticket_page_has_triage_in_place_of_reassign_and_escalate(c
     labels_ = chip_labels(page(client, ticket).text)
 
     assert "Triage" in labels_ and "Escalate" not in labels_ and "Re-assign" not in labels_ and "Resolve" not in labels_
-    assert labels_[0] == "Add note" and "Email user" not in labels_
+    assert labels_[0] == "Add note" and "Reply to user" not in labels_
 
 
 def test_a_ticket_with_the_msp_offers_take_back_and_not_send_to_msp(client, db_session):
@@ -676,9 +678,12 @@ def sla_box(html):
 
 def test_the_service_level_box_holds_the_clocks_due_required_by_status_and_hold(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
+    ticket.type = TicketType.SERVICE_REQUEST  # only a service request has a Due date (#372)
+    db_session.add(ticket)
+    db_session.commit()
     box = sla_box(page(client, ticket).text)
 
-    assert "<span>First response</span>" in box and "<span>Resolution</span>" in box
+    assert "<dt>First response</dt>" in box and "<dt>Resolution</dt>" in box
     assert "<dt>Status</dt>" in box and "?edit=status#box-sla" in box
     assert "<dt>Due</dt>" in box and "?edit=due#box-sla" in box
     client.post(f"/tickets/{ticket.number}/assign")  # only the assigned agent may hold
@@ -739,6 +744,9 @@ def test_a_blank_reason_for_a_priority_or_category_change_is_refused_and_changes
 
 def test_due_and_required_by_edit_in_place_under_the_existing_rules(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
+    ticket.type = TicketType.SERVICE_REQUEST  # only a service request has a Due date (#372)
+    db_session.add(ticket)
+    db_session.commit()
     day = (datetime.now(timezone.utc) + timedelta(days=10)).date().isoformat()
     form = sla_box(page(client, ticket, edit="due").text)
     assert f'action="/tickets/{ticket.number}/due"' in form and 'name="due_reason"' in form
@@ -779,10 +787,46 @@ def test_the_attachments_box_lists_every_file_newest_first_with_who_and_when(cli
 
     assert box.index("new.pdf") < box.index("old.png")  # newest first
     assert "Added by Test User" in box or "Added by agent@example.com" in box
-    assert "Added by Pat Requester" in box
+    assert "From me@example.com" in box and "Added by Unknown" not in box  # a file that came on an email says who sent it (#445)
     for attachment in (first, second_file):
         assert f'href="/attachments/{attachment.id}"' in box and f'href="/attachments/{attachment.id}?download=1"' in box
     assert "Delete" not in box and "delete" not in box  # never delete
+
+
+def test_each_file_is_one_row_with_the_name_and_meta_on_the_left_and_the_actions_together_on_the_right(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    me = db_session.exec(select(User).where(User.email == "agent@example.com")).one()
+    file = add_file(db_session, storage, ticket, "IMG_1.png", PNG, me)
+    client.post(f"/tickets/{ticket.number}/attachments/{file.id}/rename", data={"name": "Till.png"})
+    box = files_box(page(client, ticket).text)
+    [row] = re.findall(r'<li class="tp-frow">(.*?)</li>', box, re.S)
+    main, actions = row.split('<span class="tp-factions">')
+    assert 'class="tp-fname"' in main and "Till.png" in main and "href" not in main
+    meta = main.split('<p class="tp-file-meta')[1]
+    size_text = _file_size(len(PNG))
+    assert meta.split(">", 1)[1].lstrip().startswith(size_text) and size_text not in actions and meta.index("Arrived as IMG_1.png") < meta.index("Added by")  # the size starts the meta line
+    assert actions.index(f'href="/attachments/{file.id}"') < actions.index("?download=1") < actions.index("?edit=file-")  # pencil last
+    assert actions.count('hx-boost="false"') == 2 and 'target="_blank"' in actions  # View and Download keep their attributes
+
+
+def test_a_file_that_came_on_an_email_says_who_sent_it_and_never_unknown(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    named = Message(ticket_id=ticket.id, sender="Jane Doe <jane@example.com>", body="x", direction=MessageDirection.INBOUND, channel="email")
+    blank = Message(ticket_id=ticket.id, sender="", body="y", direction=MessageDirection.INBOUND, channel="email")
+    db_session.add_all([named, blank])
+    db_session.commit()
+    add_file(db_session, storage, ticket, "a.pdf", b"%PDF-1.7\n" + b"a" * 100, None, named)
+    add_file(db_session, storage, ticket, "b.pdf", b"%PDF-1.7\n" + b"b" * 100, None, blank)
+    nameless = Message(ticket_id=ticket.id, sender="Pat Requester", body="z", direction=MessageDirection.INBOUND, channel="email")
+    reply = Message(ticket_id=ticket.id, sender="Agent Smith", body="w", direction=MessageDirection.OUTBOUND, channel="email")
+    db_session.add_all([nameless, reply])
+    db_session.commit()
+    add_file(db_session, storage, ticket, "c.pdf", b"%PDF-1.7\n" + b"c" * 100, None, nameless)
+    add_file(db_session, storage, ticket, "d.pdf", b"%PDF-1.7\n" + b"d" * 100, None, reply)
+    box = files_box(page(client, ticket).text)
+    assert "From jane@example.com" in box and box.count("From an email") == 2  # a sender with no address is not shown as one
+    assert "Added by Agent Smith" in box and "From Agent" not in box  # an agent's emailed reply is not "from" the requester
+    assert "Unknown" not in box and "Added by Jane" not in box
 
 
 def test_an_empty_attachments_box_says_so(client, db_session):
@@ -797,7 +841,8 @@ def test_view_shows_a_picture_and_download_saves_it(client, db_session, storage)
 
     assert client.get(f"/attachments/{picture.id}").headers["content-disposition"].startswith("inline")
     assert client.get(f"/attachments/{picture.id}?download=1").headers["content-disposition"].startswith("attachment")
-    assert client.get(f"/attachments/{pdf.id}").headers["content-disposition"].startswith("attachment")
+    assert client.get(f"/attachments/{pdf.id}").headers["content-disposition"].startswith("inline")  # a PDF opens in the browser (#511)
+    assert client.get(f"/attachments/{pdf.id}?download=1").headers["content-disposition"].startswith("attachment")
 
 
 def test_rename_changes_only_the_shown_name_and_records_event_and_audit(client, db_session, storage):
@@ -887,7 +932,7 @@ def test_the_person_data_list_knows_the_new_column():
     assert "attachment.display_name" in COLUMNS
 
 
-# ---- A refused action shows inside its card; Email user waits for triage (the owner's two changes on #254) -------------
+# ---- A refused action shows inside its card; Reply to user waits for triage (the owner's two changes on #254) -------------
 
 
 def test_the_email_chip_is_absent_until_triage_and_its_card_opens_nothing(client, db_session):
@@ -895,7 +940,7 @@ def test_the_email_chip_is_absent_until_triage_and_its_card_opens_nothing(client
     ticket = new_ticket(db_session, desk)
     agent(client, db_session, member_of=[desk])
     html = page(client, ticket).text
-    assert "Email user" not in chip_labels(html) and "Add note" in chip_labels(html)
+    assert "Reply to user" not in chip_labels(html) and "Add note" in chip_labels(html)
     assert 'id="tp-card-title"' not in page(client, ticket, action="email").text
     assert 'id="tp-card-title"' not in client.get(f"/tickets/{ticket.number}?action=email", headers=HTMX).text
     assert 'id="tp-card-title"' in page(client, ticket, action="note").text  # Add note stays
@@ -904,7 +949,7 @@ def test_the_email_chip_is_absent_until_triage_and_its_card_opens_nothing(client
                                                           "category_id": str(create_category(db_session, desk).id)})
     db_session.expire_all()
     html = page(client, ticket).text
-    assert chip_labels(html)[:2] == ["Email user", "Add note"]
+    assert chip_labels(html)[:2] == ["Reply to user", "Add note"]
     assert 'id="tp-card-title"' in page(client, ticket, action="email").text
 
 
@@ -914,7 +959,7 @@ def test_a_refused_link_shows_in_the_link_card_with_what_was_typed(client, db_se
     response = client.post(f"/tickets/{ticket.number}/link", data={"parent_number": "MI-99999"}, headers=HTMX if htmx else {})
     assert response.status_code == (200 if htmx else 400)
     assert "HX-Retarget" not in response.headers
-    assert '<h2 id="tp-card-title">Link under a Major Incident or Problem</h2>' in response.text
+    assert '<h2 id="tp-card-title">Link under a major incident or problem</h2>' in response.text
     assert 'role="alert" id="tp-card-error">No ticket with that number' in response.text
     assert 'name="parent_number" maxlength="40" value="MI-99999"' in response.text
     assert ("<html" in response.text) is (not htmx)
@@ -957,3 +1002,131 @@ def test_a_refused_preview_shows_in_the_cards_preview_box(client, db_session):
     response = client.post(f"/tickets/{ticket.number}/send-to-msp/preview", data={"reason": " ", "scope": "thread"},
                            headers={**HTMX, "HX-Target": "msp-preview"})
     assert response.headers.get("HX-Retarget") == "#msp-preview" and 'role="alert"' in response.text
+
+
+# ---- Pictures from email bodies are folded under the real files (#345) --------------------------------------------
+
+BIG_PNG = b"\x89PNG\r\n\x1a\n" + b"\x01" * 8000
+
+
+def add_picture(db_session, storage, ticket, name, message=None):
+    attachment = store_attachment(db_session, storage, ticket=ticket, filename=name, data=BIG_PNG, message=message, inline=True)
+    db_session.commit()
+    db_session.refresh(attachment)
+    return attachment
+
+
+def test_a_picture_from_an_email_is_only_inside_the_folded_pictures_group(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    real = add_file(db_session, storage, ticket, "report.pdf", b"%PDF-1.7\n" + b"y" * 100)
+    picture = add_picture(db_session, storage, ticket, "image001.png")
+    box = files_box(page(client, ticket).text)
+
+    folded = box.split('<details class="tp-pictures">')[1]
+    assert "Pictures in emails (1)" in folded and "<details class=\"tp-pictures\" open" not in box
+    assert f'/attachments/{picture.id}"' in folded and "image001.png" in folded
+    before = box.split('<details class="tp-pictures">')[0]
+    assert f'/attachments/{real.id}"' in before and "report.pdf" in before
+    assert "image001.png" not in before and "No files on this ticket." not in before
+
+
+def test_only_pictures_in_emails_shows_the_empty_sentence_above_the_fold(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    add_picture(db_session, storage, ticket, "image001.png")
+    box = files_box(page(client, ticket).text)
+    assert box.index("No files on this ticket.") < box.index("Pictures in emails (1)")
+
+
+def test_no_pictures_means_no_fold(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)
+    assert "Pictures in emails" not in files_box(page(client, ticket).text)
+
+
+def test_the_portal_still_does_not_list_an_inline_picture_with_a_message(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    mail = Message(ticket_id=ticket.id, sender="Pat Requester <me@example.com>", body="see below", direction=MessageDirection.INBOUND)
+    db_session.add(mail)
+    db_session.commit()
+    picture = add_picture(db_session, storage, ticket, "pasted-shot.png", mail)
+    client.post("/auth/logout")
+    login_as(client, "me@example.com")
+    portal = client.get(f"/portal/{ticket.number}").text
+    assert f"/attachments/{picture.id}" not in portal and "pasted-shot.png" not in portal
+
+
+def test_renaming_a_picture_from_an_email_opens_the_fold(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    picture = add_picture(db_session, storage, ticket, "image001.png")
+    closed = files_box(page(client, ticket).text)
+    assert '<details class="tp-pictures">' in closed
+    editing = files_box(client.get(f"/tickets/{ticket.number}?edit=file-{picture.id}").text)
+    assert '<details class="tp-pictures" open>' in editing and 'name="name"' in editing
+
+
+# ---- Identical emailed pictures are shown once (#345, owner decision 27 Nov 2026) ---------------------------------
+
+OTHER_PNG = b"\x89PNG\r\n\x1a\n" + b"\x02" * 8000
+
+
+def mail_on(db_session, ticket):
+    mail = Message(ticket_id=ticket.id, sender="Pat Requester <me@example.com>", body="hello", direction=MessageDirection.INBOUND)
+    db_session.add(mail)
+    db_session.commit()
+    return mail
+
+
+def picture_on(db_session, storage, ticket, name, mail, data=BIG_PNG):
+    attachment = store_attachment(db_session, storage, ticket=ticket, filename=name, data=data, message=mail, inline=True)
+    db_session.commit()
+    db_session.refresh(attachment)
+    return attachment
+
+
+def test_three_copies_of_one_picture_are_one_entry_sent_three_times(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    for name in ("logo-1.png", "logo-2.png", "logo-3.png"):
+        picture_on(db_session, storage, ticket, name, mail_on(db_session, ticket))
+    box = files_box(page(client, ticket).text)
+    assert "Pictures in emails (1)" in box and "sent 3 times" in box
+    assert "logo-3.png" in box and "logo-1.png" not in box and "logo-2.png" not in box
+
+
+def test_two_different_pictures_are_two_entries_and_a_single_one_has_no_count(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    picture_on(db_session, storage, ticket, "a.png", mail_on(db_session, ticket))
+    picture_on(db_session, storage, ticket, "b.png", mail_on(db_session, ticket), OTHER_PNG)
+    box = files_box(page(client, ticket).text)
+    assert "Pictures in emails (2)" in box and "a.png" in box and "b.png" in box and "sent " not in box
+
+
+def test_a_copy_on_a_message_this_person_cannot_see_is_not_counted(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    picture_on(db_session, storage, ticket, "logo-1.png", mail_on(db_session, ticket))
+    gone = mail_on(db_session, ticket)
+    picture_on(db_session, storage, ticket, "logo-2.png", gone)
+    gone.deleted_at = datetime.now(timezone.utc)
+    db_session.add(gone)
+    db_session.commit()
+    box = files_box(page(client, ticket).text)
+    assert "Pictures in emails (1)" in box and "sent " not in box and "logo-1.png" in box
+
+
+def test_renaming_a_grouped_picture_renames_every_copy_with_one_event(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    copies = [picture_on(db_session, storage, ticket, f"logo-{i}.png", mail_on(db_session, ticket)) for i in range(3)]
+    ok = client.post(f"/tickets/{ticket.number}/attachments/{copies[-1].id}/rename", data={"name": "Company logo.png"})
+    assert ok.status_code == 200
+    for copy in copies:
+        db_session.refresh(copy)
+        assert copy.display_name == "Company logo.png"
+    assert len(events_of(db_session, ticket, "attachment_renamed")) == 1
+    assert "Company logo.png" in files_box(page(client, ticket).text)
+
+
+def test_a_real_file_sent_twice_is_still_listed_twice(client, db_session, storage):
+    ticket, _ = triaged_ticket(client, db_session)
+    data = b"%PDF-1.7\n" + b"z" * 100
+    add_file(db_session, storage, ticket, "report.pdf", data, message=mail_on(db_session, ticket))
+    add_file(db_session, storage, ticket, "report.pdf", data, message=mail_on(db_session, ticket))
+    box = files_box(page(client, ticket).text)
+    assert box.count("report.pdf") >= 2 and "sent " not in box and "Pictures in emails" not in box

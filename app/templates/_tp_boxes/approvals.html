@@ -1,0 +1,25 @@
+{# The Approvals card. #}
+  <section class="card tp-card" aria-labelledby="approvals-heading">
+    <h2 id="approvals-heading">Approvals: {{ approval_status }}{% if approval_rule %} ({{ approval_rule }}){% endif %}</h2>
+    <div class="table-box">
+    <table class="table tp-approvals">
+      <thead><tr><th scope="col">Voter</th><th scope="col">Answer</th><th scope="col">Comment</th><th scope="col">When</th></tr></thead>
+      <tbody>
+        {% for approval, approver in approvals %}
+        <tr>
+          <td>{{ approver.display_name or approver.email }}</td>
+          <td>{{ approval.decision.replace("_", " ") }}</td>
+          <td>{{ approval.comment }}</td>
+          <td>{{ approval.decided_at|local_time if approval.decided_at else "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if can_waive %}
+    <form hx-post="/tickets/{{ ticket.number }}/approval/waive" hx-target="main" hx-swap="innerHTML">
+      <p class="note">Super admin: let this request through without waiting for the remaining voters.</p>
+      <button type="submit" class="btn">Waive approval</button>
+    </form>
+    {% endif %}
+  </section>

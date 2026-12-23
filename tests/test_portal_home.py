@@ -104,10 +104,10 @@ def test_the_requester_is_never_told_about_the_partner(db_session):
 
 
 def test_scheduled_says_for_which_day(db_session):
-    ticket = make_ticket(db_session, status=TicketStatus.SCHEDULED, due_on=date(2026, 11, 12))
+    ticket = make_ticket(db_session, status=TicketStatus.SCHEDULED, scheduled_for=date(2026, 11, 12))
     assert requester_status(db_session, ticket, "UTC").sentence == "Scheduled for Thursday 12 November"
     assert requester_last_update(db_session, ticket, "UTC", set(), now=NOW) == "Scheduled for Thursday 12 November"
-    far = make_ticket(db_session, status=TicketStatus.SCHEDULED, due_on=date(2027, 1, 4))
+    far = make_ticket(db_session, status=TicketStatus.SCHEDULED, scheduled_for=date(2027, 1, 4))
     assert requester_status(db_session, far, "UTC").sentence == "Scheduled for Monday 4 January 2027"
 
 

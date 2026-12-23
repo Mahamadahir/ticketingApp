@@ -58,7 +58,7 @@ def world(db_session, directory):
     team = create_team(db_session, "Service Desk")
     category = create_category(db_session, team, "Mailbox")
     group = group_of(db_session, "Mailbox access approvers", (IT1, IT2))
-    defaults = TypeDefaults(team.id, category.id, "low", "low")
+    defaults = TypeDefaults(team.id, category.id)
     forwarding = create_request_type(db_session, "Forward my mail", "", group.id, 51, defaults=defaults, mailbox_action="forwarding", any_one_approver=True)
     access = create_request_type(db_session, "Mailbox access", "", group.id, 51, defaults=defaults, mailbox_action="full_access", any_one_approver=True)
     no_group = create_request_type(db_session, "Forward (own only)", "", None, 51, defaults=defaults, mailbox_action="forwarding")
@@ -76,7 +76,7 @@ def world(db_session, directory):
 def form(kind, **extra):
     end_date, end_time = later(30)
     data = {
-        "request_type_id": kind.id, "whose": "other", "owner_object_id": BEE_OID, "owner_name": "Bee Owner", "keep_copy": "on",
+        "request_type_id": kind.id, "whose": "other", "owner_object_id": BEE_OID, "owner_name": "Bee Owner",
         "start_mode": "now", "end_date": end_date, "end_time": end_time, "full_access": "on", "confirm_access": "1",
     }
     data.update(extra)
@@ -141,9 +141,9 @@ def test_the_form_offers_whose_mailbox_only_for_a_type_with_a_group(client, db_s
     signed_in(client, db_session)
     page = client.get(f"/portal/new?request_type_id={world.forwarding.id}").text
     assert 'name="whose"' in page and 'value="other"' in page and 'id="mo-oid"' in page and "Someone else" in page
-    assert 'name="owner_object_id"' in page and 'id="mb-oid"' in page  # the owner's picker and the other person's
+    assert 'name="owner_object_id"' in page and 'id="mb-chips"' in page  # the owner's picker and the people chips
     plain = client.get(f"/portal/new?request_type_id={world.no_group.id}").text
-    assert 'name="whose"' not in plain and 'id="mo-oid"' not in plain and 'id="mb-oid"' in plain
+    assert 'name="whose"' not in plain and 'id="mo-oid"' not in plain and 'id="mb-chips"' in plain
     access = client.get(f"/portal/new?request_type_id={world.access.id}").text
     assert 'name="whose"' in access and 'data-warn="access"' in access
 
@@ -377,31 +377,31 @@ def finish(db_session, ticket):
 
 
 def owner_mails(db_session):
+    """The owner gets ONE summary email when the request is set up (#397), and none when each change starts or ends."""
     rows = mail_to(db_session, BEE)
-    assert [m.subject for m in rows] == ["A change was made to your mailbox", "A change to your mailbox has ended"]
+    assert [m.subject for m in rows] == ["Changes have been set up on your mailbox"]
     return rows
 
 
-def test_the_owner_gets_the_start_and_end_emails_when_the_owner_approved(client, db_session, world, dev_mail):
+def test_the_owner_gets_one_summary_when_the_owner_approved(client, db_session, world, dev_mail):
     ticket = raised(client, db_session, world)
     answer(db_session, ticket, BEE, "approved", "")
     assert finish(db_session, ticket).state == "ended"
-    started, stopped = owner_mails(db_session)
-    assert "you approved it" in started.body and "Alex Owner" in started.body and "now going to Alex Owner" in started.body
-    assert "A copy stays in your mailbox" in started.body
-    assert "has stopped" in stopped.body and "you approved it" in stopped.body
+    (summary,) = owner_mails(db_session)
+    assert "you approved it" in summary.body and "Alex Owner" in summary.body and "Alex Owner: mail forwarding" in summary.body
+    assert "a copy stays in your mailbox" in summary.body
 
 
-def test_the_owner_gets_the_start_and_end_emails_when_an_it_approver_approved(client, db_session, world, dev_mail):
+def test_the_owner_gets_one_summary_when_an_it_approver_approved(client, db_session, world, dev_mail):
     ticket = raised(client, db_session, world)
     answer(db_session, ticket, IT1, "approved", NOTE)
     finish(db_session, ticket)
-    started, stopped = owner_mails(db_session)
-    assert "approved by it1@example.com (IT Support)" in started.body and "approved by it1@example.com (IT Support)" in stopped.body
-    assert NOTE not in started.body and NOTE not in stopped.body  # who they checked with is for the team, not for the owner's email
+    (summary,) = owner_mails(db_session)
+    assert "approved by it1@example.com (IT Support)" in summary.body
+    assert NOTE not in summary.body  # who they checked with is for the team, not for the owner's email
 
 
-def test_the_owner_gets_the_start_and_end_emails_when_a_super_admin_waived_the_approval(client, db_session, world, dev_mail):
+def test_the_owner_gets_one_summary_when_a_super_admin_waived_the_approval(client, db_session, world, dev_mail):
     ticket = raised(client, db_session, world)
     admin = User(email="admin@example.com", display_name="Admin", role=UserRole.SUPER_ADMIN)
     db_session.add(admin)
@@ -409,8 +409,8 @@ def test_the_owner_gets_the_start_and_end_emails_when_a_super_admin_waived_the_a
     waive(db_session, ticket_now(db_session, ticket), admin)
     db_session.commit()
     finish(db_session, ticket)
-    started, _ = owner_mails(db_session)
-    assert "approved by an administrator" in started.body
+    (summary,) = owner_mails(db_session)
+    assert "approved by an administrator" in summary.body
 
 
 def test_the_requester_is_told_in_the_owners_words_and_not_twice_when_the_mail_comes_to_them(client, db_session, world, dev_mail):
@@ -432,17 +432,17 @@ def test_a_chosen_target_is_told_as_well(client, db_session, world, dev_mail):
     assert len(mail_to(db_session, "jane@example.com")) == 1 and len(mail_to(db_session, BEE)) == 1
     db_session.expire_all()
     notes = [m.body for m in db_session.exec(select(Message).where(Message.ticket_id == ticket.id)).all() if m.direction == MessageDirection.OUTBOUND]
-    assert any("Mail sent to Bee Owner is now going to jane@example.com as well" in body for body in notes)
+    assert any("Mail sent to Bee Owner is now going to Jane Friend as well" in body for body in notes)
 
 
-def test_stopping_early_tells_the_owner(client, db_session, world, dev_mail):
+def test_stopping_early_sends_the_owner_nothing_more(client, db_session, world, dev_mail):
     ticket = raised(client, db_session, world)
     answer(db_session, ticket, BEE, "approved", "")
     (change,) = changes(db_session, ticket)
     run(db_session, change.starts_at + timedelta(minutes=1))
     assert client.post(f"/portal/{ticket.number}/mailbox/stop", follow_redirects=False).status_code == 303
     assert run(db_session, now() + timedelta(minutes=2)) == 1
-    assert [m.subject for m in mail_to(db_session, BEE)] == ["A change was made to your mailbox", "A change to your mailbox has ended"]
+    assert [m.subject for m in mail_to(db_session, BEE)] == ["Changes have been set up on your mailbox"]  # no email for the end (#397)
 
 
 # ---- Full access ------------------------------------------------------------------------------------------------------------------
@@ -470,7 +470,7 @@ def test_access_to_someone_elses_mailbox_is_for_the_requester_and_the_warning_na
     assert ticket.status == TicketStatus.SCHEDULED  # scheduled once, whatever the number of changes
     assert run(db_session, full.starts_at + timedelta(minutes=1)) == 2
     assert ticket_now(db_session, ticket).status == TicketStatus.RESOLVED
-    assert len(mail_to(db_session, BEE)) == 2  # one for each permission
+    assert len(mail_to(db_session, BEE)) == 1  # one summary for both permissions
     assert not mail_to(db_session, OWNER)
 
 
@@ -548,7 +548,7 @@ def test_the_admin_editor_saves_the_group_and_any_one_approver_on_a_mailbox_type
     admin(client, db_session)
     base = {
         "name": "Forward my mail", "pass_percent": 51, "is_active": "on", "mailbox_action": "forwarding", "approval_group_id": world.group.id,
-        "default_team_id": world.team.id, "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data=base, follow_redirects=False).status_code == 303
     db_session.refresh(world.forwarding)
@@ -558,6 +558,23 @@ def test_the_admin_editor_saves_the_group_and_any_one_approver_on_a_mailbox_type
     assert world.forwarding.any_one_approver
     details = [a.detail for a in db_session.exec(select(AuditLog).where(AuditLog.entity_type == "request_type", AuditLog.action == "edited")).all()]
     assert any("any one approver is enough False -> True" in d for d in details)
+
+
+def test_a_mailbox_type_still_follows_the_mailbox_rules_when_the_percent_is_not_posted(client, db_session, world):
+    """#324: Percent to pass is hidden (and may be blank) without a group; the mailbox rules and the 403 check are unchanged."""
+    from tests.test_request_types import admin
+
+    admin(client, db_session)
+    base = {
+        "name": "Forward my mail", "is_active": "on", "mailbox_action": "forwarding", "pass_percent": "", "any_one_approver": "on",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
+    }
+    assert client.post(f"/admin/request-types/{world.forwarding.id}", data={**base, "approval_group_id": ""}, follow_redirects=False).status_code == 303
+    db_session.refresh(world.forwarding)
+    assert world.forwarding.approval_group_id is None and world.forwarding.pass_percent == 51 and world.forwarding.mailbox_action == "forwarding"
+    assert client.post(f"/admin/request-types/{world.forwarding.id}", data={**base, "approval_group_id": world.group.id, "any_one_approver": ""}).status_code == 422  # a group needs a percent
+    html = client.get(f"/admin/request-types?type={world.forwarding.id}").text
+    assert 'class="field pass-percent"' in html and 'name="any_one_approver" checked' in html
 
 
 # ---- Privacy: the subject access export ----------------------------------------------------------------------------------------------
@@ -662,7 +679,41 @@ def test_only_a_super_admin_changes_who_approves_a_mailbox_type(client, db_sessi
     db_session.commit()
     base = {
         "name": "Forward my mail", "pass_percent": 51, "is_active": "on", "mailbox_action": "forwarding", "approval_group_id": world.group.id,
-        "default_team_id": world.team.id, "default_category_id": world.category.id, "default_impact": "low", "default_urgency": "low",
+        "default_team_id": world.team.id, "default_category_id": world.category.id,
     }
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data=base).status_code == 403  # any_one_approver switched off
     assert client.post(f"/admin/request-types/{world.forwarding.id}", data={**base, "any_one_approver": "on"}, follow_redirects=False).status_code == 303
+
+
+# ---- The help text follows "Whose mailbox?" (#526) ------------------------------------------------------------------------------
+
+
+def help_lines(page):
+    """(mine, other): whether each help paragraph is shown (not hidden) in the page."""
+    import re
+
+    mine = re.search(r'<p class="nr-hint" id="mb-help-mine"([^>]*)>', page)
+    other = re.search(r'<p class="nr-hint" id="mb-help-other"([^>]*)>', page)
+    assert mine and other
+    return "hidden" not in mine.group(1), "hidden" not in other.group(1)
+
+
+@pytest.mark.parametrize("kind", ["forwarding", "access"])
+def test_the_help_text_says_mine_by_default_and_neutral_when_someone_elses_is_chosen(client, db_session, world, kind):
+    signed_in(client, db_session)
+    chosen = getattr(world, kind)
+    page = client.get(f"/portal/new?request_type_id={chosen.id}").text
+    assert help_lines(page) == (True, False)
+    assert ("Mail sent to you is also sent" if kind == "forwarding" else "access to your mailbox") in page
+    assert "The owner is told when it is set up and can" in page  # the neutral paragraph is in the page for the script to show
+    # the server shows the choice again after a refusal (no script needed)
+    refused = ask(client, chosen, owner_object_id="")
+    assert refused.status_code == 400 and help_lines(refused.text) == (False, True)
+
+
+def test_the_script_switches_the_help_text_with_the_radio_buttons():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parent.parent / "app" / "static" / "mailbox-form.js").read_text(encoding="utf-8")
+    assert "mb-help-mine" in script and "mb-help-other" in script
+    assert "helpMine.hidden = other" in script and "helpOther.hidden = !other" in script

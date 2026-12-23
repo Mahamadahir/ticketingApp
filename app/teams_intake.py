@@ -56,7 +56,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
-from app import bot_connector
+from app import bot_connector, teams_html
 from app.attachments import clean_filename
 from app.bot_cards import VERB_MORE, VERB_MOVE, VERB_NEW, VERB_PICK, added_card, choose_ticket_card, intake_result_card
 from app.config import settings
@@ -77,11 +77,20 @@ from app.audit import log_action
 from app.outbox import FOLLOWER_UPDATE
 from app.rate_limit import TEAMS_PERSON, TEAMS_PERSON_NOTICE
 from app.reply_channel import TEAMS_CHANNEL, is_the_requester
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, count_setting
+from app.settings_store import (
+    AUTO_CLOSE_AFTER_DAYS,
+    AUTO_CLOSE_ENABLED,
+    INBOUND_MAX_ATTACHMENTS,
+    TEAMS_MAX_PER_PERSON_HOUR,
+    TEAMS_OFFER_RESOLVED_DAYS,
+    count_setting,
+    get_flag,
+)
 from app.storage import Storage
 from app.teams_approvals import ACTION_NAME, card_response, message_response
 from app.teams_bot import Handled, _person, _sub, _text
 from app.teams_conversations import save_reference
+from app.pending_files import move_to_ticket, queue_files
 from app.teams_pending import ASKED, EXPIRED, hold_files, held_rows, release, take_files
 from app.thanks_rules import is_thanks_reply
 from app.ticket_service import create_ticket, get_by_number, record_event, set_status
@@ -93,8 +102,12 @@ log = logging.getLogger("app.teams_bot")
 # What came of a message.
 TICKET_CREATED = "ticket_created"
 REPLY_ADDED = "reply_added"
+MESSAGE_ADDED = "message_added"  # Log as ticket added a Teams message to an existing ticket (app/teams_log_message.py)
 MOVED = "moved"  # the message was added to a ticket and the person then moved it to a new one ("Not this one?")
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"
+PROCESSING = "processing"  # the claim row's outcome while the message is being handled
+# What `TeamsIntake.outcome` may hold (its CHECK constraint, app/models.py): these, or any word starting with "ignored_".
+OUTCOMES = (PROCESSING, TICKET_CREATED, REPLY_ADDED, ASKED, EXPIRED, MOVED, MESSAGE_ADDED)
 
 NEW_PREFIX = re.compile(r"^\s*new\s*:\s*", re.IGNORECASE)
 _REFERENCE_PREFIXES = "|".join(re.escape(v) for v in sorted(TICKET_TYPE_PREFIXES.values()))
@@ -200,6 +213,7 @@ def _over_limit(session: Session, person: User, now: datetime) -> bool:
         select(func.count()).select_from(TeamsIntake).join(Ticket, Ticket.id == TeamsIntake.ticket_id).where(
             func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
             TeamsIntake.created_at >= now - timedelta(hours=1),
+            TeamsIntake.outcome != MESSAGE_ADDED,  # an agent's addition to a ticket is the agent's, not the requester's own (#563)
         )
     ).one()
     return count >= count_setting(session, TEAMS_MAX_PER_PERSON_HOUR)
@@ -208,23 +222,34 @@ def _over_limit(session: Session, person: User, now: datetime) -> bool:
 # ---- Which ticket --------------------------------------------------------------------------------------
 
 
-def teams_tickets(session: Session, person: User, resolved: bool = False) -> list[Ticket]:
+def teams_tickets(session: Session, person: User, resolved: bool = False, any_age: bool = False) -> list[Ticket]:
     """The one place that says which tickets the bot considers for a person: those where they are the requester (any address
     of theirs), whatever the source (email, portal or Teams), that are open (or, with `resolved`, Resolved), the most recently
     updated first. A ticket they only follow is not one of them, nor is a Closed one, nor a part of a split request or an
-    automatic sub-request (`split_from_id` set: not a conversation of its own)."""
+    automatic sub-request (`split_from_id` set: not a conversation of its own).
+
+    With `resolved`, only those resolved within `offer_window_days` (from `resolved_at`, which the auto-close job reads).
+    `any_age` lifts that for a message that names a ticket or presses a card button."""
     status = Ticket.status == TicketStatus.RESOLVED if resolved else Ticket.status.not_in(FINISHED_STATUSES)
-    return list(
-        session.exec(
-            select(Ticket)
-            .where(
-                Ticket.split_from_id.is_(None),
-                func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
-                status,
-            )
-            .order_by(Ticket.updated_at.desc(), Ticket.id.desc())
-        ).all()
-    )
+    conditions = [
+        Ticket.split_from_id.is_(None),
+        func.lower(func.trim(Ticket.requester_email)).in_(requester_emails(person, session)),
+        status,
+    ]
+    if resolved and not any_age:
+        days = offer_window_days(session)
+        if days <= 0:
+            return []
+        # `resolved_at` is set by every move to Resolved; a row without one falls back to `updated_at` rather than vanishing.
+        conditions.append(func.coalesce(Ticket.resolved_at, Ticket.updated_at) >= datetime.now(timezone.utc) - timedelta(days=days))
+    return list(session.exec(select(Ticket).where(*conditions).order_by(Ticket.updated_at.desc(), Ticket.id.desc())).all())
+
+
+def offer_window_days(session: Session) -> int:
+    """How recently a Resolved request must have been resolved for the bot to offer it: the Teams setting, never more than
+    Auto-close's days when auto-close is on (a Resolved request older than that is closed anyway). 0 is never."""
+    days = count_setting(session, TEAMS_OFFER_RESOLVED_DAYS)
+    return min(days, count_setting(session, AUTO_CLOSE_AFTER_DAYS)) if get_flag(session, AUTO_CLOSE_ENABLED) else days
 
 
 NEW, REPLY, ASK, REFUSE = "new", "reply", "ask", "refuse"
@@ -252,7 +277,7 @@ def plan_for(session: Session, person: User, text: str, has_files: bool) -> Plan
         wanted = get_by_number(session, int(reference.partition("-")[2]))
         # Only a request the person could be asked about anyway (open, or Resolved), and theirs: for anything else the
         # answer is the same, so it tells them nothing about a ticket that is not theirs.
-        mine = next((t for t in teams_tickets(session, person) + teams_tickets(session, person, resolved=True) if wanted and t.id == wanted.id), None)
+        mine = next((t for t in teams_tickets(session, person) + teams_tickets(session, person, resolved=True, any_age=True) if wanted and t.id == wanted.id), None)
         if mine is None:
             return Plan(REFUSE, refusal=NOT_YOURS.format(reference=reference))
         if not rest and not has_files:
@@ -285,9 +310,11 @@ def offered_files(activity: dict) -> list[dict]:
             continue
         kind = _text(item.get("contentType"))
         if kind == FILE_DOWNLOAD_INFO and isinstance(item.get("content"), dict):
-            found.append({"name": _text(item.get("name")), "url": _text(item["content"].get("downloadUrl")), "token": False})
+            # Microsoft: the bot's own file token goes on the download, for the tenant given with the file (else the activity's).
+            tenant = _text(item["content"].get("tenantId")) or _text(((activity.get("channelData") or {}).get("tenant") or {}).get("id"))
+            found.append({"name": _text(item.get("name")), "url": _text(item["content"].get("downloadUrl")), "token": False, "file_token": True, "tenant": tenant})
         elif kind.startswith("image/") and _text(item.get("contentUrl")):
-            found.append({"name": _text(item.get("name")) or "image", "url": _text(item.get("contentUrl")), "token": True})
+            found.append({"name": _text(item.get("name")) or "image", "url": _text(item.get("contentUrl")), "token": True, "file_token": False, "tenant": ""})
     return found
 
 
@@ -310,7 +337,8 @@ def load_files(session: Session, activity: dict) -> list[IncomingAttachment]:
             continue
         try:
             data = bot_connector.fetch_file(
-                item["url"], settings.attachment_max_bytes, service_url=_text(activity.get("serviceUrl")), with_token=item["token"]
+                item["url"], settings.attachment_max_bytes, service_url=_text(activity.get("serviceUrl")), with_token=item["token"],
+                file_token=item["file_token"], tenant_id=item["tenant"],
             )
         except bot_connector.FileRefused as refused:
             reason = f"larger than the {limit_mb} MB limit" if "larger" in str(refused) else str(refused)
@@ -354,6 +382,16 @@ def _not_kept_note(not_kept: list[str]) -> str:
     return f"\n\nNot kept: {shown}{more}."
 
 
+def keep_files(session: Session, storage: Optional[Storage], ticket: Ticket, message: Message, files: list[IncomingAttachment]) -> list[str]:
+    """Keeps a message's files. The public app has no storage role, so there (`APP_ROLE=public`) they are queued for the
+    worker's `pending-files` job, in the transaction of the message (app/pending_files.py); anywhere else they are stored now.
+    Either way, what is refused straight away is named in the returned list and the answer. Decided by the role, never by
+    catching a refused write (#551)."""
+    if settings.app_role == "public":
+        return queue_files(session, ticket, message, files)
+    return store_files(session, storage, ticket, message, files)
+
+
 def act(
     session: Session, person: User, row: TeamsIntake, plan: Plan, files: list[IncomingAttachment], storage: Optional[Storage] = None,
     activity_id: str = "",
@@ -370,7 +408,7 @@ def act(
             session, ticket, sender=sender, body=clean_body_of(body, files), author_id=person.id, text=body,
             has_attachment=bool(files), action="replied_by_teams", how="from a message to the bot", channel=TEAMS_CHANNEL,
         )
-        not_kept = store_files(session, storage, ticket, message, files)
+        not_kept = keep_files(session, storage, ticket, message, files)
         queue_follower_updates(session, ticket, message, sender)
         row.outcome = REPLY_ADDED
         row.previous_status = before.value if before == TicketStatus.AWAITING_USER and ticket.status != before else None
@@ -385,7 +423,7 @@ def act(
             session, ticket, sender=sender, body=clean_body_of(body, files), author_id=person.id, action="created_by_teams",
             channel=TEAMS_CHANNEL,
         )
-        not_kept = store_files(session, storage, ticket, message, files)
+        not_kept = keep_files(session, storage, ticket, message, files)
         row.outcome = TICKET_CREATED
         text = render_template(session, "acknowledgement", ticket_values(ticket)).body
     row.ticket_id, row.message_id = ticket.id, message.id
@@ -432,7 +470,7 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
     once the conversation is stored. Returns what to answer after the response, or None for nothing."""
     oid = normal_oid(_person(activity)[0])
     activity_id = _text(activity.get("id"))
-    text = clean_text(activity.get("text")).strip()
+    text = clean_text(teams_html.message_text(activity) or activity.get("text")).strip()  # the HTML copy keeps emoji (#555)
     if oid is None or not activity_id:
         return None
     if TEAMS_PERSON.hit(oid) is not None:
@@ -453,10 +491,12 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
         offered = offered_files(activity)
         if not text and not offered:
             session.commit()
-            return _say(activity, HELP)
+            return _help(session, activity)
         if text.lower().rstrip("!. ") in ("help", "?"):
             session.commit()
-            return _say(activity, HELP)
+            return _help(session, activity)
+        if not offered and is_mailbox_request(text, session):
+            return _mailbox_menu(session, activity, key)  # a mailbox change from Teams (#454, app/teams_mailbox.py)
         if _over_limit(session, person, now):
             log.warning("Teams intake: one person's messages set aside, too many tickets and replies in an hour")
             session.commit()
@@ -471,7 +511,7 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
         if plan.kind == ASK:
             return _ask(session, activity, key, plan, offered, storage)
         files = load_files(session, activity) if offered else []  # before the claim: a slow download is not a lock
-        row = _claim(session, key, "processing")
+        row = _claim(session, key, PROCESSING)
         if row is None:
             session.rollback()
             return None
@@ -491,6 +531,49 @@ def answer(session: Session, activity: dict, storage: Optional[Storage] = None) 
 
         return Handled(after=send)
     return Handled(after=lambda: _reply(activity, text=result.text, ticket_id=ticket_id))
+
+
+def _help(session: Session, activity: dict) -> Handled:
+    """The welcome: the help words, with a button to set up a mailbox change while that is on offer (#454)."""
+    from app.bot_mailbox_cards import help_card
+    from app.teams_mailbox import is_offered
+
+    if not is_offered(session):
+        return _say(activity, HELP)
+    card = help_card(HELP)
+    session.rollback()  # nothing is held while Teams answers
+
+    def send() -> None:
+        if not _reply(activity, card=card):
+            _reply(activity, text=HELP)
+
+    return Handled(after=send)
+
+
+def is_mailbox_request(text: str, session: Session) -> bool:
+    from app.teams_mailbox import is_mailbox_request as check, is_offered  # here: teams_mailbox builds on this module
+
+    return check(text, is_offered(session))
+
+
+def _mailbox_menu(session: Session, activity: dict, key: str) -> Optional[Handled]:
+    """"mailbox", "forward" and the other words of `teams_mailbox.MAILBOX_WORDS`: the first card of the mailbox change flow, or that it
+    is not available. The message is claimed (an outcome that raised nothing), so Teams sending it again shows the card once."""
+    from app.teams_mailbox import MENU_OUTCOME, NOT_AVAILABLE, menu_for
+
+    card = menu_for(session)
+    if _claim(session, key, MENU_OUTCOME) is None:
+        session.rollback()
+        return None
+    session.commit()
+    if card is None:
+        return _say(activity, NOT_AVAILABLE)
+
+    def send() -> None:
+        if not _reply(activity, card=card):
+            _reply(activity, text=NOT_AVAILABLE)  # the card could not be shown
+
+    return Handled(after=send)
 
 
 def _ask(
@@ -552,7 +635,7 @@ def answer_card(session: Session, activity: dict, storage: Optional[Storage] = N
         plan = None
         if verb == VERB_PICK:
             number = data.get("n")
-            candidates = teams_tickets(session, person) + teams_tickets(session, person, resolved=True)
+            candidates = teams_tickets(session, person) + teams_tickets(session, person, resolved=True, any_age=True)
             ticket = next((t for t in candidates if isinstance(number, int) and not isinstance(number, bool) and t.number == number), None)
             if ticket is None:
                 session.rollback()
@@ -613,6 +696,7 @@ def _move_to_new(session: Session, person: User, row: Optional[TeamsIntake], now
     message.ticket_id = new.id
     session.add(message)
     session.exec(update(Attachment).where(Attachment.message_id == message.id).values(ticket_id=new.id))
+    move_to_ticket(session, [message.id], new.id)  # files the worker has not stored yet follow the message
     session.exec(delete(OutboundEmail).where(OutboundEmail.about_message_id == message.id, OutboundEmail.kind == FOLLOWER_UPDATE, OutboundEmail.sent_at.is_(None)))
     if row.previous_status == TicketStatus.AWAITING_USER.value and old.status == TicketStatus.IN_PROGRESS:
         set_status(session, old, TicketStatus.AWAITING_USER, sender, detail="Put back: the message was moved to a new request")

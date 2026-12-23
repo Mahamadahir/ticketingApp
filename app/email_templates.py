@@ -32,6 +32,7 @@ log = logging.getLogger("app.email_templates")
 
 MAX_SUBJECT_LENGTH = 200
 MAX_BODY_LENGTH = 10000
+LONG_DESCRIPTION = 160  # characters; a longer description sits in a help section on the editor page
 _TOKEN = re.compile(r"\{([^{}]*)\}")
 
 # What stands in for the link in the copy of an approval email kept on the outbox row.
@@ -60,6 +61,25 @@ class TemplateDef:
     required: tuple[str, ...] = ()  # body placeholders that must appear
     may_be_blank: bool = False  # an admin may empty the text, which drops that line (the email header lines)
     subject_required: tuple[str, ...] = ()  # subject placeholders that must appear
+    # One line for the list of templates (#468); the editor page shows the full `description`. Empty: the first sentence.
+    summary: str = ""
+
+    @property
+    def list_summary(self) -> str:
+        """The one line shown in the list: `summary`, else the description's first sentence."""
+        if self.summary:
+            return self.summary
+        return re.split(r"(?<=[.!?])\s", self.description.strip(), maxsplit=1)[0]
+
+    @property
+    def long_description(self) -> bool:
+        """Long enough that the editor page tucks it under a help section, with the summary as the lede."""
+        return len(self.description) > LONG_DESCRIPTION
+
+    @property
+    def has_more(self) -> bool:
+        """Whether the description says more than the list's one line."""
+        return self.description.strip() != self.list_summary
 
     @property
     def subject_editable(self) -> bool:
@@ -84,6 +104,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "email, the closing email). It says who sent it. The name is the one recorded on the message. "
                 "Leave it empty to drop the line. If this line and the reply line are both empty, the header is left out altogether."
             ),
+            summary="The first header line on an email an agent sent.",
             body_default="{agent} from IT Support replied to {reference}.",
             body_placeholders={"agent": "the name of the agent who wrote it", "reference": _COMMON["reference"]},
             sample={"agent": "Sam Jones", "reference": "INC-1042"},
@@ -96,6 +117,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "The first line of the header at the top of an automatic notice to the requester (an approval decision, "
                 "\"sent to the MSP\", the automatic resolution after a chase). Leave it empty to drop the line."
             ),
+            summary="The first header line on an automatic notice.",
             body_default="IT Support sent an update on {reference}.",
             body_placeholders={"reference": _COMMON["reference"]},
             sample={"reference": "INC-1042"},
@@ -109,15 +131,35 @@ REGISTRY: dict[str, TemplateDef] = {
                 "\"raised for you\", which have no first line). A dividing rule follows the header and is fixed. "
                 "The reference is the one in the subject. Leave it empty to drop the line."
             ),
+            summary="The header line that asks the person to reply.",
             body_default="Please reply to this email to respond, keeping [{reference}] in the subject.",
             body_placeholders={"reference": _COMMON["reference"]},
             sample={"reference": "INC-1042"},
             may_be_blank=True,
         ),
         TemplateDef(
+            key="agent_signature",
+            label="Agent signature",
+            description=(
+                "The signature at the bottom of an email an agent sends under their own name: Reply to user, the resolution and "
+                "closing emails, and the emails to the MSP. Automatic emails carry none. It is plain text, and a web address "
+                "in it becomes a link when the email is a reply. {job_title} is the agent's Entra job title; if it is blank its "
+                "line is left out. Leave it empty for no signature."
+            ),
+            summary="The signature at the bottom of an agent's email.",
+            body_default=(
+                "{agent_name}\n{job_title}\n\nTel: +44 (0)207 404 9390\nFax: +44 (0)207 404 8995\n"
+                "Web: vardags.com (https://vardags.com/?utm_source=sig)"
+            ),
+            body_placeholders={"agent_name": "the sending agent's name", "job_title": "the sending agent's job title from Entra"},
+            sample={"agent_name": "Sam Jones", "job_title": "IT Support Analyst"},
+            may_be_blank=True,
+        ),
+        TemplateDef(
             key="raised_for",
             label="Raised for you",
             description="Sent to a person when an agent raises a ticket on their behalf.",
+            summary="Sent when an agent raises a ticket on someone's behalf.",
             body_default=(
                 "{raised_by} has raised a ticket for you with IT Support.\n\n"
                 "Reference: {reference}\nSubject: {subject}\n\n{request_text}"
@@ -130,17 +172,51 @@ REGISTRY: dict[str, TemplateDef] = {
             sample={**_COMMON_SAMPLE, "raised_by": "Alex Agent", "request_text": "The printer shows a paper jam error."},
         ),
         TemplateDef(
+            key="requester_changed",
+            label="Ticket now yours (end user changed)",
+            description=(
+                "Sent to the new end user when an agent changes who a ticket is for and ticks \"Email the new end user\". "
+                "Nothing is sent to the previous end user. It carries only the reference and subject: what they may read of the "
+                "ticket is what the portal shows any requester."
+            ),
+            summary="Sent to the new end user when an agent changes who a ticket is for.",
+            body_default=(
+                "IT Support has made you the person this ticket is for.\n\n"
+                "Reference: {reference}\nSubject: {subject}"
+            ),
+            body_placeholders={**_COMMON},
+            sample={**_COMMON_SAMPLE},
+        ),
+        TemplateDef(
             key="acknowledgement",
             label="Acknowledgement",
             description=(
-                "Sent once to the person who emails IT, when their email opens a ticket; the same words are the bot's answer when a "
+                "Sent once to the person who emails IT, when their email opens a ticket, copying the colleagues and forwarder who were on that email; the same words are the bot's answer when a "
                 "message in Teams opens one. It is only a receipt: "
                 "keep it free of ticket content, a queue position or a promised time (an emailed ticket has no "
                 "priority until it is triaged). It goes out under the ticket's own subject."
             ),
-            body_default="Your issue has been logged as {reference} with IT. We'll be in touch.",
+            summary="Sent once to the person who emails IT, when their email opens a ticket.",
+            body_default="This issue has been logged as {reference} with IT. We'll be in touch.",
             body_placeholders={"reference": _COMMON["reference"], "ticket_number": _COMMON["ticket_number"]},
             sample={"reference": "INC-1042", "ticket_number": "1042"},
+        ),
+        TemplateDef(
+            key="forward_already_logged",
+            label="Forward already logged",
+            description=(
+                "Sent to someone who forwarded an email to IT with nothing typed above it, when that same email was already an open "
+                "ticket: their forward joined it and they now follow it. {reference} and {subject} are that ticket's. It goes out "
+                "under the ticket's own subject, so a reply finds the ticket, and counts towards the automatic email limit. "
+                "The switch is under Admin > Settings (Mail)."
+            ),
+            summary="Sent to someone who forwarded an email that was already a ticket.",
+            body_default=(
+                "This was already logged as {reference} ({subject}). You now follow it. "
+                "Reply to this email to add to it."
+            ),
+            body_placeholders=_COMMON,
+            sample=_COMMON_SAMPLE,
         ),
         TemplateDef(
             key="split_notice",
@@ -155,6 +231,7 @@ REGISTRY: dict[str, TemplateDef] = {
             subject_default="[{reference}] {subject}",
             subject_placeholders=_COMMON,
             subject_required=("reference",),
+            summary="Sent to the requester when an agent splits their ticket.",
             body_default=(
                 "Your request {reference} ({subject}) covered more than one issue, so we have split it into separate tickets "
                 "so that each can be dealt with on its own:\n\n{new_tickets}\n\n"
@@ -171,6 +248,37 @@ REGISTRY: dict[str, TemplateDef] = {
             },
         ),
         TemplateDef(
+            key="merge_notice",
+            label="Merge notice",
+            description=(
+                "Sent to the requester of each merged ticket when an agent merges it into another (once per person, even when "
+                "two of their tickets were merged). It goes out even before the ticket is triaged, and says only that the request was "
+                "merged and which ticket it is now handled on. {reference} and {subject} are the merged ticket's; {survivor_reference} "
+                "and {survivor_subject} are the ticket that was kept. The switch is under Admin > Settings (Mail). "
+                "The subject must keep {reference}, so a reply finds its ticket."
+            ),
+            subject_default="[{reference}] {subject}",
+            subject_placeholders=_COMMON,
+            subject_required=("reference",),
+            summary="Sent to the requester of each ticket an agent merges into another.",
+            body_default=(
+                "Your request {reference} ({subject}) is the same issue as {survivor_reference} ({survivor_subject}), which IT Support is "
+                "already working on, so we have merged the two.\n\n"
+                "You do not need to do anything. Reply to this email to add to {survivor_reference}; your reply will reach the same people."
+            ),
+            body_placeholders={
+                **_COMMON,
+                "survivor_reference": "the reference of the ticket it was merged into",
+                "survivor_subject": "that ticket's subject",
+            },
+            required=("survivor_reference",),
+            sample={
+                **_COMMON_SAMPLE,
+                "survivor_reference": "INC-1030",
+                "survivor_subject": "Printer on floor 2 jams on every print",
+            },
+        ),
+        TemplateDef(
             key="follower_update",
             label="Follower update",
             description=(
@@ -178,6 +286,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "that someone emailed or commented on a ticket. It goes out under the ticket's own subject, so a reply "
                 "still finds the ticket."
             ),
+            summary="Sent to each follower when a ticket they follow is updated.",
             body_default=(
                 "{sender} has added an update to {reference} ({subject}):\n\n{message_text}\n\n"
                 "You are receiving this because you follow this ticket. Reply to this email to add to it."
@@ -197,6 +306,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "Sent to the requester, copying the followers, when an agent resolves a ticket. It goes out under the "
                 "ticket's own subject, so a reply still finds the ticket."
             ),
+            summary="Sent to the requester when an agent resolves a ticket.",
             body_default=(
                 "Your ticket {reference} has been resolved.\n\n"
                 "What was done:\n{resolution_notes}\n\n"
@@ -228,6 +338,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "ticket linked to this one. A ticket that was resolved first, then closed, gets no closed email: "
                 "it already had the resolution email."
             ),
+            summary="Sent to the requester when an agent closes a ticket that was not resolved first.",
             body_default=(
                 "Your ticket {reference} has been closed.\n\n"
                 "Why it was closed:\n{closing_notes}\n\n"
@@ -254,6 +365,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "of days set under Settings. It goes out under the ticket's own subject, so a reply finds the ticket "
                 "and cancels the chase. If there is still no reply, the ticket is then resolved automatically."
             ),
+            summary="Sent when a ticket has waited on the requester with no reply.",
             body_default=(
                 "We are waiting to hear back from you about {reference} ({subject}). Is this still an issue?\n\n"
                 "Let us know. If we do not hear from you in the next {days} days, "
@@ -263,12 +375,31 @@ REGISTRY: dict[str, TemplateDef] = {
             sample={**_COMMON_SAMPLE, "days": "3"},
         ),
         TemplateDef(
+            key="mailbox_reply_notice",
+            label="Reply to a finished mailbox request",
+            description=(
+                "Sent once to the requester when they reply by email to a request that has finished and changed a mailbox "
+                "(forwarding, Full access, Send As). Such a request is not reopened by a reply, so this tells them to make a "
+                "new request. It goes out under the ticket's own subject, so it threads with the rest, and never twice for "
+                "the same ticket. A thank-you reply (see Thanks rules) gets nothing. {link} is the portal's new-request form "
+                "with their request filled in again."
+            ),
+            summary="Sent when someone replies to a mailbox request that has finished.",
+            body_default=(
+                "This request has finished, so your reply did not reopen it. To set it up again, make a new request: {link}"
+            ),
+            body_placeholders={**_COMMON, "link": "the link to make a new request (the form is filled in from this one)"},
+            required=("link",),
+            sample={**_COMMON_SAMPLE, "link": "https://tickets.example.org/portal/new?again=1042"},
+        ),
+        TemplateDef(
             key="auto_resolve_note",
             label="Automatic resolution note",
             description=(
                 "The resolution notes written on a ticket that is resolved automatically (no agent resolved it). "
                 "They then go into the resolution email like an agent's notes."
             ),
+            summary="The resolution notes on a ticket that is resolved automatically.",
             body_default=(
                 "No reply was received after {days} days, so this ticket has been resolved automatically."
             ),
@@ -281,6 +412,7 @@ REGISTRY: dict[str, TemplateDef] = {
             description="Sent to each approver of a service request. The link is made when the email is sent.",
             subject_default="[{reference}] Approval needed: {subject}",
             subject_placeholders=_COMMON,
+            summary="Sent to each approver of a service request.",
             body_default=(
                 "{requester_email} has asked for something that needs your approval.\n\n"
                 "Reference: {reference}\nSubject: {subject}\n\n{request_block}\n\n{link}\n\n"
@@ -313,6 +445,7 @@ REGISTRY: dict[str, TemplateDef] = {
             ),
             subject_default="[{reference}] Reminder, approval needed: {subject}",
             subject_placeholders=_COMMON,
+            summary="Sent to an approver who has not answered.",
             body_default=(
                 "This is a reminder: {requester_email} asked for something that still needs your approval "
                 "({days_waiting} days ago).\n\n"
@@ -348,6 +481,7 @@ REGISTRY: dict[str, TemplateDef] = {
             ),
             subject_default="[{reference}] Approval overdue: {subject}",
             subject_placeholders=_COMMON,
+            summary="Sent to each super admin when a request has waited too long for its approvers.",
             body_default=(
                 "{reference} ({subject}) has waited {days_waiting} days for approval. {unanswered} approver(s) "
                 "have not answered.\n\nYou can chase the approvers or waive the approval on the ticket: {ticket_link}"
@@ -370,6 +504,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "no reference."
             ),
             subject_default="Outage mode has ended: set a new emergency password",
+            summary="Sent to agents whose emergency password was used, when outage mode ends.",
             body_default=(
                 "Hello {name},\n\nOutage mode has ended. The emergency password you used during it has been "
                 "cleared and you have been signed out of any emergency session.\n\n"
@@ -388,6 +523,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "about no ticket, so it has no reference."
             ),
             subject_default="Your code to link this address",
+            summary="Sent to a second address when someone asks to link it to their account.",
             body_default=(
                 "Hello,\n\n{name} asked to link this email address to their account in the IT support system.\n\n"
                 "The code is: {code}\n\nIt works for {minutes} minutes. If this was not you or anyone you know, ignore this "
@@ -405,6 +541,7 @@ REGISTRY: dict[str, TemplateDef] = {
             description="Sent to each approver who had not answered when the requester withdrew the request.",
             subject_default="[{reference}] Withdrawn: {subject}",
             subject_placeholders=_COMMON,
+            summary="Sent to each approver who had not answered when the request was withdrawn.",
             body_default=(
                 "{requester_email} has withdrawn the request {reference} ({subject}).\n\n"
                 "You do not need to answer it, and any link to approve or decline it no longer does anything."
@@ -423,6 +560,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "lets replies find the ticket. {conversation} holds the thread (or only the original request) with internal "
                 "notes marked as such; ticket events are never sent."
             ),
+            summary="Sent to the support partner when a ticket is sent to them.",
             body_default=(
                 "End user: {end_user}\nRequested by: {requested_by}\n\n"
                 "Reference: {reference}\nSubject: {subject}\nPriority: {priority}\nSLA: {sla_due}\nCategory: {category}\n"
@@ -434,7 +572,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "end_user": "the requester's name and email address",
                 "requested_by": "the agent who sent it, or the automatic handoff",
                 "priority": "the ticket's priority (P1 to P4, or not set)",
-                "sla_due": "when the first response and the resolution are due",
+                "sla_due": "when the first response and the resolution are due (a problem says its next review day instead of a resolution)",
                 "category": "the ticket's category",
                 "reason": "why it is being sent",
                 "conversation": "the thread, or only the original request, as the agent chose (the automatic handoff sends the thread)",
@@ -461,6 +599,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "from them, so they can stop work. It goes out under the ticket's own subject, the same as the handoff, so "
                 "their system files it on their ticket. {msp_ticket_text} is their own ticket number when we know it."
             ),
+            summary="Sent to the support partner when a ticket with them is resolved, closed or taken back.",
             body_default=(
                 "{reference}{msp_ticket_text}: {outcome}, no action needed.\n\n"
                 "Please close it on your side and do not contact the end user about it. If work has already been done, "
@@ -469,10 +608,10 @@ REGISTRY: dict[str, TemplateDef] = {
             body_placeholders={
                 **_COMMON,
                 "outcome": "what IT did: resolved by IT, closed by IT or taken back by IT",
-                "msp_ticket_text": "the MSP's own ticket number, worded ' (MSP ticket #7000237)' (empty if not known)",
+                "msp_ticket_text": "the MSP's own ticket number, worded ' (MSP ticket 7000237)' (empty if not known)",
             },
             required=("outcome",),
-            sample={**_COMMON_SAMPLE, "outcome": "resolved by IT", "msp_ticket_text": " (MSP ticket #7000237)"},
+            sample={**_COMMON_SAMPLE, "outcome": "resolved by IT", "msp_ticket_text": " (MSP ticket 7000237)"},
         ),
         TemplateDef(
             key="msp_forward",
@@ -483,6 +622,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "{msp_message} is the partner's own new text. It goes out under the ticket's own subject, so the user's "
                 "reply finds the ticket."
             ),
+            summary="Sent to the user when the support partner replied and left them off the email.",
             body_default=(
                 "Our support partner ({msp_name}) replied about your ticket {reference} without copying you, so we are "
                 "passing it on:\n\n{msp_message}\n\n{attachments}\n\n"
@@ -533,6 +673,7 @@ REGISTRY: dict[str, TemplateDef] = {
             key="approval_waived",
             label="Notice: approval waived",
             description="Told to the requester when a super admin lets a request through without the remaining approvals.",
+            summary="Told to the requester when a super admin lets a request through.",
             body_default="Your request is going ahead: IT has let it through without waiting for further approval.",
             body_placeholders=dict(_COMMON),
             sample=dict(_COMMON_SAMPLE),
@@ -543,20 +684,21 @@ REGISTRY: dict[str, TemplateDef] = {
             description=(
                 "Sent to the person whose mailbox was changed when a scheduled mailbox change (mail forwarding, Full access or "
                 "Send As) has been made. It goes under the request's own subject. {change} is the sentence for the kind of change "
-                "(for forwarding: 'Mail sent to you is now going to Jane Smith as well'); {copy_text} says whether a copy of "
-                "forwarded mail stays in the mailbox (empty for the other kinds); {link} opens the request, where they can stop "
+                "(for forwarding: 'Mail sent to you is now going to Jane Smith as well'); {copy_text} says a copy of forwarded mail stays in the mailbox and that a rule whose name starts with IT Support forwarding now appears in their Outlook rules (deleting or turning it off stops the forward; "
+                "empty for the other kinds); {link} opens the request, where they can stop "
                 "it early."
             ),
+            summary="Sent to the person whose mailbox was changed, when the scheduled change starts.",
             body_default="{change}, until {until}.\n\n{copy_text}\n\nStop it early: {link}",
             body_placeholders={
                 **_COMMON, "change": "what is now in place, as a sentence", "target": "the other person's name",
-                "until": "when it ends, in the owner's time zone", "copy_text": "whether a copy of forwarded mail stays in their mailbox (empty for other kinds)",
+                "until": "when it ends, in the owner's time zone", "copy_text": "that a copy stays in their mailbox and the Outlook rule that now exists (empty for other kinds)",
                 "link": "a link to the request",
             },
             required=("until",),
             sample={
                 **_COMMON_SAMPLE, "change": "Mail sent to you is now going to Jane Smith as well", "target": "Jane Smith",
-                "until": "12 Jan 2027 17:00 GMT", "copy_text": "A copy stays in your mailbox.",
+                "until": "12 Jan 2027 17:00 GMT", "copy_text": "A copy stays in your mailbox. A rule whose name starts with \"IT Support forwarding\" now appears in your Outlook rules; if you delete or turn off this rule, the forwarding stops.",
                 "link": "https://tickets.example/portal/1042",
             },
         ),
@@ -570,6 +712,7 @@ REGISTRY: dict[str, TemplateDef] = {
             ),
             subject_default="Mailbox access from {owner}",
             subject_placeholders={"owner": "the mailbox owner's name"},
+            summary="Sent to the person a scheduled mailbox change was set up for, when it starts.",
             body_default="{change}, until {until}.\n\nThis was set up by {owner}. If you were not expecting it, tell IT Support.",
             body_placeholders={
                 "owner": "the mailbox owner's name", "change": "what is now in place, as a sentence",
@@ -589,6 +732,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "stopped it early). It goes under the request's own subject. {change} is the sentence for the kind of change "
                 "(for forwarding: 'Forwarding your mail to Jane Smith has stopped')."
             ),
+            summary="Sent to the person whose mailbox was changed, when the change has ended.",
             body_default="{change}. Your mailbox is back to how it was.",
             body_placeholders={**_COMMON, "change": "what has stopped, as a sentence", "target": "the other person's name"},
             sample={**_COMMON_SAMPLE, "change": "Forwarding your mail to Jane Smith has stopped", "target": "Jane Smith"},
@@ -599,6 +743,7 @@ REGISTRY: dict[str, TemplateDef] = {
             description="Sent to the person a scheduled mailbox change was set up for when it has stopped. {change} is the sentence for the kind of change.",
             subject_default="Mailbox access from {owner} has ended",
             subject_placeholders={"owner": "the mailbox owner's name"},
+            summary="Sent to the person a mailbox change was set up for, when it has stopped.",
             body_default="{change}.",
             body_placeholders={"owner": "the mailbox owner's name", "change": "what has stopped, as a sentence"},
             sample={"owner": "Alex Doe", "change": "Mail sent to Alex Doe is no longer going to you"},
@@ -611,6 +756,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "says nothing was changed and that IT has the request. It never carries the Exchange error: that stays in the "
                 "internal note. It goes under the request's own subject."
             ),
+            summary="Sent to the person whose mailbox was to change, when the change could not be made.",
             body_default=(
                 "We could not make the change you asked for on the mailbox, so nothing has been changed. "
                 "IT Support has your request {reference} and will be in touch."
@@ -622,6 +768,7 @@ REGISTRY: dict[str, TemplateDef] = {
             key="mailbox_cancelled_requester",
             label="Mailbox change: cancelled by IT (to the mailbox owner)",
             description="Sent to the person whose mailbox was to be changed when an agent cancels the request after it could not be made. It goes under the request's own subject.",
+            summary="Sent to the person whose mailbox was to change, when an agent cancels the request.",
             body_default="Your request {reference} has been cancelled by IT Support. Nothing was changed on the mailbox.",
             body_placeholders=dict(_COMMON),
             sample=dict(_COMMON_SAMPLE),
@@ -636,6 +783,7 @@ REGISTRY: dict[str, TemplateDef] = {
             ),
             subject_default="Mailbox access from {owner}",
             subject_placeholders={"owner": "the mailbox owner's name"},
+            summary="Sent to the person given Full access to a mailbox, once it has been made.",
             body_default=(
                 "{change}, until {until}.\n\nIt can take a short while to appear in Outlook.\n\n"
                 "This was set up by {owner}. If you were not expecting it, tell IT Support."
@@ -658,6 +806,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "access and Send As) could not be made, after the retries. {kind} names the one that failed. It never carries the "
                 "Exchange error. It goes under the request's own subject."
             ),
+            summary="Sent when one of two changes on a mailbox request could not be made.",
             body_default=(
                 "We could not make the {kind} change you asked for on the mailbox, so that part has not been made. Anything else "
                 "on your request is unaffected by this. IT Support has your request {reference} and will be in touch."
@@ -673,53 +822,57 @@ REGISTRY: dict[str, TemplateDef] = {
                 "for two (Full access and Send As) after it could not be made. {kind} names the one cancelled. It goes under the "
                 "request's own subject."
             ),
+            summary="Sent when an agent cancels one of two changes on a mailbox request.",
             body_default="IT Support has cancelled the {kind} part of your request {reference}. Nothing was changed on the mailbox for it.",
             body_placeholders={**_COMMON, "kind": "which change was cancelled (Full access or Send As)"},
             sample={**_COMMON_SAMPLE, "kind": "Send As"},
         ),
         TemplateDef(
-            key="mailbox_started_owner",
-            label="Mailbox change: started, asked for by another person (to the mailbox owner)",
+            key="mailbox_cancelled_by_owner_requester",
+            label="Mailbox change: cancelled by the mailbox owner (to the requester)",
             description=(
-                "Sent to the owner of a mailbox when a request made by SOMEONE ELSE for their mailbox (forwarding, Full access or Send "
-                "As) has been carried out, whoever approved it and whether or not they voted. {change} is the sentence for the kind "
-                "of change; {approved_by} says who approved it. Never sent for a request about the person's own mailbox."
+                "Sent to the requester of a change to someone else's mailbox when the OWNER of that mailbox cancels it before it "
+                "starts, from their page in the portal. {what} says what was cancelled: the whole request, or one part of it. It goes "
+                "under the request's own subject."
             ),
-            subject_default="A change was made to your mailbox",
-            subject_placeholders={},
-            body_default=(
-                "{change}, until {until}.\n\n{copy_text}\n\n{requested_by} asked for this and {approved_by}.\n\n"
-                "If you were not expecting it, tell IT Support."
-            ),
+            summary="Sent to the requester when the mailbox owner cancels a change before it starts.",
+            body_default="{owner}, the owner of the mailbox, has cancelled {what} before it started. Nothing was changed on the mailbox.",
             body_placeholders={
-                "change": "what is now in place, as a sentence", "until": "when it ends, in the mailbox owner's time zone",
-                "copy_text": "whether a copy of forwarded mail stays in their mailbox (empty for other kinds)",
-                "requested_by": "the name of the person who asked", "approved_by": "who approved it, for example 'it was approved by Sam Lee (IT Support)'",
+                **_COMMON, "owner": "the name of the mailbox owner",
+                "what": "what was cancelled, for example 'your request INC-1042' or 'the Send As part of your request INC-1042'",
             },
-            required=("until",),
-            sample={
-                "change": "Mail sent to you is now going to Jane Smith as well", "until": "12 Jan 2027 17:00 GMT",
-                "copy_text": "A copy stays in your mailbox.", "requested_by": "Jane Smith",
-                "approved_by": "it was approved by Sam Lee (IT Support)",
-            },
+            sample={**_COMMON_SAMPLE, "owner": "Sam Lee", "what": "your request INC-1042"},
         ),
         TemplateDef(
-            key="mailbox_stopped_owner",
-            label="Mailbox change: stopped, asked for by another person (to the mailbox owner)",
+            key="mailbox_setup_owner",
+            label="Mailbox changes: set up, asked for by another person (to the mailbox owner)",
             description=(
-                "Sent to the owner of a mailbox when a change that someone else asked for on their mailbox has stopped. {change} is the "
-                "sentence for the kind of change; {approved_by} says who approved it. Never sent for a request about the person's own mailbox."
+                "Sent ONCE to the owner of a mailbox when changes that SOMEONE ELSE asked for on their mailbox (forwarding, Full access "
+                "or Send As) are set up: after an approval, or when an agent sets them up from a ticket. {changes} lists every change "
+                "(the person, what they get and when it starts and ends); {approved_by} says who approved it; {stop_link} is the owner's page "
+                "in the portal where they can Stop now or Cancel a change (or they can ask IT Support). The owner gets no email "
+                "when each change starts or ends; the people given access do. Never sent for a request about the person's own mailbox: "
+                "that person asked for it themselves and was told by the acknowledgement."
             ),
-            subject_default="A change to your mailbox has ended",
+            subject_default="Changes have been set up on your mailbox",
             subject_placeholders={},
-            body_default="{change}. Your mailbox is back to how it was.\n\n{requested_by} had asked for it and {approved_by}.",
+            summary="Sent once to a mailbox owner when changes someone else asked for are made.",
+            body_default=(
+                "These changes have been set up on your mailbox:\n\n{changes}\n\n{requested_by} asked for this and {approved_by}.\n\n"
+                "Each person is told by email when their change starts and ends.\n\n"
+                "To stop a change before it ends, open {stop_link} and choose Stop now (or Cancel, if it has not started yet), or ask IT "
+                "Support to stop it. If you were not expecting this, tell IT Support."
+            ),
             body_placeholders={
-                "change": "what has stopped, as a sentence", "requested_by": "the name of the person who asked",
-                "approved_by": "who approved it, for example 'it was approved by Sam Lee (IT Support)'",
+                "changes": "one line for each change: the person, what they get, and when it starts and ends, in the owner's time zone",
+                "requested_by": "the name of the person who asked", "approved_by": "who approved it, for example 'it was approved by Sam Lee (IT Support)'",
+                "stop_link": "the owner's page in the portal where they can stop or cancel a change on their own mailbox",
             },
+            required=("changes",),
             sample={
-                "change": "Forwarding your mail to Jane Smith has stopped", "requested_by": "Jane Smith",
-                "approved_by": "it was approved by Sam Lee (IT Support)",
+                "changes": "- Hodhan Ali: Full access, from 7 Dec 2026 09:00 until 8 Dec 2026 17:00 GMT\n- Andy Lee: Full access, from 9 Dec 2026 09:00 until 9 Dec 2026 17:00 GMT",
+                "requested_by": "Jane Smith", "approved_by": "it was approved by Sam Lee (IT Support)",
+                "stop_link": "https://tickets.example.com/portal/mailbox-access",
             },
         ),
         TemplateDef(
@@ -729,6 +882,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "Sent to the requester of a change to someone else's mailbox when it was approved only after its end time had passed, "
                 "so it was not made. It goes under the request's own subject."
             ),
+            summary="Sent to the requester when a change was approved after its end time.",
             body_default=(
                 "Your request {reference} was approved too late: the end time you chose had already passed, so nothing was "
                 "changed. Please make a new request if you still need it."
@@ -743,6 +897,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "Not an email: the text of the privacy page at /legal/privacy, which the Teams app's manifest points at. Blank "
                 "lines separate paragraphs; plain text only. No placeholders. Until it is written it says so."
             ),
+            summary="Not an email: the text of the privacy page.",
             body_default='This privacy page has not been written yet. Until it is, ask IT Support how your data is used when you use the IT Support Teams app.',
             body_placeholders={},
             sample={},
@@ -754,6 +909,7 @@ REGISTRY: dict[str, TemplateDef] = {
                 "Not an email: the text of the terms page at /legal/terms, which the Teams app's manifest points at. Blank "
                 "lines separate paragraphs; plain text only. No placeholders. Until it is written it says so."
             ),
+            summary="Not an email: the text of the terms page.",
             body_default='These terms of use have not been written yet. Until they are, ask IT Support how the IT Support Teams app may be used.',
             body_placeholders={},
             sample={},
@@ -771,16 +927,17 @@ AUDIENCES: tuple[tuple[str, str, str], ...] = (
     ("legal", "Legal pages", "Not emails: the Teams app's privacy and terms pages."),
 )
 AUDIENCE_OF: dict[str, str] = {
-    "raised_for": "requester", "acknowledgement": "requester", "split_notice": "requester", "follower_update": "requester", "resolution": "requester",
-    "closed": "requester", "chase": "requester", "auto_resolve_note": "requester", "link_code": "requester",
+    "raised_for": "requester", "requester_changed": "requester", "acknowledgement": "requester", "forward_already_logged": "requester", "split_notice": "requester", "merge_notice": "requester", "follower_update": "requester", "resolution": "requester",
+    "closed": "requester", "chase": "requester", "auto_resolve_note": "requester", "mailbox_reply_notice": "requester", "link_code": "requester",
     "msp_forward": "requester", "msp_sent_notice": "requester", "approval_approved": "requester",
     "approval_declined": "requester", "approval_waived": "requester",
     "mailbox_started_requester": "requester", "mailbox_started_target": "requester", "mailbox_stopped_requester": "requester",
     "mailbox_stopped_target": "requester", "mailbox_could_not_start_requester": "requester", "mailbox_cancelled_requester": "requester",
     "mailbox_full_access_started_target": "requester", "mailbox_part_could_not_start_requester": "requester",
-    "mailbox_part_cancelled_requester": "requester", "mailbox_started_owner": "requester", "mailbox_stopped_owner": "requester",
+    "mailbox_part_cancelled_requester": "requester", "mailbox_setup_owner": "requester", "mailbox_cancelled_by_owner_requester": "requester",
     "mailbox_expired_requester": "requester",
     "header_agent": "requester", "header_automatic": "requester", "header_reply": "requester",
+    "agent_signature": "agent",
     "approval_request": "agent", "approval_reminder": "agent", "approval_withdrawn": "agent",
     "emergency_password_reset": "agent", "msp_handoff": "agent", "msp_no_longer_needed": "agent",
     "approval_overdue": "admin",

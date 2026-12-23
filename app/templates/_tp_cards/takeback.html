@@ -1,0 +1,5 @@
+  <form class="tp-form" hx-post="/tickets/{{ ticket.number }}/take-back-from-msp/preview" hx-target="#take-back-preview" hx-swap="innerHTML">
+    <p class="note">Moves the ticket to In progress (or Open if nobody is assigned). You can tell the MSP it is no longer needed.</p>
+    <button type="submit" class="btn">Preview</button>
+  </form>
+  <div id="take-back-preview"></div>

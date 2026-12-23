@@ -142,10 +142,10 @@ def test_a_refused_email_send_shows_in_the_email_card_with_the_text_kept(client,
     response = client.post(
         f"/tickets/{ticket.number}/email", data={"body": "Hello there", "draft": "gone"}, headers=HTMX if htmx else {},
     )
-    assert "no longer held" in in_card(response, "Email the requester", htmx)
+    assert "no longer held" in in_card(response, "Reply to the requester", htmx)
     assert "Hello there</textarea>" in response.text and 'name="draft"' not in response.text
     empty = client.post(f"/tickets/{ticket.number}/email", data={"body": " "}, headers=HTMX if htmx else {})
-    assert in_card(empty, "Email the requester", htmx) == "Write the email first"
+    assert in_card(empty, "Reply to the requester", htmx) == "Write the email first"
 
 
 @pytest.mark.parametrize("htmx", [False, True])

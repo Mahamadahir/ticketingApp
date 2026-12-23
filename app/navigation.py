@@ -106,6 +106,7 @@ ADMIN_GROUPS: tuple[tuple[str, tuple[AdminPage, ...]], ...] = (
         AdminPage("email-templates", "Email templates", "/admin/email-templates"),
         AdminPage("never-follow", "Never follow", "/admin/never-follow"),
         AdminPage("thanks-rules", "Thanks rules", "/admin/thanks-rules"),
+        AdminPage("treat-as-empty", "Treat as empty", "/admin/treat-as-empty"),
         AdminPage("mail-intake", "Mail intake", "/admin/mail-intake"),
         AdminPage("outbound-mail", "Outbound mail", "/admin/outbound-mail"),
     )),
@@ -118,6 +119,7 @@ ADMIN_GROUPS: tuple[tuple[str, tuple[AdminPage, ...]], ...] = (
     ("Logs", (
         AdminPage("audit-log", "Audit log", "/admin/audit-log"),
         AdminPage("activity-log", "Activity log", "/admin/activity-log"),
+        AdminPage("job-runs", "Job runs", "/admin/job-runs"),
         AdminPage("feedback", "Feedback", "/admin/feedback"),
     )),
 )

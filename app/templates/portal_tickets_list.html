@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import kind_icon %}
+{% from "_icons.html" import kind_icon with context %}
 {% block title %}My requests{% endblock %}
 {% block content %}
 {# 9D: the portal home. Statuses and the last-update line come from app/messages.py (requester_status, requester_last_update). #}
@@ -13,7 +13,7 @@
   </div>
   <div class="tiles">
     {% for t in tiles %}
-    <a class="tile" href="{{ t.href }}">
+    <a class="tile" href="{{ t.href }}"{% if t.text %} title="{{ t.text }}"{% endif %}>
       {{ kind_icon(t.icon) }}
       <span class="tile-title">{{ t.title }}</span>
       {% if t.text %}<span class="tile-text">{{ t.text }}</span>{% endif %}
@@ -21,6 +21,10 @@
     {% endfor %}
   </div>
 </section>
+
+{% if owner_requests %}
+<p class="note" id="mailbox-access-note" role="status">Someone has asked IT Support for access to your mailbox. <a href="/portal/mailbox-access">See {{ "it" if owner_requests == 1 else "them" }} and stop {{ "it" if owner_requests == 1 else "them" }} if you want to</a>.</p>
+{% endif %}
 
 <section class="home-requests" aria-labelledby="mine">
   <div class="tabs home-tabs">
@@ -50,6 +54,8 @@
         <span class="chip t-{{ row.status.tone }}">{{ row.status.label }}</span>
         {% if row.can_reopen %}
         <form method="post" action="/portal/{{ ticket.number }}/reopen" class="inline-form"><button type="submit" class="btn">Reopen</button></form>
+        {% elif row.new_request_url %}
+        <a class="btn" href="{{ row.new_request_url }}">Make a new request</a>
         {% endif %}
       </div>
     </li>

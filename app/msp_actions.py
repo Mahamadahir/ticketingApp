@@ -34,7 +34,7 @@ from sqlmodel import Session, select
 from app.audit import log_action
 from app.email_templates import render_template, ticket_values
 from app.linking import PARENT_TYPES
-from app.messages import mail_subject, record_notice
+from app.messages import agent_signature, mail_subject, record_notice, with_signature
 from app.models import FINISHED_STATUSES, OutboundEmail, Ticket, TicketEvent, TicketStatus, User
 from app.msp import (
     EVENT_MSP_NOT_TOLD,
@@ -296,8 +296,9 @@ def compose_release(session: Session, ticket: Ticket, outcome: str, actor: User)
         return None  # the MSP they were sent to is told even if the setting was changed since; no MSP set at all, nothing is offered
     number = ticket.msp_ticket_number
     body = render_template(session, "msp_no_longer_needed", {
-        **ticket_values(ticket), "outcome": OUTCOME_TEXT[outcome], "msp_ticket_text": f" (MSP ticket #{number})" if number else "",
+        **ticket_values(ticket), "outcome": OUTCOME_TEXT[outcome], "msp_ticket_text": f" (MSP ticket {number})" if number else "",
     }).body
+    body = with_signature(body, agent_signature(session, actor.display_name, actor.job_title))  # an agent's own email (#400)
     return ReleasePreview(to=address, cc=msp_cc(session, ticket, address, actor), subject=mail_subject(session, ticket), body=body, outcome=outcome)
 
 

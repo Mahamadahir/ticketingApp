@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_people_picker.html" import people_picker %}
 {% block title %}{{ ticket.subject }}{% endblock %}
 {% block content %}
 <div class="rq">
@@ -10,6 +11,16 @@
   <h1>{{ ticket.subject }}</h1>
 </div>
 
+{% if merged_target %}
+<section class="rq-merged" aria-labelledby="rq-merged-h" id="rq-merged">
+  <h2 id="rq-merged-h">We merged this request into {{ merged_target.reference if merged_readable else "another request" }}</h2>
+  <p>It was the same problem as another request that IT Support was already working on, so we are handling them together. You do not need to do anything.{% if merged_readable %} Any reply you send there reaches IT Support.{% else %} Any reply you send here reaches IT Support.{% endif %}</p>
+  {% if merged_readable %}
+  <a class="rq-merged-link" href="/portal/{{ merged_target.number }}"><b>{{ merged_target.reference }} &middot; {{ merged_target.subject }}</b><span class="muted small">Last updated {{ merged_target.updated_at|local_time }}</span></a>
+  <div class="rq-actions"><a class="btn btn-primary" href="/portal/{{ merged_target.number }}">Open {{ merged_target.reference }}</a></div>
+  {% endif %}
+</section>
+{% else %}
 <ol class="rq-steps" aria-label="Progress" style="--steps: {{ steps|length }}">
   {% for step in steps %}
   <li class="rq-step rq-step-{{ step.state }} rq-tone-{{ step.tone }}"{% if step.state == "current" %} aria-current="step"{% endif %}>
@@ -18,7 +29,10 @@
   </li>
   {% endfor %}
 </ol>
+{% endif %}
 {% if approval_rule %}<p class="note">Waiting for approval ({{ approval_rule }}).{% if approval_note %} {{ approval_note }}{% endif %}</p>{% endif %}
+{% if notice %}<p class="note" id="rq-notice" role="alert">{{ notice }}</p>{% endif %}
+{% if mailbox_ended %}<p class="note" id="mailbox-ended" role="status">{{ mailbox_ended }}</p>{% endif %}
 {% if self_approved %}<p class="note">Your own approval was recorded automatically: approvers may approve their own requests of this kind.</p>{% endif %}
 
 <div class="rq-cols">
@@ -32,29 +46,36 @@
       {% for label, value in mailbox.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     </dl>
     <p class="rq-hint">{{ mailbox.line }}</p>
-    {% if mailbox.can_cancel %}
+  </section>
+  {% endfor %}
+  {% set can_cancel_any = mailboxes|selectattr("can_cancel")|list %}
+  {% set can_stop_any = mailboxes|selectattr("can_stop")|list %}
+  {# Cancel and Stop act on the whole request (#397): every change that has not started is cancelled, or every change that is on is stopped, as one action. #}
+  {% if can_cancel_any %}
+  <section class="card rq-card" id="mailbox-cancel">
     <details class="mb-stop">
-      <summary>{{ mailbox.cancel_summary }}</summary>
+      <summary>{{ can_cancel_any[0].cancel_summary if mailboxes|length == 1 else "Cancel this request" }}</summary>
       <form method="post" action="/portal/{{ ticket.number }}/mailbox/cancel">
-        <input type="hidden" name="change_id" value="{{ mailbox.change_id }}" />
-        <p>{{ mailbox.cancel_text }}</p>
+        <p>{{ can_cancel_any[0].cancel_text }}</p>
         <div class="rq-actions"><button type="submit" class="btn btn-danger">Yes, cancel it</button></div>
       </form>
     </details>
-    {% endif %}
-    {% if mailbox.can_stop %}
+  </section>
+  {% endif %}
+  {% if can_stop_any %}
+  <section class="card rq-card" id="mailbox-stop">
     <details class="mb-stop">
-      <summary>{{ mailbox.stop_summary }}</summary>
+      <summary>{{ can_stop_any[0].stop_summary if mailboxes|length == 1 else "Stop this request now" }}</summary>
       <form method="post" action="/portal/{{ ticket.number }}/mailbox/stop">
-        <input type="hidden" name="change_id" value="{{ mailbox.change_id }}" />
-        <p>{{ mailbox.stop_text }}</p>
-        <div class="rq-actions"><button type="submit" class="btn btn-danger">{{ mailbox.stop_button }}</button></div>
+        <p>{{ can_stop_any[0].stop_text if mailboxes|length == 1 else "Stop now? Everything this request has switched on is removed, for everyone on it. IT Support will confirm by email when it has stopped." }}</p>
+        <div class="rq-actions"><button type="submit" class="btn btn-danger">{{ can_stop_any[0].stop_button if mailboxes|length == 1 else "Yes, stop it all" }}</button></div>
       </form>
     </details>
-    {% endif %}
   </section>
-  {% endfor %}
-  {% if can_comment %}
+  {% endif %}
+  {% if merged_target and merged_readable %}
+  {# The conversation goes on the ticket this was merged into (#381). #}
+  {% elif can_comment %}
   <div class="card rq-reply{{ " rq-reply-wanted" if ticket.status.value == "awaiting_user" and is_requester else "" }}">
     <form hx-post="/portal/{{ ticket.number }}/comment" hx-encoding="multipart/form-data" hx-target="main" hx-swap="innerHTML" class="rq-form">
       <label for="reply" class="rq-label">Reply to IT Support</label>
@@ -83,10 +104,10 @@
           <span class="rq-when">{{ message.created_at|local_time }}</span>
         </header>
         {% if about.get(message.id) %}<div class="note">{{ about[message.id] }}</div>{% endif %}
-        <div class="message-body">{{ message.body }}</div>
+        <div class="message-body">{{ email_body(message, row.body) }}</div>
         {% if row.files %}
         <ul class="note rq-files" aria-label="Attachments">
-          {% for file in row.files %}<li><a href="/attachments/{{ file.id }}">{{ file.display_name or file.filename }}</a> ({{ file.size|file_size }})</li>{% endfor %}
+          {% for file in row.files %}<li>{% if opens_in_browser(file) %}<a href="/attachments/{{ file.id }}" hx-boost="false" target="_blank" rel="noopener">{{ file.display_name or file.filename }}</a>{% else %}<a href="/attachments/{{ file.id }}?download=1" hx-boost="false" download>{{ file.display_name or file.filename }}</a>{% endif %} ({{ file.size|file_size }})</li>{% endfor %}
         </ul>
         {% endif %}
       </article>
@@ -131,6 +152,14 @@
   </div>
   {% endif %}
 
+  {% if new_request_url %}
+  <div class="card rq-card rq-form" id="new-request">
+    <h2>Need it again?</h2>
+    <p class="rq-hint">{{ new_request_line }}</p>
+    <p><a class="btn btn-primary" href="{{ new_request_url }}">Make a new request</a></p>
+  </div>
+  {% endif %}
+
   {% if answers %}
   <div class="card rq-card">
     <h2>Your answers</h2>
@@ -170,12 +199,11 @@
       <li>No one else.</li>
       {% endfor %}
     </ul>
-    <form hx-post="/portal/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML" class="rq-form">
-      <label class="field">Copy someone on updates
-        <input type="email" name="email" placeholder="colleague@example.org" required />
-      </label>
+    <form hx-post="/portal/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML" class="rq-form rq-copy">
+      {{ people_picker("pp-copy", "directory_or_address", "email", "Copy someone on updates", oid_name="follower_object_id", required=True, search_url="/portal/people?outside_address=1") }}
       <div class="rq-actions"><button type="submit" class="btn">Copy this person on updates</button></div>
     </form>
+    <script src="{{ static_url('people-picker.js') }}"></script>
   </div>
   {% endif %}
 
@@ -191,9 +219,11 @@
   {% if can_withdraw %}
   <div class="card rq-card">
     <h2>Changed your mind?</h2>
-    <form method="post" action="/portal/{{ ticket.number }}/withdraw" onsubmit="return confirm('Withdraw this request? It will be closed and cannot be reopened.')">
+    <form method="post" action="/portal/{{ ticket.number }}/withdraw" class="rq-withdraw" data-confirm-title="Withdraw this request?" data-confirm-text="It will be closed and cannot be reopened." data-confirm-button="Withdraw">
       <button type="submit" class="btn btn-danger">Withdraw this request</button>
+      <noscript><p class="note">Withdraw this request? It will be closed and cannot be reopened.</p></noscript>
     </form>
+    {% include "_confirm_dialog.html" %}
   </div>
   {% endif %}
 

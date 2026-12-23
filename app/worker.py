@@ -34,7 +34,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlmodel import Session
 
 from app.config import settings, unsafe_setting_errors
-from app.telemetry import start_telemetry
+from app.telemetry import quiet_http_client_logging, start_telemetry
 from app.database import engine
 from app.jobs import JOBS, Job
 from app.scheduled_jobs import SCHEDULED_JOBS, registry_errors
@@ -174,6 +174,7 @@ def install_signal_handlers(scheduler: BlockingScheduler, state: Optional[Worker
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    quiet_http_client_logging()
     start_telemetry()
     errors = unsafe_setting_errors(settings)
     for error in errors:

@@ -14,7 +14,7 @@ so expect a round of fixes on the first `what-if`.
 | `network` | VNet, a subnet for Container Apps, a delegated subnet and private DNS zone for Postgres |
 | `monitoring` | Log Analytics workspace, Application Insights, action group (email) |
 | `registry` | Container registry (Basic); each app identity can pull |
-| `postgres` | PostgreSQL 16 Flexible Server, private access only, point-in-time restore |
+| `postgres` | PostgreSQL 16 Flexible Server, private access only, point-in-time restore; allow-lists the `pg_trgm` extension (`azure.extensions`) that the search indexes need |
 | `storage` | Private blob container `attachments`, no account keys, lifecycle: cool tier after `attachmentsCoolAfterDays` (365), old versions dropped after 90 days |
 | `keyvault` | Key Vault (RBAC) holding the database URL, session secret and other secrets |
 | `container-apps-environment` | VNet-injected environment wired to Log Analytics |
@@ -127,6 +127,9 @@ starts telemetry from it (`app/telemetry.py`; blank means off). The approval lin
 credential in its path, so `/approvals/`, `/feedback/` and `/reopen/` requests are excluded from request telemetry; uvicorn's
 own access log redacts the token (`app/log_redaction.py`). Ingress logs are Azure's own and still
 need checking on staging (docs/build-plan.md checklist).
+`APPLICATIONINSIGHTS_SAMPLING_RATIO` (above 0, at most 1; the Bicep parameter `appInsightsSamplingRatio`, 0.25 on staging, 1.0 in
+production) is the share of traces kept; an out-of-range value stops the app at start-up. Every role also sets the `azure` and
+`httpx` loggers to WARNING (`quiet_http_client_logging`), so the Azure SDK does not log every HTTP call header by header.
 
 **Storage.** `STORAGE_ACCOUNT_NAME` is set on every app, so the app uses Blob Storage with its own
 managed identity (no keys). Only web (downloads, uploads) and worker (mail attachments) hold the
@@ -241,7 +244,11 @@ executions.
 ### Role assignments
 
 The templates give each app identity AcrPull on the registry, Key Vault Secrets
-User on each of its own secrets, and the two Storage Blob roles. Contributor
+User on each of its own secrets, and the two Storage Blob roles. The web app and the worker also get a custom role,
+**Ticketing blob version deleter (`<environment>`)**, holding the single data action
+`Microsoft.Storage/storageAccounts/blobServices/containers/blobs/deleteBlobVersion/action` (`modules/storage.bicep`):
+`AzureBlobStorage.delete` removes a file's old versions, which Storage Blob Data Contributor does not allow. Both the
+definition and its assignment are written only with `assignRoles`. Contributor
 cannot write role assignments, so the workflow deploys with `ASSIGN_ROLES=false`
 (`assignRoles` in the template) and skips them. The person with Owner on the
 group writes them by deploying from their own shell with `ASSIGN_ROLES` unset:
@@ -258,15 +265,42 @@ With `MAILBOX_AUTOMATION_ENABLED=true` there is one more assignment here, **Auto
 Automation account, and one that is not Azure RBAC (the Automation identity's Exchange rights, which need a Global or
 Privileged Role Administrator). Both are described under "Mailbox changes: the Automation account", below.
 
+**The hand-made staging role (7 Dec 2026, issue #462).** Staging already has a role by this name, and an assignment of it
+to the web app and the worker, made by hand. The template uses exactly the same name with a different definition id, so
+deploying over the hand-made role fails with a role name conflict, and its assignments would fail as already existing.
+Before the first `ASSIGN_ROLES=true` deploy that includes this change, delete both assignments (web and worker) and
+then the role (a role in use cannot be deleted). Staging only; production never had one.
+
+```powershell
+$sub = az account show --query id -o tsv
+$sa = az storage account list -g rg-ticketing-staging --query "[0].id" -o tsv
+$worker = az identity list -g rg-ticketing-staging --query "[?ends_with(name,'-worker')].principalId | [0]" -o tsv
+$web = az identity list -g rg-ticketing-staging --query "[?ends_with(name,'-web')].principalId | [0]" -o tsv
+az role assignment delete --assignee $worker --role "Ticketing blob version deleter (staging)" --scope $sa
+az role assignment delete --assignee $web --role "Ticketing blob version deleter (staging)" --scope $sa
+az role definition delete --name "Ticketing blob version deleter (staging)" --scope /subscriptions/$sub/resourceGroups/rg-ticketing-staging
+```
+
+(The hand-made role's id is `c5eed4fb-004c-49bf-b149-7fce298cc15c`; `--name` accepts it too.) Until the deploy runs, the
+web app and the worker cannot delete old versions and `blob-cleanup` fails and retries hourly, so deploy straight after. A deterministic
+id that imports the hand-made definition was rejected: the hand-made assignment has a random id and would still
+conflict, the staging id cannot be written into a template production shares, and an import cannot be shown to work
+without deploying.
+
 To hand this to the pipeline instead, grant its identity **Role Based Access
 Control Administrator** on the group, restricted with the condition "Allow user
 to only assign selected roles to selected principals" to AcrPull, AcrPush, Key
-Vault Secrets User, Storage Blob Data Contributor and Storage Blob Delegator (plus Automation Job Operator once the mailbox
+Vault Secrets User, Storage Blob Data Contributor, Storage Blob Delegator and the custom Ticketing blob version
+deleter role (the condition can only name a role that exists, so the first deploy that creates the definition is the
+Owner's, and its id is added to the condition afterwards). **The pipeline route does not cover the role definition itself:** every `ASSIGN_ROLES=true` deploy writes `Microsoft.Authorization/roleDefinitions`, which Role Based Access Control Administrator cannot do (its actions are `roleAssignments/write` and `delete`, `*/read` and `Microsoft.Support/*`, with no
+`roleDefinitions/write`; see [Microsoft's built-in roles](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#role-based-access-control-administrator)). So either keep `ASSIGN_ROLES=true` deploys with Owner, or give the pipeline a second grant that can write role definitions on the group (plus Automation Job Operator once the mailbox
 switch is on; so it cannot grant itself Owner), then set the `ASSIGN_ROLES` variable to `true`
 in the GitHub Environment. An Owner grant made with the portal's default
 condition cannot give out that role; the subscription's Owner has to.
 
 ## Teams and out-of-office (phase 2)
+
+Step by step setup and a testing checklist for all of Teams: `docs/teams-setup.md`.
 
 Four switches, all off unless set to `true` (environment variables in your shell,
 or GitHub Environment variables for the workflow; `infra/*.bicepparam` reads them):
@@ -312,6 +346,8 @@ read, docs/plan.md security item 4), so decide the scoping first. Without the co
 
 ## Teams bot (phase 8)
 
+Step by step setup, the app package and a testing checklist: `docs/teams-setup.md`.
+
 Switch: `TEAMS_BOT_ENABLED=true` (off by default; with it off nothing about the bot is created and the route answers 404).
 It needs the public app (`DEPLOY_PUBLIC_APP=true`), which serves `POST /api/teams/messages`, and the worker for messages to
 people (later phases). The template makes the **Azure Bot** (F0, single tenant) with the Teams channel on and the messaging
@@ -332,8 +368,40 @@ Build the Teams app package with the application id (`python teams-app/build_pac
 default to `<base>/legal/privacy`, `<base>/legal/terms` and `<base>/portal`, and each can be set by hand), upload it in the Teams
 admin center (Manage apps) and install it for a test user. An app installed for people by an admin setup policy cannot be
 uninstalled by them (Microsoft's documentation); if someone removes it themselves, the next message to them is refused with a 403
-or 404 and the bot falls back to the channel mention, where that is switched on. The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
+or 404 and the bot falls back to the channel mention, where that is switched on. **Files sent to the bot (#540).** Microsoft Learn ("Send and receive files", "Authenticate bot file requests"): the bot's token for a
+file download must come from a managed identity, certificate or federated credential; a client secret is not supported for file
+tokens (HTTP 401 from 1 March 2027). So with `clientSecret` the bot cannot download files once that date passes (until then it uses
+the `tempauth` parameter on the address) and answers that the file was not kept; use `managedIdentity` for files. The package also
+needs the RSC permission `File.ReadSelected.User` from 15 January 2027 (`build_package.py --file-permission`; Teams refuses it
+before that date). See `docs/teams-setup.md`.
+The deploy workflow refuses the switch on without the public app, or `clientSecret` without its id
 and secret.
+
+### Directory reads for Log as ticket (by hand)
+
+Log as ticket looks up an author who has never signed in by their Entra object id. The Teams bot runs on the public app, which
+holds no Graph secret, so with `TEAMS_BOT_ENABLED=true` the Bicep sets `GRAPH_DIRECTORY_IDENTITY=managedIdentity` on the **public
+app only**. Directory reads (`get_user` and `search_users`, nothing else) then use the public app's user-assigned identity
+(`id-ticketing-<env>-public`, the app's `AZURE_CLIENT_ID`). Mail, subscriptions and every other Graph call still need the secret
+and stay off on the public app. No secret is added.
+
+The identity needs the Microsoft Graph **application** permission `User.Read.All` and nothing else. The Deploy workflow's identity
+cannot grant Graph app roles, so an Entra admin who can (Privileged Role Administrator or Global Administrator) makes the grant by
+hand, once per environment:
+
+```powershell
+$mi    = az identity show -g rg-ticketing-staging -n id-ticketing-staging-public --query principalId -o tsv
+$graph = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query id -o tsv
+$role  = az ad sp show --id 00000003-0000-0000-c000-000000000000 --query "appRoles[?value=='User.Read.All'].id | [0]" -o tsv
+@{ principalId = $mi; resourceId = $graph; appRoleId = $role } | ConvertTo-Json | Set-Content grant.json
+az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$mi/appRoleAssignments" --body "@grant.json" --headers "Content-Type=application/json"
+```
+
+A token issued before the grant carries no Graph roles and Azure may keep serving it for up to about 24 hours. The app drops its cached token on a 403 and asks once more, but that is best effort: after making the grant, **restart the public app's revision** so it asks for a new token (unproved until staging).
+
+Until it is made, Log as ticket answers "I could not look the author up in the directory just now" for anyone with no account, and
+the public app's log says the identity is probably missing the `User.Read.All` grant. Outside development the app never falls back
+to its local stand-in directory: with no secret and no managed-identity mode, the directory is simply unavailable.
 
 ## Mailbox changes: the Automation account
 

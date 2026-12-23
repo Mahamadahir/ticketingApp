@@ -77,9 +77,9 @@ def test_an_assigned_open_ticket_offers_the_working_actions(client, db_session):
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket)
 
-    assert bar_buttons(html) == ["Email user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]  # nobody holds it yet
+    assert bar_buttons(html) == ["Reply to user", "Add note", "Assign to me", "Assign", "Escalate", "Send to MSP", "Link", "Split", "Resolve"]  # nobody holds it yet
     assert 'id="triage-form"' not in html
-    assert menu_items(html) == ["Close"]  # Backdate only for a ticket an agent raised for someone
+    assert menu_items(html) == ["Merge into...", "Close"]  # Backdate only for a ticket an agent raised for someone
     assert "Take back from MSP" not in menu_items(html) and "Reopen" not in bar_buttons(html)
 
 
@@ -89,8 +89,28 @@ def test_a_ticket_with_the_msp_offers_take_back_and_shows_the_msp_card(client, d
     html = page(client, ticket)
 
     assert "Take back" in bar_buttons(html) and "Send to MSP" not in bar_buttons(html)
-    assert 'id="msp-heading"' in html and "MSP ticket #MSP-4821" in html
+    assert 'id="msp-heading"' in html and "With the MSP as ticket <strong>MSP-4821</strong>" in html
     assert "With MSP" in html.split('class="tp-meta"')[1].split("</div>")[0]
+
+
+def msp_status_line(html):
+    return re.search(r'<p class="msp-status">(.*?)</p>', html, re.S).group(1)
+
+
+def test_the_msp_card_has_one_status_line_with_or_without_the_msp_number_and_after_take_back(client, db_session):
+    ticket, _ = triaged_ticket(client, db_session)
+    save(db_session, ticket, status=TicketStatus.WITH_MSP)
+    html = page(client, ticket)
+    assert msp_status_line(html) == "With the MSP" and html.count('class="msp-status"') == 1
+
+    save(db_session, ticket, msp_ticket_number="MSP-4821")
+    html = page(client, ticket)
+    assert msp_status_line(html) == "With the MSP as ticket <strong>MSP-4821</strong>" and html.count('class="msp-status"') == 1
+
+    save(db_session, ticket, status=TicketStatus.IN_PROGRESS)  # taken back: the number stays
+    html = page(client, ticket)
+    assert msp_status_line(html) == "MSP ticket <strong>MSP-4821</strong>" and html.count('class="msp-status"') == 1
+    assert 'style="' not in html.split('id="msp-heading"')[1].split("</section>")[0]
 
 
 def test_a_linked_ticket_offers_unlink_in_the_linked_card_and_no_link_chip(client, db_session):
@@ -167,7 +187,7 @@ def test_the_more_button_is_a_disclosure_the_keyboard_can_open_and_the_old_menu_
     # A <details> with a <summary> is focusable and opens with Enter or Space, with no script; its items are links to a card.
     assert re.search(r'<details class="tp-more">\s*<summary class="btn icon-btn" aria-label="More actions">', html)
     assert "More actions</summary>" not in html and "tp-panel" not in html and "tp-action" not in html
-    assert len(menu_items(html)) == 1
+    assert len(menu_items(html)) == 2  # Merge into... and Close
 
 
 # ---- The composer cards -----------------------------------------------------------------------------------------
@@ -181,7 +201,7 @@ def test_the_email_card_has_the_email_form_and_the_note_card_the_note_form(clien
     assert 'data-compose="email"' in email and 'data-compose="note"' not in email
     assert f'hx-post="/tickets/{ticket.number}/email/preview"' in email and 'name="next_status"' in email
     assert 'id="email-body"' in email and 'id="email-preview"' in email
-    assert "Goes to me@example.com and is copied to 0 followers." in email and "Preview message</button>" in email
+    assert "Goes to me@example.com by email and is copied to 0 followers." in email and "Preview message</button>" in email
     assert 'data-compose="note"' in note and f'hx-post="/tickets/{ticket.number}/note"' in note
     assert "Only agents can see internal notes." in note and "Add note</button>" in note and 'name="next_status"' in note
 
@@ -193,7 +213,7 @@ def test_the_email_card_of_an_untriaged_ticket_is_not_offered_and_the_note_card_
     email = client.get(f"/tickets/{ticket.number}?action=email").text
     note = client.get(f"/tickets/{ticket.number}?action=note").text
 
-    assert 'id="tp-card-title"' not in email  # Email user is not offered before triage (the chip is gone too)
+    assert 'id="tp-card-title"' not in email  # Reply to user is not offered before triage (the chip is gone too)
     assert f'hx-post="/tickets/{ticket.number}/email/preview"' not in email
     assert f'hx-post="/tickets/{ticket.number}/note"' in note
 
@@ -240,7 +260,7 @@ def test_the_files_that_came_with_a_message_are_listed_on_it_including_pasted_pi
     attachment = db_session.exec(select(Attachment)).first()
     html = page(client, ticket)
 
-    assert f'<a href="/attachments/{attachment.id}">error.png</a>' in html and "(2.0 KB)" in html
+    assert f'<a href="/attachments/{attachment.id}" hx-boost="false" target="_blank" rel="noopener">error.png</a>' in html and "(2.0 KB)" not in html and "2.0 KB</span>" in html
     assert "pasted-screenshot.png" in html  # a picture kept from the body is evidence too (tiny signature logos are never stored)
 
 
@@ -265,7 +285,7 @@ def test_the_service_level_rows_use_the_queues_wording():
     assert row(late) == [("First response", "red", "Missed · 4h 0m"), ("Resolution", "red", "Breached 1h 20m ago")]
     waiting = clocked(first_responded_at=NOW, first_response_due_at=NOW, resolution_due_at=NOW + timedelta(hours=3),
                       sla_paused_at=NOW - timedelta(hours=1))
-    assert row(waiting)[1] == ("Resolution", "blue", "Paused · waiting on requester")
+    assert row(waiting)[1] == ("Resolution", "blue", "Paused")  # the reason is the chip's title and the Status row
     near = clocked(first_responded_at=NOW, first_response_due_at=NOW, resolution_due_at=NOW + timedelta(minutes=30))
     assert row(near)[1] == ("Resolution", "amber", "30m left")  # inside the last quarter of its window
 
@@ -286,7 +306,7 @@ def test_the_page_shows_the_service_level_card_and_the_header_chip(client, db_se
     ticket, _ = triaged_ticket(client, db_session)
     html = page(client, ticket)
 
-    assert 'id="sla-heading">Service level</h2>' in html and "<span>First response</span>" in html and "<span>Resolution</span>" in html
+    assert 'id="sla-heading">Service level</h2>' in html and "<dt>First response</dt>" in html and "<dt>Resolution</dt>" in html
     assert re.search(r'<span class="chip t-\w+">\s*<svg[^>]*>.*?</svg>\s*[^<]*(to first response|left)', html, re.S)
 
 

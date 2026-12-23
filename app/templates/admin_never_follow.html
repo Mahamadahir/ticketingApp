@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Admin: Never-follow list{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L: the list in a table box, the add form in the 9G form layout. Routes and field names are unchanged. #}
-<header class="admin-head">
-  <h1>Never-follow list</h1>
-  <p>Addresses that must never be copied on a ticket: the shared mailbox and its aliases, and distribution lists.</p>
-</header>
-<p class="note">
-  A Cc of a listed address on inbound mail is skipped, and nobody can add one
-  as a follower by hand. Addresses are matched exactly (upper or lower case makes no difference);
-  a whole domain cannot be listed. Removing an address allows it again, and followers already on
-  tickets are left as they are.
-</p>
+{{ page_head("Never-follow list", "Addresses that must never be copied on a ticket: the shared mailbox and its aliases, and distribution lists.") }}
+{% call page_help("How the never-follow list works") %}
+  <p>
+    A Cc of a listed address on inbound mail is skipped, and nobody can add one
+    as a follower by hand. Addresses are matched exactly (upper or lower case makes no difference);
+    a whole domain cannot be listed. Removing an address allows it again, and followers already on
+    tickets are left as they are.
+  </p>
+{% endcall %}
 
 {% if rows %}
 <div class="table-box">

@@ -42,7 +42,7 @@ def world(db_session):
     category = create_category(db_session, team, "Mailbox")
     request_type = create_request_type(
         db_session, "Give someone access to my mailbox", "Full access or Send As", None, 52,
-        defaults=TypeDefaults(team.id, category.id, "low", "low"), mailbox_action="full_access",
+        defaults=TypeDefaults(team.id, category.id), mailbox_action="full_access",
     )
     db_session.commit()
     db_session.refresh(request_type)
@@ -202,7 +202,7 @@ def test_the_warning_says_what_each_permission_lets_them_do_and_until_when(clien
 
 def test_any_other_confirmation_does_not_stand_in_for_confirm_access(client, db_session, world, friend):
     signed_in(client, db_session)
-    for extra in ({"confirm_no_copy": "1"}, {"confirm_access": "yes"}, {"confirm_access": ""}):
+    for extra in ({"confirm_access": "yes"}, {"confirm_access": ""}):
         assert post(client, world, **{"confirm_access": None, **extra}).status_code == 200
     assert no_change(db_session)
 
@@ -266,12 +266,12 @@ def test_another_permission_or_a_later_span_is_not_an_overlap(client, db_session
 def test_a_forwarding_in_the_span_is_not_an_overlap_for_access(client, db_session, world, friend):
     signed_in(client, db_session)
     forwarding_type = create_request_type(
-        db_session, "Forward my mail", "", None, 53, defaults=TypeDefaults(world.team.id, world.category.id, "low", "low"), mailbox_action="forwarding",
+        db_session, "Forward my mail", "", None, 53, defaults=TypeDefaults(world.team.id, world.category.id), mailbox_action="forwarding",
     )
     db_session.commit()
     end_date, end_time = later(30)
     assert client.post("/portal/mailbox-change", data={
-        "request_type_id": forwarding_type.id, "target_object_id": FRIEND_OID, "keep_copy": "on", "start_mode": "now",
+        "request_type_id": forwarding_type.id, "target_object_id": FRIEND_OID, "start_mode": "now",
         "end_date": end_date, "end_time": end_time,
     }, follow_redirects=False).status_code == 303
     assert post(client, world).status_code == 303
@@ -308,11 +308,11 @@ def test_both_made_resolves_the_request_once_and_tells_everyone(client, db_sessi
     assert "Full access to your mailbox" in ticket.resolution_notes and "can send email as you" in ticket.resolution_notes
     owner_mail = [m for m in mails(db_session) if m.to_address == OWNER]
     target_mail = [m for m in mails(db_session) if m.to_address == "jane@example.com"]
-    assert len(target_mail) == 2 and all(m.kind == MAILBOX_CHANGE for m in target_mail)
-    assert any("Full access to Alex Owner's mailbox" in m.body and "short while to appear in Outlook" in m.body for m in target_mail)
-    send_mail = [m for m in target_mail if "send email as Alex Owner" in m.body]
-    assert send_mail and "Outlook" not in send_mail[0].body and "until" in send_mail[0].body
-    assert owner_mail  # the requester's started notices
+    assert len(target_mail) == 1 and target_mail[0].kind == MAILBOX_CHANGE  # one email for both changes (#536)
+    body = target_mail[0].body
+    assert "Full access to Alex Owner's mailbox" in body and "short while to appear in Outlook" in body
+    assert "send email as Alex Owner" in body and "until" in body
+    assert owner_mail  # the requester's started notice
 
 
 def test_the_ticket_is_not_resolved_while_one_change_is_still_waiting(client, db_session, world, friend, fake_exchange, dev_mail):
@@ -367,8 +367,8 @@ def test_an_agent_settles_the_failed_one_and_the_request_then_resolves(client, d
     run(db_session, full.starts_at + timedelta(minutes=1))
     login_as(client, "agent@example.com")
     page = client.get(f"/tickets/{ticket.number}?action=mbx_done").text
-    assert "full access on alex@example.com for jane@example.com" in page  # the card names the failed one
-    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand").status_code == 200
+    assert "Full access for " in page and "the start failed" in page  # the card names the failed one
+    assert client.post(f"/tickets/{ticket.number}/mailbox/done-by-hand", data={"change_id": str(full.id)}).status_code == 200
     ticket, full, send = reload(db_session, ticket, full, send)
     assert full.state == "active" and send.state == "active" and ticket.status == TicketStatus.RESOLVED
     assert "Full access to your mailbox" in ticket.resolution_notes and "send email as you" in ticket.resolution_notes
@@ -384,7 +384,7 @@ def test_cancelling_the_failed_one_resolves_the_request_and_names_what_is_in_pla
     fake_exchange.script("apply", OUTCOME_PERMANENT)
     run(db_session, full.starts_at + timedelta(minutes=1))
     login_as(client, "agent@example.com")
-    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel").status_code == 200
+    assert client.post(f"/tickets/{ticket.number}/mailbox/cancel", data={"change_id": str(full.id)}).status_code == 200
     ticket, full, send = reload(db_session, ticket, full, send)
     assert full.state == "cancelled" and send.state == "active" and ticket.status == TicketStatus.RESOLVED
     assert "Full access part of this request was cancelled" in ticket.resolution_notes and "send email as you" in ticket.resolution_notes
@@ -403,7 +403,7 @@ def test_both_are_removed_at_the_end_with_emails_to_both_people(client, db_sessi
     full, send = reload(db_session, full, send)
     assert full.state == send.state == "ended" and not fake_exchange.holds(full) and not fake_exchange.holds(send)
     new = mails(db_session)[before:]
-    assert sorted(m.to_address for m in new if m.kind == MAILBOX_CHANGE) == ["jane@example.com", "jane@example.com"]
+    assert sorted(m.to_address for m in new if m.kind == MAILBOX_CHANGE) == ["jane@example.com"]  # one email for the two (#536)
     bodies = " ".join(m.body or "" for m in new)
     assert "no longer has Full access" in bodies or "no longer have Full access" in bodies
     assert "can no longer send email as" in bodies
@@ -412,15 +412,15 @@ def test_both_are_removed_at_the_end_with_emails_to_both_people(client, db_sessi
 # ---- The request page -----------------------------------------------------------------------------------------------
 
 
-def test_the_request_page_shows_each_change_with_its_own_buttons(client, db_session, world, friend, fake_exchange, dev_mail):
+def test_the_request_page_shows_each_change_and_one_stop_for_the_whole_request(client, db_session, world, friend, fake_exchange, dev_mail):
     ticket, full, send = both(client, db_session, world, friend)
     page = client.get(f"/portal/{ticket.number}").text
     assert "Full access to my mailbox" in page and "Send As on my mailbox" in page and page.count("Given to") == 2
-    assert f'name="change_id" value="{full.id}"' not in page  # still starting: nothing to cancel or stop yet
+    assert f'/portal/{ticket.number}/mailbox/stop' not in page  # still starting: nothing to stop yet
     run(db_session, full.starts_at + timedelta(minutes=1))
     page = client.get(f"/portal/{ticket.number}").text
-    assert f'name="change_id" value="{full.id}"' in page and f'name="change_id" value="{send.id}"' in page
-    assert "Remove Full access now" in page and "Remove Send As now" in page
+    assert page.count(f'action="/portal/{ticket.number}/mailbox/stop"') == 1 and 'name="change_id"' not in page  # one action for the request (#397)
+    assert "Stop this request now" in page
 
 
 def test_stopping_one_removes_only_that_one(client, db_session, world, friend, fake_exchange, dev_mail):
@@ -432,12 +432,15 @@ def test_stopping_one_removes_only_that_one(client, db_session, world, friend, f
     assert send.state == "ended" and full.state == "active" and fake_exchange.holds(full)
 
 
-def test_stopping_needs_to_say_which_change_when_there_are_two(client, db_session, world, friend, fake_exchange, dev_mail):
+def test_stopping_the_request_without_a_change_id_stops_every_change_as_one_action(client, db_session, world, friend, fake_exchange, dev_mail):
     ticket, full, send = both(client, db_session, world, friend)
     run(db_session, full.starts_at + timedelta(minutes=1))
-    assert client.post(f"/portal/{ticket.number}/mailbox/stop", follow_redirects=False).status_code == 404
     assert client.post(f"/portal/{ticket.number}/mailbox/stop", data={"change_id": "999999"}, follow_redirects=False).status_code == 404
     assert reload(db_session, full).state == "active"
+    assert client.post(f"/portal/{ticket.number}/mailbox/stop", follow_redirects=False).status_code == 303
+    assert run(db_session, now() + timedelta(minutes=2)) == 2
+    full, send = reload(db_session, full, send)
+    assert full.state == "ended" and send.state == "ended" and not fake_exchange.holds(full) and not fake_exchange.holds(send)
 
 
 def test_nobody_else_can_stop_a_change(client, db_session, world, friend, fake_exchange, dev_mail):

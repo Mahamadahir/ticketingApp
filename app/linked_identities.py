@@ -75,6 +75,7 @@ log = logging.getLogger(__name__)
 DECLINED = "declined"  # a request a super admin refused, or one the person took back
 ADMIN, SIGN_IN, EMAIL_CODE = "admin", "sign_in", "email_code"
 METHODS = (ADMIN, SIGN_IN, EMAIL_CODE, METHOD_EMAIL_CHANGED)
+STATUSES = (PENDING, ACTIVE, UNLINKED, DECLINED)  # LinkedIdentity.status
 CODE_DIGITS = 6
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -85,7 +86,9 @@ MOVED_COLUMNS = (
     Ticket.resolved_by_id,
     Ticket.triaged_by_id,
     Ticket.escalated_by_id,
+    Ticket.merged_by_id,  # the agent who merged the ticket into another (#381): staff work, moves to the main account like resolved_by_id
     Ticket.msp_warned_user_id,  # who was told the ticket goes to the MSP tonight (#271); the main account, so it is not told twice
+    Ticket.training_marked_by_id,  # the agent who ticked "Training would help" (#491): staff work, moves like resolved_by_id
     Message.author_user_id,
     Attachment.uploaded_by_id,
     TicketFollower.user_id,
@@ -118,6 +121,7 @@ KEPT_COLUMNS = (
     "message.deleted_by_id",  # who deleted a note (#255): history that keeps the original id, and the note goes at the purge
     "ticket_reaction.dismissed_by_id",  # who dismissed a chip: history that keeps the original id
     "ticket_presence.user_id",  # who has a ticket open right now; gone after the "gone after" setting (app/ticket_presence.py)
+    "requesticon.uploaded_by_id",  # who uploaded an icon (#436): history that keeps the original id
 )
 
 

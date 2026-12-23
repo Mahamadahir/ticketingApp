@@ -8,6 +8,8 @@
     <p class="muted">{% if cards %}{{ cards|length }} {{ "request is" if cards|length == 1 else "requests are" }} waiting for you. Approving starts the work; declining tells the person why, if you say.{% else %}Requests that need your decision will appear here.{% endif %}</p>
   </div>
 
+  {% if status_line %}<p class="attention-clear" role="status"><span class="chip t-green">Done</span> {{ status_line }}</p>{% endif %}
+
   {% for c in cards %}
   {% set ticket = c.ticket %}
   <article class="card ap-card" aria-labelledby="ap-{{ ticket.number }}">
@@ -24,7 +26,8 @@
       {% for a in c.answers %}<dt>{{ a.label }}</dt><dd>{{ a.display }}</dd>{% endfor %}
     </dl>
     {% endif %}
-    <form class="ap-form" hx-post="/portal/{{ ticket.number }}/approval" hx-target="main" hx-swap="innerHTML">
+    <form class="ap-form" method="post" action="/portal/{{ ticket.number }}/approval" hx-post="/portal/{{ ticket.number }}/approval" hx-target="main" hx-swap="innerHTML">
+      <input type="hidden" name="came_from" value="approvals" />
       {% if c.mailbox_note %}<p class="note">{{ c.mailbox_note }}</p>{% endif %}
       <label class="field">{% if c.note_required %}Note (required to approve: who you checked with, for example "Spoke to J. Smith, line manager, by phone 09:10"){% else %}Comment (optional; shown to the requester if you decline){% endif %}
         <textarea name="comment" rows="2" maxlength="{{ max_comment_length }}"></textarea>
@@ -32,7 +35,9 @@
       <div class="ap-actions">
         <button type="submit" name="decision" value="approved" class="btn btn-primary">Approve</button>
         <button type="submit" name="decision" value="declined" class="btn">Decline</button>
-        <a class="ap-open" href="/portal/{{ ticket.number }}">Open the request</a>
+        {# Inside the form, so it would inherit the form's hx-target="main" and draw the whole request page inside <main>: it replaces
+           the page like every other link (hx-target="body"). #}
+        <a class="ap-open" href="/portal/{{ ticket.number }}" hx-target="body">Open the request</a>
       </div>
     </form>
   </article>

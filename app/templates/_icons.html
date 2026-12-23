@@ -1,9 +1,9 @@
-{# One of the request type icons (app/request_types.py `ICONS`) drawn inline: {{ kind_icon(card.icon) }} after `{% from "_icons.html" import kind_icon %}`. #}
+{# One of the request type icons, built-in (app/request_icons.py `ICONS`) or uploaded (`custom:<id>`, app/icon_upload.py), drawn inline: {{ kind_icon(card.icon) }} after `{% from "_icons.html" import kind_icon with context %}` (it needs the request to read the uploaded icons). The elements are trusted markup: built-in, or cleaned on upload. #}
 {% macro kind_icon(name, size=22) -%}
-<svg aria-hidden="true" focusable="false" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="kind-icon"><path d="{{ icon_path(name) }}"></path></svg>
+<svg aria-hidden="true" focusable="false" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="kind-icon">{{ icon_markup(name) }}</svg>
 {%- endmacro %}
 
 {# A bin (trash can) in the red token, for a button that removes something: {{ bin_icon() }} after `{% from "_icons.html" import bin_icon %}`. #}
 {% macro bin_icon(size=18) -%}
-<svg aria-hidden="true" focusable="false" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="bin-icon"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+<svg aria-hidden="true" focusable="false" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
 {%- endmacro %}

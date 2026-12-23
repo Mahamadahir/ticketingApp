@@ -1,0 +1,7 @@
+{# The Merged into this ticket box (the page includes it only when tickets were merged in). #}
+  <section class="card tp-card tp-box" id="box-merged-in" aria-labelledby="merged-in-heading">
+    <h2 id="merged-in-heading">Merged into this ticket ({{ merged_in|length }})</h2>
+    <ul class="tp-rows">
+      {% for t in merged_in %}<li><span><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }}</span><span class="chip t-gray">Merged</span></li>{% endfor %}
+    </ul>
+  </section>

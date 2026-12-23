@@ -110,22 +110,23 @@ teammembership.level user.role user.password_hash user.time_zone user.time_zone_
 linked_identity.method linked_identity.status link_code.code_hash requestertimezone.time_zone requestertimezone.source ticket.type
 ticket.status ticket.source ticket.impact ticket.urgency ticket.priority ticket.msp_ticket_number message.direction message.visibility
 message.graph_message_id message.msp_forward attachment.content_type attachment.content_hash attachment.blob_key cannedresponse.title
-thanksrule.match_type thanksrule.pattern thankscandidate.status userpermission.permission requesttype.description
-requesttype.default_impact requesttype.default_urgency requestsubtemplate.impact requestsubtemplate.urgency requesttypequestion.label
+thanksrule.match_type thanksrule.pattern treatasemptyrule.match_type treatasemptyrule.pattern thankscandidate.status userpermission.permission requesttype.description
+requesttypequestion.label
 requesttypequestion.kind ticketanswer.question_label ticketanswer.question_kind ticketapproval.status approvalvote.decision
 actiontoken.kind actiontoken.token_hash notification.kind notificationpreference.kind notificationpreference.channel teamspost.kind
 teamspost.last_error outboundemail.kind outboundemail.attachment_ids scheduledjob.lease_owner scheduledjob.last_error
+scheduled_job_run.outcome scheduled_job_run.worker scheduled_job_run.error
 graphnotification.subscription_id graphnotification.change_type graphnotification.lifecycle_event graphnotification.resource
 graphnotification.resource_id graphnotification.last_error inboundmail.graph_message_id inboundmail.outcome
 mspunmatchedmail.graph_message_id mspunmatchedmail.msp_number mspunmatchedmail.status graphsubscription.resource
 graphsubscription.subscription_id graphsubscription.client_state_fingerprint graphsubscription.last_error mailsyncstate.folder
-mailsyncstate.delta_link mailsyncstate.resume_link mailsyncstate.last_error mailsyncstate.last_warning outboundemail.reaction_kind ticketevent.event_type activitylog.event_type
+mailsyncstate.delta_link mailsyncstate.resume_link mailsyncstate.last_error mailsyncstate.last_warning outboundemail.reaction_kind outboundemail.graph_message_id outboundemail.reply_to_graph_id outboundemail.thread_note ticketevent.event_type activitylog.event_type
 activitylog.method activitylog.path auditlog.entity_type auditlog.action bankholidaycache.dates pending_blob_delete.last_error
 teams_conversation.service_url teams_conversation.conversation_id teamsintake.outcome teamsintake.previous_status
 bot_message.activity_id bot_message.conversation_id bot_message.kind ticket_reaction.channel ticket_reaction.message_kind
 ticket_reaction.message_ref ticket_reaction.raw_type ticket_reaction.emoji ticket_reaction.sentiment
 mailbox_change.kind mailbox_change.state mailbox_change.last_error_category mailbox_change.last_job_id
-requesttype.icon requesttype.mailbox_action approvalgroup.request_notice ticket.last_requester_channel teams_held_file.blob_key teams_held_file.skipped reply_held_file.token reply_held_file.blob_key
+requesttype.icon requesticon.elements requesttype.mailbox_action approvalgroup.request_notice ticket.last_requester_channel teams_held_file.blob_key teams_held_file.skipped pending_attachment.last_error reply_held_file.token reply_held_file.blob_key
 """.split())
 
 
@@ -178,9 +179,6 @@ def test_it_removes_the_person_and_keeps_the_tickets(client, db_session, storage
     photo_key = world["own_file"].blob_key
     assert shared_blob.blob_key == photo_key
     agent_guide_key = blob_key(hashlib.sha256(PDF).hexdigest())
-    own.graph_conversation_id = "conv-own"
-    db.add(own)
-    db.commit()
     admin_client(client, db)
 
     response = anonymise(client)
@@ -198,7 +196,6 @@ def test_it_removes_the_person_and_keeps_the_tickets(client, db_session, storage
         assert ticket.requester_email == f"anonymised-{n}@invalid"
         assert ticket.status == TicketStatus.CLOSED
     assert db.get(Ticket, shared.id).requester_email == "bob@x.example"  # someone else's ticket is untouched
-    assert db.get(Ticket, own.id).graph_conversation_id is None  # the mail thread is cut
 
     # the account
     ann = db.get(User, ann_id)
@@ -711,3 +708,21 @@ def test_the_cleanup_leaves_a_file_an_upload_is_holding(db_session, world, stora
     db_session.rollback()
     assert purge_pending_blobs(db_session, storage) == (1, 0)
     assert not storage.exists(key)
+
+
+def test_the_training_tick_is_in_the_export_and_is_cleared_by_anonymisation(client, db_session, storage, world):
+    """#491: an agent's internal tick is the requester's own data: exported, never shown to them, cleared with who and when."""
+    own, alias, agent = world["own"], world["alias"], world["agent"]
+    own.training_would_help, own.training_marked_by_id, own.training_marked_at = True, agent.id, datetime.now(timezone.utc)
+    db_session.add(own)
+    db_session.commit()
+    admin_client(client, db_session)
+
+    tickets = {t["number"]: t for t in part(export(client), "tickets.json")}
+    assert tickets[own.number]["training_would_help"] is True and tickets[own.number]["training_marked_at"] is not None
+    assert tickets[alias.number]["training_would_help"] is False and tickets[alias.number]["training_marked_at"] is None
+
+    assert anonymise(client).status_code == 200
+    db_session.expire_all()
+    own = db_session.get(Ticket, own.id)
+    assert (own.training_would_help, own.training_marked_by_id, own.training_marked_at) == (False, None, None)

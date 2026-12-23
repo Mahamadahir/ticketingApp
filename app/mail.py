@@ -33,14 +33,17 @@ from app.email_templates import LINK_LEFT_OUT, REQUEST_BLOCK, current_text, rend
 from app.followers import is_follower
 from app.graph_client import graph_client
 from app.messages import (
-    HEADER_AGENT, HEADER_AUTOMATIC, HEADER_REPLY_ONLY, about_text, can_email_now, email_header, in_a_split, is_triaged, mail_subject,
-    requester_visible_messages,
+    HEADER_AGENT, HEADER_AUTOMATIC, HEADER_REPLY_ONLY, about_text, agent_signature, can_email_now, email_header, in_a_split, is_triaged, mail_subject,
+    requester_visible_messages, with_signature,
 )
 from app import emergency, outage
 from app.never_follow import is_listed
 from app.approvals import may_answer
 from app.notification_settings import APPROVAL_OVERDUE as APPROVAL_OVERDUE_EVENT, EMAIL, FOLLOWER_UPDATE as FOLLOWER_UPDATE_EVENT, is_enabled, wants_approval_email
 from app.identity import person_for_address
+from app.forwards import is_forward_message, requester_text
+from app.mail_display import mail_text
+from app.mail_threading import THREADED_KINDS, claim_sent_copy, reply_target
 from app.models import (
     Attachment,
     Message,
@@ -54,9 +57,10 @@ from app.models import (
     User,
     UserRole,
 )
-from app.outbox import ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY
+from app.pending_files import has_pending
+from app.outbox import MERGE_NOTICE, ACKNOWLEDGEMENT, EMERGENCY_RESET, MAILBOX_CHANGE, MSP_FORWARD, MSP_HANDOFF, MSP_RELEASE, APPROVAL, APPROVAL_OVERDUE, APPROVAL_REMINDER, APPROVAL_WITHDRAWN, AUTOMATIC_TO_REQUESTER, CHASE, FOLLOWER_UPDATE, FORWARD_ALREADY_LOGGED, NOTICE, SPLIT_NOTICE, RAISED_FOR, REPLY, REQUESTER_CHANGED
 from app.raising import should_tell_requester
-from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
+from app.settings_store import APPROVAL_LINK_MINUTES, AUTOMATIC_EMAIL_CAP, CHASE_RESOLVE_AFTER_DAYS, FORWARD_JOIN_EMAIL_ENABLED, MERGE_EMAIL_ENABLED, REGISTRY, SPLIT_EMAIL_ENABLED, get_flag, get_int_setting
 from app.storage import get_storage
 from app.person_data import is_placeholder_address
 from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES, Unsendable
@@ -66,7 +70,11 @@ log = logging.getLogger("app.mail")
 BATCH = 20
 CAP_WINDOW = timedelta(hours=24)
 NOT_READY_WAIT = timedelta(minutes=10)  # how long an email that cannot go yet waits before the next look
+FILES_WAIT = timedelta(minutes=10)  # the longest mail about a message waits for its files to be stored (#551, app/pending_files.py)
+FILES_RECHECK = timedelta(seconds=15)
 NOT_READY_LIMIT = timedelta(days=3)  # after this long since it was queued, it is given up on
+WAITING_FOR_FILES = "Waiting for the message's files to be stored"
+HELD_BACK = "Held back: the limit on automatic emails to this person on this ticket was reached"  # the row's last_error while held (the thread shows it, #349)
 MAX_QUOTED = 1500  # characters of the requester's own words put into an email to someone else
 # A 4xx means Graph refused the message itself, which retrying cannot fix, except: 401 and 403 are
 # a misconfigured or not yet consented app, fixed on the Azure side while the email waits; 408 and
@@ -90,6 +98,12 @@ class Mail:
     automatic: bool  # true for mail nobody just wrote, so receivers should not auto-reply to it
     reference: str
     files: list[tuple[str, str, bytes]] = field(default_factory=list)  # (name, content type, bytes) attached to it
+    # #350: the Graph id of the message to send this as a reply to (app/mail_threading.py decides, deliver_mail sets it just before
+    # sending); None sends a fresh email. `thread_note` is set by the sender when the reply was refused or the message gone and the
+    # email went fresh instead.
+    reply_to: Optional[str] = None
+    thread_note: Optional[str] = None
+    reply_gone: bool = False  # the reply failed because the target message is gone (404, 410): only then is it never tried again
 
 
 def _ticket_of(session: Session, row: OutboundEmail) -> Ticket:
@@ -154,6 +168,11 @@ def build_message_mail(session: Session, row: OutboundEmail) -> Mail:
     files, missing = _read_files(session, row, ticket)  # an agent's attachments; the text stays the message's own
     if missing:
         record += "\n\nNOTE: these files could NOT be attached: " + ", ".join(missing) + ". Ask the IT mailbox for them."
+    if row.kind == REPLY:
+        # An agent's own email ends with their signature (#400), built now from the name recorded on the message and the job title stored on
+        # the user (no Graph call). It is in what the row keeps ("as sent") and never on the message; automatic emails carry none.
+        author = session.get(User, message.author_user_id) if message.author_user_id else None
+        record = with_signature(record, agent_signature(session, message.sender, author.job_title if author else None))
     return Mail(
         to=row.to_address,
         cc=[a.strip() for a in (message.cc or "").split(",") if a.strip()],
@@ -193,6 +212,29 @@ def build_split_notice_mail(session: Session, row: OutboundEmail) -> Mail:
     )
 
 
+def build_merge_notice_mail(session: Session, row: OutboundEmail) -> Mail:
+    """"Your request was merged" (#381): the recorded message (the admin template, filled in when the tickets were merged) to the
+    requester of the merged ticket, under the subject of the same template (the merged ticket's own reference, so it threads into
+    their conversation). Unlike the split notice the ticket is Closed by then, so that is not a reason to hold it back. It does not
+    wait for triage, and is asked again now whether the switch is still on."""
+    ticket = _ticket_of(session, row)
+    message = session.get(Message, row.message_id) if row.message_id else None
+    if message is None:
+        raise Unsendable("Message not found")
+    if not can_email_now(ticket, row.kind):
+        raise NotReady("The ticket has not been triaged yet, so it cannot be emailed")
+    if not get_flag(session, MERGE_EMAIL_ENABLED):
+        raise Unsendable("The email about a merge is switched off")
+    if message.id not in {m.id for m in requester_visible_messages(session, ticket)}:
+        raise Unsendable("The requester may not see this message")
+    _guard_recipient(row)
+    subject = render_template(session, "merge_notice", ticket_values(ticket)).subject or mail_subject(session, ticket)
+    text = email_header(session, ticket, HEADER_AUTOMATIC) + message.body
+    return Mail(
+        to=row.to_address, cc=[], subject=subject, body=text, record=text, automatic=True, reference=ticket.reference,
+    )
+
+
 def build_raised_for_mail(session: Session, row: OutboundEmail) -> Mail:
     ticket = _ticket_of(session, row)
     if not should_tell_requester(session, ticket.requester_email):
@@ -204,8 +246,26 @@ def build_raised_for_mail(session: Session, row: OutboundEmail) -> Mail:
     rendered = render_template(session, "raised_for", {
         **ticket_values(ticket),
         "raised_by": creator.display_name if creator else "IT Support",
-        "request_text": first.body if first else "",
+        "request_text": requester_text(first) if first else "",
     })
+    return Mail(
+        to=row.to_address, cc=[], subject=rendered.subject or mail_subject(session, ticket),
+        body=header + rendered.body, record=header + rendered.body, automatic=True, reference=ticket.reference,
+    )
+
+
+def build_requester_changed_mail(session: Session, row: OutboundEmail) -> Mail:
+    """"This ticket is now yours", to the person an agent made its end user. Like the receipt it carries only the reference
+    and subject; what they may read of the ticket is what the portal shows (messages.requester_visible_messages). Dropped if
+    the ticket has since moved to someone else, or is finished."""
+    ticket = _ticket_of(session, row)
+    if ticket.requester_email.strip().lower() != row.to_address.strip().lower():
+        raise Unsendable("The ticket is no longer this person's")
+    if ticket.status in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+        raise Unsendable("The ticket is already resolved or closed")
+    _guard_recipient(row)
+    header = email_header(session, ticket, HEADER_REPLY_ONLY)
+    rendered = render_template(session, "requester_changed", ticket_values(ticket))
     return Mail(
         to=row.to_address, cc=[], subject=rendered.subject or mail_subject(session, ticket),
         body=header + rendered.body, record=header + rendered.body, automatic=True, reference=ticket.reference,
@@ -224,8 +284,25 @@ def build_acknowledgement_mail(session: Session, row: OutboundEmail) -> Mail:
     rendered = render_template(session, "acknowledgement", ticket_values(ticket))
     text = email_header(session, ticket, HEADER_REPLY_ONLY) + rendered.body
     return Mail(
-        to=row.to_address, cc=[], subject=mail_subject(session, ticket),
+        to=row.to_address, cc=[a.strip() for a in (row.cc or "").split(",") if a.strip()], subject=mail_subject(session, ticket),
         body=text, record=text, automatic=True, reference=ticket.reference,
+    )
+
+
+def build_forward_already_logged_mail(session: Session, row: OutboundEmail) -> Mail:
+    """"This was already logged as {reference}", to the forwarder whose empty forward joined the ticket (#380). Carries only the
+    reference and subject. Asked again now: the switch is still on and the ticket is not already finished. Goes under the ticket's
+    own subject, as a reply to the forward when it can (app/mail_threading.py)."""
+    ticket = _ticket_of(session, row)
+    if not get_flag(session, FORWARD_JOIN_EMAIL_ENABLED):
+        raise Unsendable("The email to a forwarder whose forward joined a ticket is switched off")
+    if ticket.status in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+        raise Unsendable("The ticket is already resolved or closed")
+    _guard_recipient(row)
+    rendered = render_template(session, "forward_already_logged", ticket_values(ticket))
+    text = email_header(session, ticket, HEADER_REPLY_ONLY) + rendered.body
+    return Mail(
+        to=row.to_address, cc=[], subject=mail_subject(session, ticket), body=text, record=text, automatic=True, reference=ticket.reference,
     )
 
 
@@ -250,13 +327,14 @@ def build_chase_mail(session: Session, row: OutboundEmail) -> Mail:
 
 def build_follower_update_mail(session: Session, row: OutboundEmail) -> Mail:
     """An update from the requester or a follower, passed to someone who was not on the mail. Asked
-    again now: the ticket is triaged, the requester may see the message, the person still follows the
-    ticket (or is its requester), is not on the never-follow list and has not turned these off."""
+    again now: the requester may see the message, the person still follows the ticket (or is its
+    requester), is not on the never-follow list and has not turned these off. It does not wait for
+    triage (`messages.EMAIL_BEFORE_TRIAGE`), so `can_email_now` is asked with its kind."""
     ticket = _ticket_of(session, row)
     message = session.get(Message, row.about_message_id) if row.about_message_id else None
     if message is None:
         raise Unsendable("Message not found")
-    if not is_triaged(ticket):
+    if not can_email_now(ticket, row.kind):
         raise NotReady("The ticket has not been triaged yet, so it cannot be emailed")
     if message.id not in {m.id for m in requester_visible_messages(session, ticket)}:
         raise Unsendable("The requester may not see this message")
@@ -269,8 +347,12 @@ def build_follower_update_mail(session: Session, row: OutboundEmail) -> Mail:
     account = person_for_address(session, to)
     if account is not None and not is_enabled(session, account, FOLLOWER_UPDATE_EVENT, EMAIL):
         raise Unsendable("The person turned these updates off in their notification settings")
+    if is_forward_message(session, ticket, message):
+        # Belt and braces (#380): a forward is never a reply and so never reaches here; if one is recorded on a ticket anyway its text
+        # (written for IT, with the whole forwarded email under it) is never relayed.
+        raise Unsendable("A forwarded email is never passed on to followers")
     rendered = render_template(session, "follower_update", {
-        **ticket_values(ticket), "sender": message.sender, "message_text": message.body,
+        **ticket_values(ticket), "sender": message.sender, "message_text": mail_text(message.body),
     })
     body = _with_about(session, ticket, rendered.body)
     return Mail(
@@ -304,7 +386,7 @@ def build_approval_mail(session: Session, row: OutboundEmail, template: str = "a
         **ticket_values(ticket),
         "requester_email": ticket.requester_email,
         # Their words, not IT's: said so, set apart and cut, since they sit beside a genuine link.
-        "request_block": REQUEST_BLOCK.format(words=quoted(first.body)) if first else "",
+        "request_block": REQUEST_BLOCK.format(words=quoted(requester_text(first))) if first else "",
         "link_days": str(days),
     }
     if template == "approval_reminder":
@@ -443,7 +525,7 @@ def _read_files(session: Session, row: OutboundEmail, ticket: Ticket) -> tuple[l
     """The files the row names (`attachment_ids`, fixed when it was queued) read from storage, and the names of those that
     could not be read: that must not stop the email, so it is logged and the caller says plainly what was not attached."""
     files, missing = [], []
-    ids = [int(i) for i in (row.attachment_ids or "").split(",") if i.strip().isdigit()]
+    ids = list(row.attachment_ids or [])
     if not ids:
         return files, missing
     storage = get_storage()
@@ -535,7 +617,9 @@ BUILDERS: dict[str, Callable[[Session, OutboundEmail], Mail]] = {
     REPLY: build_message_mail,
     NOTICE: build_message_mail,
     SPLIT_NOTICE: build_split_notice_mail,
+    MERGE_NOTICE: build_merge_notice_mail,
     RAISED_FOR: build_raised_for_mail,
+    REQUESTER_CHANGED: build_requester_changed_mail,
     APPROVAL: build_approval_mail,
     APPROVAL_REMINDER: build_approval_reminder_mail,
     APPROVAL_OVERDUE: build_approval_overdue_mail,
@@ -547,12 +631,13 @@ BUILDERS: dict[str, Callable[[Session, OutboundEmail], Mail]] = {
     MSP_FORWARD: build_msp_forward_mail,
     MAILBOX_CHANGE: build_mailbox_change_mail,
     FOLLOWER_UPDATE: build_follower_update_mail,
+    FORWARD_ALREADY_LOGGED: build_forward_already_logged_mail,
     EMERGENCY_RESET: build_emergency_reset_mail,
 }
 
 
 # Kinds with an allowance of their own, counted per recipient (see cap_release).
-PER_RECIPIENT_ALLOWANCE = (FOLLOWER_UPDATE, APPROVAL_REMINDER, MSP_FORWARD)
+PER_RECIPIENT_ALLOWANCE = (FOLLOWER_UPDATE, APPROVAL_REMINDER, MSP_FORWARD, FORWARD_ALREADY_LOGGED)
 
 
 def automatic_cap(session: Session) -> int:
@@ -599,11 +684,31 @@ def is_permanent(error: Exception) -> bool:
     )
 
 
+def reply_was_refused(error: Exception) -> bool:
+    """A reply that Graph will not make: the replied-to message is gone (404) or Graph refused the call (other 4xx). Those go as a
+    fresh email instead. Not 401 (the app is not signed in, a fresh send would fail the same way) nor 408 and 429 (try later)."""
+    return (
+        isinstance(error, httpx.HTTPStatusError)
+        and 400 <= error.response.status_code < 500
+        and error.response.status_code not in (401, 408, 429)
+    )
+
+
 def send_through_graph(mail: Mail) -> None:
     headers = {"X-Ticket-Reference": mail.reference}
     if mail.automatic:
         headers["X-Auto-Response-Suppress"] = "All"  # tell the receiving Exchange not to auto-reply
     extra = {"attachments": mail.files} if mail.files else {}  # an MSP handoff or forward, or an agent reply with files
+    if mail.reply_to:
+        # A reply in the ticket's conversation (#350): the text is the `comment`, so the earlier mail is quoted below it.
+        try:
+            graph_client.reply_to_message(mail.reply_to, mail.to, mail.subject, mail.body, cc=mail.cc, headers=headers, **extra)
+            return
+        except Exception as error:
+            if not reply_was_refused(error):
+                raise  # other failures retry as any send does
+            mail.thread_note = f"Sent as a new email: the reply was not possible ({describe_failure(error)})"
+            mail.reply_gone = error.response.status_code in (404, 410)
     graph_client.send_mail(mail.to, mail.subject, mail.body, cc=mail.cc, headers=headers, **extra)
 
 
@@ -630,16 +735,29 @@ def _next_due(session: Session, now: datetime) -> Optional[OutboundEmail]:
     ).first()
 
 
+def _learn_sent_id(session: Session, row: OutboundEmail, recent_sent: Callable[[], list[dict]]) -> None:
+    """Best effort, after the email is committed as sent: read the newest Sent Items messages and note the id of this one's copy, so the
+    next email can reply to it. A failure changes nothing (the email-reactions job finds the id on its next run)."""
+    try:
+        if claim_sent_copy(session, row, recent_sent()):
+            session.commit()
+    except Exception:
+        session.rollback()
+        log.warning("Email %s: could not read its Sent Items id", row.id)
+
+
 def deliver_mail(
     session: Session,
     send: Optional[Callable[[Mail], None]] = None,
     limit: int = BATCH,
     now: Optional[datetime] = None,
+    recent_sent: Optional[Callable[[], list[dict]]] = None,
 ) -> tuple[int, int]:
     """Sends the oldest queued emails that are due, up to `limit`, one at a time and committing after
     each. Returns (sent, failed). A failure waits longer each time and is given up on at once when
     Graph refuses the message itself; a row that can never go (Unsendable, over the cap) is given up
-    with its reason. With MAIL_SENDING off it does nothing."""
+    with its reason. With MAIL_SENDING off it does nothing. `recent_sent` reads the newest Sent Items messages, to learn the Graph id of
+    the copy of what just went (#350); by default Graph's, and only when sending through Graph."""
     if settings.mail_sending == "off":
         return 0, 0
     if send is None:
@@ -647,6 +765,7 @@ def deliver_mail(
             send = record_only
         elif settings.graph_configured and settings.graph_shared_mailbox:
             send = send_through_graph
+            recent_sent = recent_sent or graph_client.recent_sent_items
         else:
             log.warning("Emails are waiting but GRAPH_* and GRAPH_SHARED_MAILBOX are not all set in this process")
             return 0, 0
@@ -661,15 +780,26 @@ def deliver_mail(
         try:
             if builder is None:
                 raise Unsendable("Unknown kind")
-            release = cap_release(session, row, now)
+            release = cap_release(session, row, now) if row.cap_override_at is None else None  # "Send anyway" (#349): this row only
             if release is not None:
                 # Held back until the day's count allows it: not a failure and no try used.
-                row.last_error = "Held back: the limit on automatic emails to this person on this ticket was reached"
+                row.last_error = HELD_BACK
                 row.next_attempt_at = release
                 session.add(row)
                 session.commit()
                 continue
+            if now - row.created_at < FILES_WAIT and has_pending(session, row.message_id, row.about_message_id):
+                # The message came with files the worker has not stored yet: the mail goes with them, or without after FILES_WAIT.
+                # Not a failure and no try used.
+                row.last_error = WAITING_FOR_FILES
+                row.next_attempt_at = now + FILES_RECHECK
+                session.add(row)
+                session.commit()
+                continue
             mail = builder(session, row)
+            if row.kind in THREADED_KINDS:
+                # The latest email on the ticket every recipient was already on, else a fresh email (app/mail_threading.py).
+                mail.reply_to = reply_target(session, row, [mail.to, *mail.cc])
         except Unsendable as reason:
             give_up(row, str(reason))
             failed += 1
@@ -708,6 +838,9 @@ def deliver_mail(
                 row.subject, row.cc, row.body = mail.subject, ", ".join(mail.cc) or None, mail.record
                 row.sent_at = datetime.now(timezone.utc)
                 row.last_error = None
+                # A target that failed for another reason (a bad attachment, say) is not kept: it must stay usable (reply_target).
+                keep = mail.reply_to if not mail.thread_note or mail.reply_gone else None
+                row.reply_to_graph_id, row.thread_note = keep, mail.thread_note
                 if row.kind in (REPLY, NOTICE):
                     # What a reaction to it means (#299), decided now like a Teams message's kind: an agent's email is queued before the
                     # status it sets, so the ticket's status only settles by the time it goes.
@@ -718,4 +851,6 @@ def deliver_mail(
                 sent += 1
         session.add(row)
         session.commit()  # now, so an email that went is recorded even if the next one fails
+        if row.sent_at is not None and row.graph_message_id is None and row.kind in THREADED_KINDS and recent_sent is not None:
+            _learn_sent_id(session, row, recent_sent)
     return sent, failed

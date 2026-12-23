@@ -28,6 +28,7 @@ from app.models import (
 from app.settings_store import MAX_SUB_TICKETS, count_setting
 from app.sla import Level, recalculate_deadlines
 from app.ticket_service import create_ticket, record_event, set_status
+from app.ticket_types import takes_priority
 from app.triage import TriageError, triage_ticket
 
 EVENT_SPLIT = "split"  # on the original: to_value is the new sub-ticket
@@ -200,12 +201,21 @@ def apply_requester_reply(
     (A reply on a Closed ticket never gets here: it opens a new ticket, app/reopening.py.)"""
     if ticket.status == TicketStatus.RESOLVED and ticket.triaged_at is not None:
         from app.reopening import ReopenError, reopen_ticket  # here because app.reopening builds on this module
+        from app.mailbox_changes import is_mailbox_request
+        from app.reopening import EVENT_REPLY_NOT_REOPENED
         from app.thanks_rules import EVENT_REOPENED_BY_REPLY, EVENT_THANKS_IGNORED, is_thanks_reply
 
         if is_thanks_reply(session, text, has_attachment):
             record_event(session, ticket, EVENT_THANKS_IGNORED, actor_email, detail=(text or "").strip()[:200])
             return None  # a thank-you: recorded by the caller, not a reason to reopen
 
+        if is_mailbox_request(session, ticket):
+            # A finished mailbox request is not reopened by a reply (#363): reopening starts nothing in Exchange, so the ticket would
+            # sit in the queue with nothing to do. The reply is recorded and the assignee told as for any reply; the requester sends a
+            # new request (the portal page says so, and an emailed reply is told once: app.reopening.tell_reply_did_not_reopen). A thank-you is
+            # checked first: it is neither a reason to reopen nor to tell anyone.
+            record_event(session, ticket, EVENT_REPLY_NOT_REOPENED, actor_email, detail=(text or "").strip()[:200])
+            return None
         try:
             # The assignee of this ticket was just told of the reply; the family reopened with it is told now.
             went_to = reopen_ticket(session, ticket, actor_email, EVENT_REOPENED_BY_REPLY, already_told=ticket.id)
@@ -229,8 +239,8 @@ def make_sub_ticket(
     *,
     subject: str,
     category: Optional[Category],
-    impact: Optional[Level],
-    urgency: Optional[Level],
+    impact: Optional[Level] = None,
+    urgency: Optional[Level] = None,
     details: Optional[str] = None,
     request_type: Optional[RequestType] = None,
     approval_covered: bool = False,
@@ -239,7 +249,7 @@ def make_sub_ticket(
     event_detail: Optional[str] = None,
 ) -> Ticket:
     """Makes one sub-ticket of `original`: a new ticket with the original's requester, type and source, triaged
-    into `category` with the given impact and urgency, linked to the original (`split_from_id`) and recorded on both.
+    into `category` with the given impact and urgency (none for a service request, #423), linked to the original (`split_from_id`) and recorded on both.
     The one place a sub-ticket is made: an agent's split above and the automatic sub-requests of
     app/subrequests.py both come through here, so the derived status, the shared thread and "resolve the original
     when every part is done" are the same for both. `actor` None is the system. It does not re-derive the original's
@@ -280,7 +290,8 @@ def make_sub_ticket(
 
 
 def split_ticket(
-    session: Session, original: Ticket, actor: User, parts: list[tuple[str, str]]
+    session: Session, original: Ticket, actor: User, parts: list[tuple[str, str]], request_type: Optional[RequestType] = None,
+    approval_covered: bool = False, answers_required: bool = True,
 ) -> list[Ticket]:
     """Makes one sub-ticket per (subject, details) part. Blank-subject parts are the
     caller's to drop; here every subject must be filled in."""
@@ -296,8 +307,9 @@ def split_ticket(
         raise SplitError("This request is waiting for approval; split it once it has been approved")
     untriaged = original.triaged_at is None
     category = None if untriaged else (session.get(Category, original.category_id) if original.category_id else None)
-    if not untriaged and (category is None or original.impact is None or original.urgency is None):
-        raise SplitError("This ticket has no category, impact and urgency to give its parts")
+    if not untriaged and (category is None or (takes_priority(original.type) and (original.impact is None or original.urgency is None))):
+        # A service request has no impact or urgency (#423): its parts take its category and nothing else of the kind.
+        raise SplitError("This ticket has no category, impact and urgency to give its parts" if takes_priority(original.type) else "This ticket has no category to give its parts")
     subjects = [(subject or "").strip() for subject, _ in parts]
     if any(not subject for subject in subjects):
         raise SplitError("Each part needs a subject")
@@ -322,6 +334,7 @@ def split_ticket(
                 session, original, actor, subject=subject, details=details, category=category,
                 impact=Level(original.impact) if original.impact else None,
                 urgency=Level(original.urgency) if original.urgency else None,
+                request_type=request_type, approval_covered=approval_covered, answers_required=answers_required,
                 event_detail=UNTRIAGED_SPLIT_DETAIL if untriaged else None,
             ))
         except TriageError as error:

@@ -3,7 +3,7 @@
    kind of request and the answers typed. Everything the rules produce is ticked; the agent can untick, or tick the
    others, before triaging. The hidden listed ids tell the server which were shown, so one the agent never saw is
    decided by the rules. #}
-<div id="triage-subrequests"
+<div id="triage-subrequests" data-sr-only{% if sr is defined and not sr %} hidden{% endif %}
   hx-get="/tickets/triage-subrequests?number={{ ticket.number }}" hx-trigger="change from:#triage-form"
   hx-include="#triage-form" hx-target="this" hx-swap="outerHTML">
   {% if rows %}

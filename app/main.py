@@ -7,7 +7,7 @@ from fastapi.exception_handlers import http_exception_handler, request_validatio
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from app.templating import is_htmx, templates
+from app.templating import is_htmx, templates, wants_full_page
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -18,9 +18,9 @@ from app.config import settings, unsafe_setting_errors
 from app.log_redaction import redact_approval_tokens
 from app.static_url import STATIC_DIR, file_version
 from app.sessions import COOKIE_MAX_AGE_SECONDS
-from app.telemetry import start_telemetry
+from app.telemetry import quiet_http_client_logging, start_telemetry
 from app.models import User, UserRole
-from app.routers import action_links, admin, approvals, attachments, auth, bulk_resolve, data_protection, dev_tools, feedback, health, legal, msp_mail, link_account, my_settings, notifications, portal, reports, teams_bot, tickets, webhooks
+from app.routers import action_links, admin, approvals, attachments, auth, bulk_resolve, data_protection, merging, ticket_deletion, dev_tools, feedback, health, legal, msp_mail, link_account, my_settings, notifications, people, portal, reports, teams_bot, tickets, webhooks
 
 
 @asynccontextmanager
@@ -72,7 +72,21 @@ def _htmx_error_in_preview(message: str, status_code: int, target: str) -> HTMLR
                         headers={"HX-Retarget": f"#{target}", "HX-Reswap": "innerHTML"})
 
 
+_HEADINGS = {403: "No access", 404: "Not found", 422: "Check what you entered"}
+
+
+def _boosted_error_page(request: Request, status_code: int, message: str):
+    """A link or form followed with hx-boost swaps the response into the whole <body>, so a refusal must be a full page (the frame
+    and the message), not the small fragment an htmx form gets. base.html lets htmx swap it although it is a 4xx."""
+    heading = _HEADINGS.get(status_code, "That did not work")
+    return templates.TemplateResponse(
+        request, "error_page.html", {"user": getattr(request.state, "user", None), "heading": heading, "message": message}, status_code=status_code
+    )
+
+
 async def handle_http_exception(request: Request, exc: StarletteHTTPException):
+    if wants_full_page(request) and 400 <= exc.status_code < 500:
+        return _boosted_error_page(request, exc.status_code, str(exc.detail))
     if is_htmx(request) and 400 <= exc.status_code < 500:
         target = request.headers.get("hx-target", "")
         if target.endswith("-preview") and target.replace("-", "").isalpha():
@@ -82,6 +96,8 @@ async def handle_http_exception(request: Request, exc: StarletteHTTPException):
 
 
 async def handle_validation_error(request: Request, exc: RequestValidationError):
+    if wants_full_page(request):
+        return _boosted_error_page(request, 422, "Check what you entered: a field is missing, too long or not valid.")
     if is_htmx(request):
         return _htmx_error("Check what you entered: a field is missing, too long or not valid.", 422)
     return await request_validation_exception_handler(request, exc)
@@ -115,7 +131,7 @@ PUBLIC_ROUTERS = [health.router, webhooks.router, approvals.router, action_links
 WEB_ROUTERS = [
     health.router, auth.router, tickets.router, tickets.reference_router, portal.router,
     notifications.router, my_settings.router, link_account.router, admin.router, dev_tools.router,
-    attachments.router, feedback.router, bulk_resolve.router, msp_mail.router, reports.router, data_protection.router,
+    attachments.router, feedback.router, bulk_resolve.router, merging.router, ticket_deletion.router, msp_mail.router, reports.router, data_protection.router, people.router,
 ]
 ROLE_ROUTERS = {
     "web": WEB_ROUTERS,
@@ -157,6 +173,7 @@ def build_app(role: str) -> FastAPI:
 
 
 redact_approval_tokens()
+quiet_http_client_logging()
 start_telemetry()
 # An unknown role is not served as anything wider than public: the start-up check refuses it with a
 # clear message, and until then it gets the smallest set of routes.

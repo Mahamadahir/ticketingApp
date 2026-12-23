@@ -9,6 +9,7 @@ and `person_for_address` / `addresses_of` go the other way, from an address to t
 access is not decided here (app/visibility.py).
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -20,6 +21,8 @@ from sqlmodel import Session, select
 from app.audit import log_action
 from app.config import settings
 from app.models import LinkedIdentity, Ticket, TicketFollower, User, UserRole
+
+logger = logging.getLogger(__name__)
 
 LINK_ACTIVE = "active"  # LinkedIdentity.status (the other values live in app/linked_identities.py)
 LINK_PENDING = "pending"
@@ -79,6 +82,31 @@ def people_for_addresses(session: Session, addresses) -> list[User]:
         ).all()
     )
     return [p for p in people if p.id not in merged]
+
+
+def persons_for_addresses(session: Session, addresses) -> dict[str, User]:
+    """`person_for_address` for many addresses in a few queries: {address (lower case): the person}. An address
+    with no person (no account, no active link) is not in the result. For a report that groups tickets by person."""
+    wanted = {a.strip().lower() for a in addresses if a and a.strip()}
+    if not wanted:
+        return {}
+    linked = dict(
+        session.exec(
+            select(LinkedIdentity.email, LinkedIdentity.main_user_id).where(
+                LinkedIdentity.email.in_(wanted), LinkedIdentity.status == LINK_ACTIVE
+            )
+        ).all()
+    )
+    own: dict[str, User] = {}
+    for u in session.exec(select(User).where(func.lower(User.email).in_(wanted)).order_by(User.id)).all():
+        own.setdefault(u.email.strip().lower(), u)  # two accounts that differ only in case: the lowest id, never the last row
+    mains = {u.id: u for u in session.exec(select(User).where(User.id.in_(set(linked.values())))).all()} if linked else {}
+    found: dict[str, User] = {}
+    for address in wanted:  # a linked address is its main person, as in person_for_address
+        person = mains.get(linked[address]) if address in linked else own.get(address)
+        if person is not None:
+            found[address] = person
+    return found
 
 
 def addresses_of(session: Session, address: str) -> set[str]:
@@ -145,7 +173,7 @@ def normal_oid(oid: Optional[str]) -> Optional[str]:
     return oid.strip().lower() if oid and oid.strip() else None
 
 
-def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_name: str) -> User:
+def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_name: Optional[str]) -> User:
     """The person an Entra sign-in is, matched on the token's object id (`oid`), which never changes,
     and not on the email, which can (a rename, a re-hire, a recycled address). Does not commit.
 
@@ -201,6 +229,12 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
         log_action(session, email, "user", user.id, "oid_bound", f"Entra object id {oid} stored on first matching sign-in")
         return user
 
+    return _create_user(session, oid, email, display_name)[0]
+
+
+def _create_user(session: Session, oid: str, email: str, display_name: Optional[str]) -> tuple[User, bool]:
+    """A new account with the Entra object id stored (and whether this call made it): the one place a person is created from the directory, shared by a first
+    sign-in and by an admin adding someone who has not signed in yet (`user_for_directory_person`). Does not commit."""
     role = UserRole.SUPER_ADMIN if email in settings.super_admin_email_list else UserRole.END_USER
     user = User(email=email, display_name=display_name or email, role=role, entra_object_id=oid)
     session.add(user)
@@ -212,8 +246,40 @@ def resolve_sso_user(session: Session, oid: Optional[str], email: str, display_n
         existing = session.exec(select(User).where(func.lower(User.entra_object_id) == oid)).first()
         if existing is None:
             raise
-        return existing
-    return user
+        return existing, False
+    return user, True
+
+
+def user_for_directory_person(
+    session: Session, oid: str, email: str, display_name: str, *, admin_email: str,
+) -> tuple[User, bool]:
+    """The account of someone found in the directory, and whether it was just created (does not commit). An admin picking a
+    person who has never signed in gets a real account now: the same `_create_user` a first sign-in uses, with the object id
+    stored, so that sign-in finds this account on the id (`resolve_sso_user` step 1) and makes no second one.
+
+    Found, in order, by the object id (a linked identity's id counts: that is the main person), then by the address (a linked
+    address is the main person); an account with this address that is bound to a different object id is refused as at sign-in.
+    An account with the address and no object id yet is used as it is: its first sign-in binds the id. The `oid` is the
+    directory's, never a `local-...` stand-in."""
+    oid = normal_oid(oid)
+    email = (email or "").strip().lower()
+    if oid is None or not email:
+        raise ValueError("A directory person needs an object id and an address")
+    existing = person_for_object_id(session, oid)
+    if existing is not None:
+        return existing, False
+    existing = person_for_address(session, email)
+    if existing is not None:
+        own_address = existing.email.strip().lower() == email  # a linked address is the main person's, whatever their own id is
+        if own_address and existing.entra_object_id is not None and existing.entra_object_id.lower() != oid:
+            raise SsoRefused(
+                "oid_mismatch", f"{email} belongs to a different directory account in this app. Settle it on Admin > Users first."
+            )
+        return merged_into(session, existing) or existing, False
+    user, created = _create_user(session, oid, email, display_name)  # False when a first sign-in won the race: that account is used
+    if created:
+        log_action(session, admin_email, "user", user.id, "created_from_directory", f"{email}, Entra object id {oid}; no sign-in yet")
+    return user, created
 
 
 def person_for_object_id(session: Session, oid: Optional[str]) -> Optional[User]:
@@ -311,7 +377,7 @@ def keep_as_alias(session: Session, user: User, old_email: str, actor_email: str
     log_action(session, actor_email, "user", user.id, "alias_added", f"{old_email} (their old address after an email change)")
 
 
-def _refresh_from_claims(session: Session, user: User, email: str, display_name: str) -> None:
+def _refresh_from_claims(session: Session, user: User, email: str, display_name: Optional[str]) -> None:
     if email and user.email != email:
         taken = session.exec(select(User.id).where(User.email == email, User.id != user.id)).first()
         other = person_for_address(session, email)
@@ -350,3 +416,26 @@ def _flush_or_refuse(session: Session, reason: str) -> None:
             session.flush()
     except IntegrityError:
         raise SsoRefused(reason, "This directory account is already linked to another user. Ask an administrator.")
+
+
+def refresh_job_title(session: Session, user: User, claim_title: Optional[str] = None) -> None:
+    """Keeps the job title stored on an agent (the signature on their emails, #400) up to date at SSO sign-in: the token's `jobTitle`
+    claim if it carries one (an optional claim, so often not). Without it, and only while no title is stored yet, one Graph lookup fills it
+    in (a first sign-in should not wait for the night); a stored title is never looked up again here, the nightly Entra check
+    (app/entra_check.py) keeps it fresh, so a slow Graph cannot slow a sign-in. Never stops a sign-in: a failed lookup changes nothing.
+    Agents only, and does not commit. UNPROVED until staging: whether the real token carries the claim."""
+    if user.role == UserRole.END_USER or user.entra_object_id is None:
+        return
+    title = (claim_title or "").strip()
+    if not title and not user.job_title and settings.graph_configured:
+        from app.graph_client import graph_client
+
+        try:
+            found = graph_client.get_user(user.entra_object_id)
+        except Exception as error:
+            logger.warning("job title lookup at sign-in failed (%s)", type(error).__name__)
+            return
+        title = ((found or {}).get("jobTitle") or "").strip()
+    if title and title != user.job_title:
+        user.job_title = title
+        session.add(user)

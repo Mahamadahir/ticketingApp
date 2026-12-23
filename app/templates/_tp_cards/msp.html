@@ -1,0 +1,13 @@
+  {% if msp_blocked %}
+  <p class="note">Cannot send to the MSP: {{ msp_blocked }}</p>
+  {% else %}
+  <form class="tp-form" hx-post="/tickets/{{ ticket.number }}/send-to-msp/preview" hx-target="#msp-preview" hx-swap="innerHTML"
+        hx-on:input="document.getElementById('msp-preview').innerHTML = ''">
+    <p class="note">The ticket stays in its team, with the status With MSP, and nobody's access changes. You keep access to it and are copied on its mail to the MSP.{% if escalation_is_msp %} This is also what escalating does for this category.{% endif %}</p>
+    <textarea name="reason" maxlength="{{ max_message_length }}" placeholder="Why is it being sent to the MSP?" required>{{ card_values.get('reason', '') }}</textarea>
+    <label><input type="radio" name="scope" value="thread" {{ "" if card_values.get('scope') == "original" else "checked" }} /> Send the thread (the user's messages, emails sent, comments and notes)</label>
+    <label><input type="radio" name="scope" value="original" {{ "checked" if card_values.get("scope") == "original" else "" }} /> Send only the original request (use this when it was passed between teams and the MSP does not need that history)</label>
+    <button type="submit" class="btn btn-primary">Preview</button>
+  </form>
+  <div id="msp-preview"></div>
+  {% endif %}

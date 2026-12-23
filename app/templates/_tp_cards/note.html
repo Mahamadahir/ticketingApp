@@ -1,0 +1,33 @@
+  {% set requester_name = (requester_person.display_name if requester_person and requester_person.display_name else ticket.requester_email) %}
+  {% set is_visible = compose.visible if compose and compose.mode == "note" else card_values.get("visible_to_requester") == "1" %}
+  <div class="tp-compose tp-compose-note" data-mention-url="/tickets/{{ ticket.number }}/mentions">
+    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/note" enctype="multipart/form-data"
+          hx-post="/tickets/{{ ticket.number }}/note" hx-target="main" hx-swap="innerHTML" hx-encoding="multipart/form-data">
+      <p class="tp-hint tp-hint-private">Only agents can see internal notes. Type @ to mention an agent who can open this ticket.</p>
+      <p class="tp-hint tp-hint-visible">This note is for the requester too. Type @ to mention an agent; they see your note either way.</p>
+      <div class="tp-mention-wrap">
+        <textarea name="body" id="note-body" rows="4" maxlength="{{ max_message_length }}" placeholder="Note (does not triage the ticket)..." required
+                  aria-autocomplete="list" aria-controls="note-mentions" autocomplete="off">
+{{- compose.body if compose and compose.mode == "note" else card_values.get("body", "") -}}</textarea>
+        <ul class="tp-mentions" id="note-mentions" role="listbox" aria-label="Agents you can mention" hidden></ul>
+      </div>
+      <input type="hidden" name="seen" value="{{ latest_post_id }}" />
+      {% if compose and compose.mode == "note" and compose.draft %}<input type="hidden" name="draft" value="{{ compose.draft }}" />{% elif card_error and card_values.get("draft") %}<input type="hidden" name="draft" value="{{ card_values.draft }}" />{% endif %}
+      {% with attach_id = "note-files" %}{% include "_attach_control.html" %}{% endwith %}
+      {% if card_error %}{% include "_refused_files.html" %}{% endif %}
+      {% if can_work %}
+      <div class="tp-visible-box">
+        <label class="tp-visible">
+          <input type="checkbox" name="visible_to_requester" value="1" {{ "checked" if is_visible else "" }} />
+          <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          Visible to the requester
+        </label>
+        <p class="tp-visible-says" role="status">{{ requester_name }} will see this note in the portal. It is not sent by email.{% if not ticket.triaged_at %} It shows once the ticket is triaged.{% endif %}</p>
+      </div>
+      {% endif %}
+      <div class="tp-compose-row">
+        {% with blank_label = "No change (" ~ ticket.status|status_label ~ ")" %}{% include "_next_status.html" %}{% endwith %}
+        <button type="submit" class="btn btn-primary">Add note</button>
+      </div>
+    </form>
+  </div>

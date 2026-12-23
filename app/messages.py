@@ -4,9 +4,10 @@ notes, what the requester is allowed to see, and the agent timeline.
 Rules that live here and nowhere else:
 - Only requester_visible_messages may feed the portal or outbound mail. It
   returns PUBLIC messages only, so an internal note cannot reach either.
-- A ticket cannot be emailed until it is triaged (`can_email_now`). Notes can be added any time. The one exception is
-  the split notice (`EMAIL_BEFORE_TRIAGE`): an automatic "your request was split" that says nothing hidden and is sent
-  whether or not the original or its parts are triaged yet.
+- A ticket cannot be emailed until it is triaged (`can_email_now`). Notes can be added any time. The exceptions are
+  the kinds in `EMAIL_BEFORE_TRIAGE`: the split notice (an automatic "your request was split" that says nothing hidden)
+  and the follower update (what the requester or another follower wrote, passed on to a follower who was not on it).
+  Both are sent whether or not the ticket is triaged yet.
 - Which messages show on which ticket of a split request (_shared_conversation), the
   one thread subject (thread_subject) and the "About:" line (about_labels).
 - What a requester is told about a ticket's state, in plain words: `requester_status` (the one mapping from the
@@ -37,9 +38,10 @@ from app.models import (
 )
 from app.request_questions import answer_rows
 from app.notifications import notify_agent_emailed, notify_reply, withdraw_mentions
-from app.outbox import SPLIT_NOTICE
-from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, SPLIT_EMAIL_ENABLED, count_setting, get_flag
+from app.outbox import FOLLOWER_UPDATE, MERGE_NOTICE, SPLIT_NOTICE
+from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, MERGE_EMAIL_ENABLED, SPLIT_EMAIL_ENABLED, count_setting, get_flag
 from app.sla import note_first_response
+from app.ticket_types import scheduled_date
 from app.time_zones import format_long_date, relative_time
 from app.reply_channel import AGENT, EMAIL, MESSAGE_CHANNELS, PORTAL, SYSTEM, TEAMS_CHANNEL, queue_reply, route_for
 from app.storage import Storage, get_storage
@@ -95,9 +97,12 @@ def _record(
 
 # Outbox kinds (app/outbox.py) that go to the requester even though the ticket is not triaged. A deliberate exception to "no
 # email until triaged", decided here and nowhere else: the split notice carries only the new references and subjects the
-# requester themselves caused, and is sent when an agent splits an untriaged ticket (#259). The acknowledgement
-# is the other automatic receipt that does not wait; it has its own builder and carries no ticket content.
-EMAIL_BEFORE_TRIAGE = (SPLIT_NOTICE,)
+# requester themselves caused, and is sent when an agent splits an untriaged ticket (#259). The follower update is the
+# second (#378): it only passes on what the requester or another follower wrote (never IT's own content), so holding it
+# would leave followers out of the conversation. The merge notice is the third (#381): it only says which ticket the request
+# was merged into, and the merged ticket may never have been triaged. The acknowledgement is the other automatic receipt that
+# does not wait; it has its own builder and carries no ticket content.
+EMAIL_BEFORE_TRIAGE = (SPLIT_NOTICE, FOLLOWER_UPDATE, MERGE_NOTICE)
 
 
 def can_email_now(ticket: Ticket, kind: Optional[str] = None) -> bool:
@@ -142,6 +147,12 @@ class EmailPreview:
     also_email: bool = True  # and by email (always, unless it goes to Teams only)
     files: Optional[list] = None  # (name, size) of each file that would be attached, set by the caller that holds them
     header: str = ""  # the header the email starts with (email_header), "" when it goes to Teams only; not part of `body`
+    signature: str = ""  # the agent's signature (agent_signature), "" when it goes to Teams only; not part of `body`, which is what is recorded
+
+    @property
+    def body_as_sent(self) -> str:
+        """The text as the email will carry it (the body, then the signature), for the preview."""
+        return with_signature(self.body, self.signature)
 
 
 # The statuses an agent may pick when emailing the requester or adding a note. New is left only by
@@ -162,7 +173,7 @@ class BadStatusChoice(Exception):
 
 
 def status_choices(session: Session, ticket: Ticket) -> list[TicketStatus]:
-    """The statuses the Email user and Add note dropdowns offer for this ticket; empty means no
+    """The statuses the Reply to user and Add note dropdowns offer for this ticket; empty means no
     dropdown and the status is left alone: an untriaged ticket, one waiting for approval, a
     finished one, or an original whose status follows its sub-tickets (app/splitting.py)."""
     from app.splitting import has_sub_tickets
@@ -228,7 +239,26 @@ def preview_email(
         also_email=route.email,
         # Shown only when it goes by email; a Teams-only reply carries no header.
         header=email_header(session, ticket, HEADER_AGENT, author.display_name if author else None) if route.email else "",
+        signature=agent_signature(session, author.display_name, author.job_title) if author is not None and route.email else "",
     )
+
+
+def reply_hint(session: Session, ticket: Ticket, requester_name: Optional[str], candidates: list) -> str:
+    """The line above the Reply to user form: where the reply will go, worked out by the same `route_for` the preview uses, with
+    every follower copied (how the form starts). The preview stays the final word, since unticking followers can change the route."""
+    followers = len(candidates)
+    route = route_for(session, ticket, automatic=False, copies_followers=followers > 0)
+    plural = "" if followers == 1 else "s"
+    if not route.teams:
+        return f"Goes to {ticket.requester_email} by email and is copied to {followers} follower{plural}."
+    name = requester_name or ticket.requester_email
+    copied = f", copied to {followers} follower{plural}" if followers else ""
+    hint = f"Goes to {name} in Teams and by email{copied}." if route.email else f"Goes to {name} in Teams."
+    # Internal followers are always copied and cannot be unticked, so with one the advice would not work.
+    can_untick_all = not any(f.is_internal for f in candidates)
+    if followers and can_untick_all and route.email and not route_for(session, ticket, automatic=False, copies_followers=False).email:
+        hint += " Leave everyone unticked to send it only in Teams."  # the copy to followers is what adds the email
+    return hint
 
 
 def in_a_split(session: Session, ticket: Ticket) -> bool:
@@ -335,6 +365,34 @@ def record_split_notice(session: Session, original: Ticket, parts: list[Ticket])
     listing = "\n".join(f"{part.reference} {part.subject}" for part in parts)
     body = render_template(session, "split_notice", {**ticket_values(original), "new_tickets": listing}).body
     return record_notice(session, original, body, copy_followers=True, kind=SPLIT_NOTICE)
+
+
+def merge_notice_text(session: Session, merged: list[Ticket], survivor: Ticket) -> tuple[str, str]:
+    """(subject, body) of the merge notice for one requester whose tickets `merged` were merged into `survivor`: the admin template
+    `merge_notice` filled in, and a line naming each further ticket of the same person. The one place the text is made, so the preview
+    on the merge page and the email cannot differ."""
+    from app.email_templates import render_template, ticket_values  # here, as email_header does
+
+    first = merged[0]
+    values = {**ticket_values(first), "survivor_reference": survivor.reference, "survivor_subject": survivor.subject}
+    rendered = render_template(session, "merge_notice", values)
+    body = rendered.body
+    if len(merged) > 1:
+        body += "\n\nThe same applies to your other requests: " + "; ".join(f"{t.reference} ({t.subject})" for t in merged[1:]) + "."
+    return rendered.subject, body
+
+
+def record_merge_notice(session: Session, merged: list[Ticket], survivor: Ticket) -> Optional[Message]:
+    """The automatic "your request was merged" notice (#381) to the requester of `merged[0]`, about it and, when the same requester had
+    more than one ticket merged, about each (one email per person). It says which ticket their request is handled on now and that a
+    reply there reaches IT Support; it is recorded on the first merged ticket (so its timeline and the requester's portal show it)
+    and queued like any notice: counted towards the automatic email cap, allowed before triage (EMAIL_BEFORE_TRIAGE), under the
+    merged ticket's own reference so it threads into the conversation the requester already has. Nothing when `merge_email_enabled`
+    is off. The words are the admin template `merge_notice`, filled in now. Does not commit."""
+    if not merged or not get_flag(session, MERGE_EMAIL_ENABLED):
+        return None
+    _, body = merge_notice_text(session, merged, survivor)
+    return record_notice(session, merged[0], body, copy_followers=False, kind=MERGE_NOTICE)
 
 
 def add_note(
@@ -647,12 +705,17 @@ def requester_status(
     for the dates; `can_reopen` is whether this viewer may reopen it (the requester, not a follower), which decides
     whether a Resolved ticket says so. A follower (`is_requester` False) is not the one being waited for, so Awaiting
     user reads "Waiting for a reply" to them on every portal page (the request page and My requests)."""
+    if ticket.merged_into_id is not None:
+        # A merged ticket (#381) is Closed underneath, but to the requester it is the same request, handled on another ticket.
+        target = session.get(Ticket, ticket.merged_into_id)
+        label = f"Merged into {target.reference}" if target is not None else "Merged"
+        return RequesterStatus(label, "gray", label, "")
     label, tone = REQUESTER_STATUS_WORDING[ticket.status]
     if ticket.status == TicketStatus.AWAITING_USER and not is_requester:
         label = FOLLOWER_WAITING_LABEL
     sentence, note = label, ""
-    if ticket.status == TicketStatus.SCHEDULED and ticket.due_on is not None:
-        sentence = f"Scheduled for {format_long_date(ticket.due_on, zone)}"
+    if ticket.status == TicketStatus.SCHEDULED and scheduled_date(ticket) is not None:
+        sentence = f"Scheduled for {format_long_date(scheduled_date(ticket), zone)}"
     elif ticket.status == TicketStatus.RESOLVED:
         note = _reopen_clause(session, ticket, zone, can_reopen)
         sentence = label + note
@@ -736,7 +799,7 @@ def requester_last_update(
     status = status or requester_status(session, ticket, zone, can_reopen=can_reopen)
     if ticket.status == TicketStatus.AWAITING_APPROVAL:
         return _approval_progress(session, ticket)
-    if ticket.status == TicketStatus.SCHEDULED and ticket.due_on is not None:
+    if ticket.status == TicketStatus.SCHEDULED and scheduled_date(ticket) is not None:
         return status.sentence
     if ticket.status == TicketStatus.RESOLVED and ticket.resolved_at is not None:
         return f"Resolved on {format_long_date(ticket.resolved_at, zone)}" + status.reopen_note
@@ -804,6 +867,23 @@ def email_header(session: Session, ticket: Ticket, kind: str, agent: Optional[st
     lines.append(render_template(session, "header_reply", values).body)
     lines = [line for line in lines if line.strip()]
     return "\n".join(lines + [HEADER_RULE]) + "\n\n" if lines else ""
+
+
+def agent_signature(session: Session, name: Optional[str], job_title: Optional[str]) -> str:
+    """The text signature of an email an agent sends under their own name (the "Agent signature" template, #400): "" when the admin
+    has emptied it. The title is the one stored on the user (Entra), never looked up here. Only the agent's own emails get one:
+    Reply to user, resolve, close and the MSP emails an agent sends, and their previews; never an automatic email."""
+    from app.email_templates import render_template
+
+    return render_template(
+        session, "agent_signature", {"agent_name": (name or "").strip() or "IT Support", "job_title": (job_title or "").strip()}
+    ).body
+
+
+def with_signature(body: str, signature: str) -> str:
+    """The body, one blank line, then the signature. The blank line that keeps Exchange's disclaimer apart comes after it
+    (graph_client.end_with_blank_line), so nothing is added here."""
+    return f"{body.rstrip()}\n\n{signature}" if signature else body
 
 
 def about_text(ticket: Ticket) -> str:

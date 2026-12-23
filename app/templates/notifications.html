@@ -29,7 +29,7 @@
 
 <div class="notification-actions">
 {% if unread %}
-<form method="post" action="/notifications/read-all"><button type="submit" class="button-outline">Mark all {{ unread }} as read</button></form>
+<form method="post" action="/notifications/read-all"><input type="hidden" name="return_to" value="{{ return_here(request) }}" /><button type="submit" class="button-outline">Mark all {{ unread }} as read</button></form>
 {% endif %}
 {% if read_count %}
 <form method="post" action="/notifications/clear-read"><button type="submit" class="button-outline">Clear all read ({{ read_count }})</button></form>

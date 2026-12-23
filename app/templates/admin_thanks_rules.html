@@ -1,20 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Admin: Thanks rules{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L: the rules table with an edit panel per rule (the rule's own form, opened from its row), the add form and the review
    queue. Every form posts to its existing route with its existing field names. #}
-<header class="admin-head">
-  <h1>Thanks rules</h1>
-  <p>Replies on a resolved ticket that only say thanks, and so do not reopen it.</p>
-</header>
-<p class="note">
-  A reply on a resolved ticket normally reopens it. If the new text of the reply (not the quoted
-  thread) matches an enabled rule below and the reply has no attachment, it is recorded and the ticket
-  stays resolved. Anything else reopens. Replies are compared in lower case with punctuation and emoji
-  removed, so "Thanks!! :)" is "thanks", and the maximum length counts those remaining characters.
-  A pattern may use <code>*</code> as a wildcard (for example <code>thanks for*resolving</code>).
-  Regular expressions are not supported. Rules apply to portal comments as well as email.
-</p>
+{{ page_head("Thanks rules", "Replies on a resolved ticket that only say thanks, and so do not reopen it.") }}
+{% call page_help("How thanks rules work") %}
+  <p>
+    A reply on a resolved ticket normally reopens it. If the new text of the reply (not the quoted
+    thread) matches an enabled rule below and the reply has no attachment, it is recorded and the ticket
+    stays resolved. Anything else reopens. Replies are compared in lower case with punctuation and emoji
+    removed, so "Thanks!! :)" is "thanks", and the maximum length counts those remaining characters.
+    A pattern may use <code>*</code> as a wildcard (for example <code>thanks for*resolving</code>).
+    Regular expressions are not supported. Rules apply to portal comments as well as email.
+  </p>
+{% endcall %}
 
 <section class="mail-section" aria-labelledby="tr-rules">
   <h2 id="tr-rules">Rules</h2>

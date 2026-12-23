@@ -20,12 +20,14 @@
       <span class="avatar tp-avatar" aria-hidden="true">{{ box.who|initials }}</span>
       <span class="tp-who"{% if box.who_email %} title="{{ box.who_email }}"{% endif %}>{{ box.who }}</span>
       <span class="tp-did">{{ box.title }}</span>
-      <span class="chip t-{{ box.tone }}">
+      {% if box.channels %}{% for label, tone in box.channels %}<span class="chip t-{{ tone }}">{{ label }}</span>{% endfor %}
+      {% else %}<span class="chip t-{{ box.tone }}">
         {%- if box.kind == "note" %}<svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 018 0v3"></path></svg>
         {%- elif box.kind == "visible_note" %}<svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>{% endif -%}
-        {{ box.chip }}</span>
+        {{ box.chip }}</span>{% endif %}
       {% if box.alert %}<span class="chip t-red">{{ box.alert }}</span>{% endif %}
       {% if box.source %}<span class="muted small">[{{ box.source.reference }} {{ box.source.subject }}]</span>{% endif %}
+      {% if box.merged_from %}<span class="from-tag">From <a href="/tickets/{{ box.merged_from.number }}">{{ box.merged_from.reference }}</a></span>{% endif %}
       <time class="tp-when">{{ box.at|local_time }}</time>
       {% if box.can_manage %}
       <details class="tp-more tp-note-menu">
@@ -78,21 +80,77 @@
     <div class="tp-resolution"><span class="muted small">Resolution notes</span>
       <div class="message-body tp-msg-body">{{ box.notes }}</div></div>
     {% endif %}
+    {% if box.forward %}{% set f = box.forward %}
+    {# The message a forward opened the ticket with (#531): the forwarded original open, what the forwarder wrote above it. #}
+    {% if f.header %}<p class="muted small tp-extra">{{ f.header }}</p>{% endif %}
+    {% if f.noted %}
+    <p class="muted small tp-extra">{{ f.forwarder }} added an internal note (above)</p>
+    {% elif f.wrote is not none %}
+    <p class="muted small tp-extra">{{ f.forwarder }} wrote:</p>
+    <div class="message-body tp-msg-body">{{ email_body(box.message, f.wrote) }}</div>
+    {% else %}
+    <p class="muted small tp-extra">Forwarded with no message</p>
+    {% if f.above %}
+    <details class="tp-quoted">
+      <summary>Show what was above</summary>
+      <div class="message-body tp-msg-body tp-quoted-body">{{ email_body(box.message, f.above) }}</div>
+    </details>
+    {% endif %}
+    {% endif %}
+    <div class="message-body tp-msg-body">{{ email_body(box.message, f.original) }}</div>
+    {% endif %}
     {% if box.body %}
-    <div class="message-body tp-msg-body">{{ box.body }}</div>
+    <div class="message-body tp-msg-body">{{ email_body(box.message, box.body) }}</div>
     {% if box.quoted %}
     <details class="tp-quoted">
       <summary>Show quoted text</summary>
-      <div class="message-body tp-msg-body tp-quoted-body">{{ box.quoted }}</div>
+      <div class="message-body tp-msg-body tp-quoted-body">{{ email_body(box.message, box.quoted) }}</div>
     </details>
     {% endif %}
     {% endif %}
     {% if box.files %}
     <ul class="tp-files" aria-label="Attachments">
-      {% for file in box.files %}<li class="chip t-gray tp-file"><a href="/attachments/{{ file.id }}">{{ file.display_name or file.filename }}</a> <span class="muted small">{{ file.size|file_size }}</span></li>{% endfor %}
+      {% for file in box.files %}<li class="chip t-gray tp-file">{% if opens_in_browser(file) %}<a href="/attachments/{{ file.id }}" hx-boost="false" target="_blank" rel="noopener">{{ file.display_name or file.filename }}</a>{% else %}<a href="/attachments/{{ file.id }}?download=1" hx-boost="false" download>{{ file.display_name or file.filename }}</a>{% endif %} <span class="muted small">{{ file.size|file_size }}</span></li>{% endfor %}
     </ul>
     {% endif %}
     {% for line in box.extra %}<p class="muted small tp-extra">{{ line }}</p>{% endfor %}
+    {% if box.teams_delivery %}{% set t = box.teams_delivery %}
+    {# The Teams copy of an agent's reply (#495), above its email line. #}
+    <div class="tp-delivery">
+      <p class="tp-delivery-head">
+        <b>Teams message to the requester</b>
+        <span class="chip t-{{ t.tone }}">{% if t.state == "sent" %}Sent {{ t.sent_at|local_time }}{% else %}{{ t.label }}{% endif %}</span>
+      </p>
+      {% if t.note %}<p class="muted small tp-extra">{{ t.note }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if box.delivery %}{% set d = box.delivery %}
+    {# An email the app sent or queued about this ticket (#349): its kind, who it went to, its state, and what was kept of its text. #}
+    <div class="tp-delivery">
+      <p class="tp-delivery-head">
+        <b>{{ d.label }}</b>
+        <span class="chip t-{{ d.tone }}">{% if d.state == "sent" %}Sent {{ d.sent_at|local_time }}{% elif d.state == "held" %}Held back by the limit{% elif d.state == "failed" %}Failed{% else %}Queued{% endif %}</span>
+      </p>
+      <p class="muted small tp-extra">To: {{ d.to }}{% if d.cc %} &middot; Cc: {{ d.cc }}{% endif %}</p>
+      {% if d.state == "held" %}
+      <p class="tp-line">{{ d.reason }}</p>
+      {% if d.can_send_anyway %}
+      <form method="post" action="/tickets/{{ ticket.number }}/emails/{{ d.row_id }}/send-anyway" hx-post="/tickets/{{ ticket.number }}/emails/{{ d.row_id }}/send-anyway" hx-target="main" hx-swap="innerHTML">
+        <button type="submit" class="btn">Send anyway</button>
+      </form>
+      {% endif %}
+      {% elif d.state == "failed" and d.reason %}<p class="tp-line">{{ d.reason }}</p>
+      {% elif d.state == "queued" and d.released_by %}<p class="muted small tp-extra">Released by {{ d.released_by }} with Send anyway; it goes out next.</p>
+      {% elif d.state == "queued" and d.reason %}<p class="muted small tp-extra">Waiting: {{ d.reason }}</p>{% endif %}
+      {% if not box.message %}
+      <details class="tp-quoted">
+        <summary>Show text</summary>
+        {% if d.text %}<div class="message-body tp-msg-body tp-quoted-body">{{ d.text }}</div>
+        {% else %}<p class="muted small tp-quoted-body">The text is written when the email is sent.</p>{% endif %}
+      </details>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if box.reactions %}
     <ul class="tp-reactions" aria-label="Reactions">
       {% for r in box.reactions %}

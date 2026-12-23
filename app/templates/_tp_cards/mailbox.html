@@ -1,0 +1,83 @@
+{% from "_page_macros.html" import page_help %}
+{% from "_people_picker.html" import people_picker %}
+  {% if mailbox_card and not mailbox_card.requester %}
+  {# Set up mailbox change (#397): the mailbox is always the requester's, so a requester with no mailbox in the directory gets nothing to fill in. #}
+  <div class="tp-form">
+    <p class="note" role="alert">{{ mailbox_card.no_mailbox }}</p>
+  </div>
+
+  {% elif mailbox_card and not mailbox_card.family %}
+  {# Set up mailbox change (#364, #397): a ticket whose kind of request is not a mailbox one first asks which kind, then shows only that kind. #}
+  <div class="tp-form">
+    <p class="note">What kind of change is this? The card then shows only that kind.</p>
+    <div class="rq-actions">
+      {% for key, label in (("forwarding", "Forward mail"), ("access", "Mailbox access")) %}
+      <a class="btn" href="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-get="/tickets/{{ ticket.number }}?action=mailbox&kind={{ key }}" hx-target="#tp-card" hx-swap="outerHTML" hx-push-url="false">{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif mailbox_card %}
+  {# Set up mailbox change (#364, #397, app/agent_mailbox.py): for a request that arrived by email or Teams. One kind of change on the card
+     (`mailbox_card.family`: forwarding or access), a bordered block for each change (_mailbox_agent_rows.html; static/mailbox-rows.js). A plain
+     POST that also works with htmx, like the other cards. The first send only CHECKS: the block below lists the requests the changes make
+     (several split this ticket into parts) and the warnings, and the changes are made only when its Confirm is sent with the token. #}
+  {% set mb_family = mailbox_card.family %}{% set mb_rows = mailbox_card.rows %}{% set mb_blank = mailbox_card.blank %}{% set mb_kinds = mailbox_card.kinds %}
+  {% set mailbox_zone = mailbox_card.zone %}{% set quarter_times = mailbox_card.quarter_times %}{% set mailbox_max_days = mailbox_card.max_days %}{% set mailbox_max_rows = mailbox_card.max_rows %}
+  <form class="tp-form mb-form" id="mb-form" method="post" action="/tickets/{{ ticket.number }}/mailbox/set-up" hx-post="/tickets/{{ ticket.number }}/mailbox/set-up" hx-target="main" hx-swap="innerHTML" data-zone="{{ mailbox_zone }}">
+    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Check</button>
+    {% set mb_owner = mailbox_card.owner %}
+    <p class="mb-mailbox"><strong>Mailbox:</strong> {{ mb_owner.name }} ({{ mb_owner.mail }}){% if mb_owner.job_title or mb_owner.department %}, {{ [mb_owner.job_title, mb_owner.department]|select|join(", ") }}{% endif %}{% if mb_owner.mail != mailbox_card.requester.mail %} <span class="note">(not the requester)</span>{% endif %}</p>
+    <div class="mb-owner-pick">
+      {# Whose mailbox (#517): the requester unless the agent picks someone else. Only an id is posted; the server fetches the person again. #}
+      {{ people_picker("pp-mbowner", "directory", "owner_email", "Whose mailbox is it? (leave as it is for the requester)", oid_name="owner_object_id", value=mb_owner.mail if mailbox_card.form.owner_object_id else "",
+         oid_value=mailbox_card.form.owner_object_id, chosen=(mb_owner.name ~ " (" ~ mb_owner.mail ~ ")") if mailbox_card.form.owner_object_id else "",
+         hint="Only needed when the request is about someone else's mailbox, for example a manager asking about a team member. The owner is emailed when it is set up.") }}
+    </div>
+    <p class="note">Set up without an approval: say below how you confirmed it. More than one request splits this ticket into a part for each.</p>
+    {% call page_help("How this card works") %}
+    <p>For a request that came in by email or Teams. You are IT, so this is set up for the requester without an approval: say below how you confirmed it. Add a change for each person or time; changes with the same From and To are one request, and more than one request splits this ticket into a part for each.</p>
+    {% endcall %}
+    {% if card_error and not mailbox_card.check %}<p class="error" role="alert">{{ card_error }}</p>{% endif %}
+
+    {% include "_mailbox_agent_rows.html" %}
+
+    <div class="form-grid mb-note-grid">
+      <label class="field field-wide"><span>How you confirmed this request <span class="field-hint">(required; it applies to every request below)</span></span>
+        <textarea name="note" rows="2" maxlength="{{ mailbox_card.max_note }}" placeholder="For example: Confirmed by phone with the owner, 10:05" required>{{ mailbox_card.form.note }}</textarea>
+      </label>
+    </div>
+    <p class="note">The note goes on the ticket (on each part, when it is split) and in the audit log. The requester does not see it.</p>
+
+    <button type="submit" class="btn btn-primary">Check</button>
+    {% if mailbox_card.check %}
+    {% set check = mailbox_card.check %}
+    <section class="mb-check" id="mb-check" aria-labelledby="mb-check-title" role="alert">
+      <h3 class="mb-check-head" id="mb-check-title">This will set up {{ check.groups|length }} request{{ "" if check.groups|length == 1 else "s" }}{% if check.groups|length > 1 %}: this ticket is split into {{ check.groups|length }} parts{% endif %}</h3>
+      <div class="mb-check-body">
+        <ol class="mb-groups">
+          {% for g in check.groups %}
+          <li>
+            <strong>{{ g.owner.name }}'s mailbox</strong>{% if g.owner.job_title or g.owner.department %} ({{ [g.owner.job_title, g.owner.department]|select|join(", ") }}){% endif %}{% if g.owner_is_other %}, not the requester: the owner will be emailed about this{% endif %}, from {{ g.start }} until {{ g.end }}
+            <ul>{% for r in g.rows %}<li>{{ r.person.name }}: {{ r.what }} <span class="note">(change {{ r.number }})</span></li>{% endfor %}</ul>
+          </li>
+          {% endfor %}
+        </ol>
+        {% if check.warnings %}
+        <div class="mb-warnings">
+          {% for number, kind, words in check.warnings %}<p><strong>{% if mailbox_card.rows|length > 1 %}Change {{ number }}: {% endif %}</strong>{{ words }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        <p class="note">Nothing has been set up yet. To change anything, change the blocks above and press Check again.</p>
+        <div class="rq-actions">
+          <input type="hidden" name="confirm_token" value="{{ check.token }}" />
+          <button type="submit" name="confirmed" value="1" class="btn btn-primary" id="mb-confirm">{{ "Confirm and set up" if not check.warnings else "I understand, confirm and set up" }}</button>
+          <button type="button" class="btn" id="mb-back">Back</button>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </form>
+  <script src="{{ static_url('mailbox-rows.js') }}" defer></script>
+  <script src="{{ static_url('people-picker.js') }}" defer></script>
+{% endif %}

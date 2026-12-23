@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 
 from sqlmodel import Session, func, select
 
+from app import emergency
 from app import linked_identities as links
 from app.activity import LOGIN_SUCCESS
 from app.identity import requester_emails
@@ -40,7 +41,6 @@ from app.models import (
 )
 from app.permissions import ASSIGNABLE_ROLES, PERMISSIONS
 from app.sessions import live_session_counts
-from app.status_display import NOT_FINISHED
 
 ROLE_TONE = {"super_admin": "t-blue", "agent": "t-green", "end_user": "t-gray"}
 SIGN_IN_METHODS = {
@@ -180,7 +180,8 @@ def _fact_open_tickets(ctx: PersonContext) -> Optional[FactValue]:
             Ticket.assigned_agent_id == ctx.person.id, Ticket.status.not_in(FINISHED_STATUSES)
         )
     ).one()
-    href = "/tickets?" + urlencode({"assignee": ctx.person.id, "status": NOT_FINISHED}) if count else None
+    # No `status`: Active is the queue's default side, and these are unfinished tickets.
+    href = "/tickets?" + urlencode({"assignee": ctx.person.id}) if count else None
     tone = "t-amber" if count and not ctx.person.is_active else None
     return FactValue(_plural(count, "open ticket"), href, tone, "assigned to them" + (" (inactive account)" if tone else ""))
 
@@ -318,6 +319,10 @@ def _perms(ctx: PersonContext) -> dict:
 def _signin(ctx: PersonContext) -> dict:
     person = ctx.person
     return {
+        "emergency_ok": emergency.may_hold_one(person),
+        "emergency_has": bool(person.emergency_password_hash),
+        "emergency_set_at": person.emergency_password_set_at,
+        "emergency_used": person.emergency_password_used_at is not None,
         "local": bool(person.password_hash),
         "locked": ctx.is_locked,
         "locked_until": person.locked_until,
@@ -383,7 +388,7 @@ def person_chips(ctx: PersonContext) -> list[tuple[str, str]]:
 
 
 def person_page_context(
-    session: Session, viewer: User, person: User, *, done: str = "", refusal: Optional[tuple[str, str]] = None
+    session: Session, viewer: User, person: User, *, done: str = "", refusal: Optional[tuple[str, str]] = None, issued_password: str = ""
 ) -> dict:
     """Everything `admin_user_person.html` needs. `refusal` is (section key, message): a refused change, shown in its card."""
     ctx = PersonContext(session, person)
@@ -395,6 +400,7 @@ def person_page_context(
         "sections": sections_for(ctx),
         "done": DONE_MESSAGES.get(done, ""),
         "refusal": refusal,
+        "issued_password": issued_password,  # shown once, by the response that made it (#428); never stored or redirected
     }
 
 

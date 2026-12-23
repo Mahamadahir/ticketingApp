@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Access to my mailbox{% endblock %}
+{% block content %}
+{# #517: the changes someone else asked for on the signed-in person's own mailbox, with Stop now and Cancel. The owner is not the
+   requester, so this is not the request page: it shows who gets what and when, and who asked, and nothing else of the request. #}
+<div class="ap">
+  <div class="nr-head">
+    <h1>Access to my mailbox</h1>
+    <p class="muted">{% if requests %}Changes IT Support has set up, or will set up, on your mailbox because someone asked for them. You can stop or cancel any of them.{% else %}Changes that someone else asked for on your mailbox will appear here.{% endif %}</p>
+  </div>
+
+  {% for r in requests %}
+  <article class="card ap-card" aria-labelledby="mba-{{ r.ticket_number }}">
+    <header class="ap-head">
+      <div><h2 id="mba-{{ r.ticket_number }}">Asked for by {{ r.asked_by }}</h2></div>
+    </header>
+    {% for c in r.changes %}
+    <section aria-label="{{ c.heading }}">
+      <h3>{{ c.heading }} <span class="chip t-{{ c.tone }}">{{ c.state }}</span></h3>
+      <dl class="dl">{% for label, value in c.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+      <p class="rq-hint">{{ c.line }}</p>
+    </section>
+    {% endfor %}
+    {% if r.can_cancel %}
+    <details class="mb-stop">
+      <summary>Cancel{{ "" if r.changes|length == 1 else " this request" }}</summary>
+      <form method="post" action="/portal/mailbox-access/{{ r.ticket_number }}/cancel">
+        <p>Cancel before it starts? Nothing will be changed on your mailbox, and {{ r.asked_by }} is told.</p>
+        <div class="rq-actions"><button type="submit" class="btn btn-danger">Yes, cancel it</button></div>
+      </form>
+    </details>
+    {% endif %}
+    {% if r.can_stop %}
+    {% set first = (r.changes|selectattr("can_stop")|list)[0] %}
+    <details class="mb-stop">
+      <summary>{{ first.stop_summary if r.changes|length == 1 else "Stop this request now" }}</summary>
+      <form method="post" action="/portal/mailbox-access/{{ r.ticket_number }}/stop">
+        <p>{{ first.stop_text if r.changes|length == 1 else "Stop now? Everything this request has switched on is removed. It is removed at the system's next check, usually within a few minutes." }}</p>
+        <div class="rq-actions"><button type="submit" class="btn btn-danger">{{ first.stop_button if r.changes|length == 1 else "Yes, stop it all" }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </article>
+  {% else %}
+  <div class="empty-state"><strong>Nothing to show</strong>When someone asks IT Support for access to your mailbox, it will appear here.</div>
+  {% endfor %}
+</div>
+{% endblock %}

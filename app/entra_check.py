@@ -34,6 +34,7 @@ from sqlmodel import Session, select
 from app.approvals import drop_votes_of
 from app.audit import log_action
 from app.config import settings
+from app.run_summary import RunSummary
 from app.models import Setting, User, UserRole
 from app.notifications import notify_account_deactivated
 from app.sessions import revoke_user_sessions
@@ -97,11 +98,23 @@ def _mark_done(session: Session, now: datetime) -> None:
 def check_accounts(
     session: Session, account_enabled: Optional[Callable[[str], Optional[bool]]] = None
 ) -> CheckResult:
-    """Looks up every checked person once and deactivates those Entra disabled or no longer has. Does not
-    commit. `account_enabled(oid)` returns True, False, or None for not found, and raises when Graph fails."""
+    """Looks up every checked person once, deactivates those Entra disabled or no longer has, and refreshes the job title of
+    each enabled person it could read (the signature on their emails, #400; a title Entra no longer holds is cleared). Does not
+    commit. `account_enabled(oid)` returns True, False, or None for not found, and raises when Graph fails (a test's stand-in:
+    it has no job title to give); the default is the one Graph call that answers both."""
     from app.graph_client import graph_client  # resolved now, so tests can swap the function
 
-    account_enabled = account_enabled or graph_client.account_enabled
+    titles: dict[str, str] = {}
+    if account_enabled is None:
+
+        def account_enabled(oid: str) -> Optional[bool]:
+            details = graph_client.account_details(oid)
+            if details is None:
+                return None
+            if details.job_title is not None:
+                titles[oid] = details.job_title
+            return details.enabled
+
     result = CheckResult()
     people = session.exec(
         select(User)
@@ -125,6 +138,10 @@ def check_accounts(
                 break
             continue
         answered += 1
+        title = titles.get(person.entra_object_id)
+        if enabled is True and title is not None and (title or None) != person.job_title:
+            person.job_title = title or None
+            session.add(person)
         if enabled is not True:
             verdicts.append((person, "account disabled in Entra" if enabled is False else "account not found in Entra"))
     # Entra says nobody exists: far more likely the wrong tenant or stale ids than everyone leaving at once.
@@ -162,13 +179,14 @@ def deactivate(session: Session, person: User, reason: str) -> None:
         notify_account_deactivated(session, admin, person, reason)
 
 
-def run_entra_account_check(session: Session, now: Optional[datetime] = None) -> None:
+def run_entra_account_check(session: Session, now: Optional[datetime] = None) -> RunSummary:
     """The recurring job (app/scheduled_jobs.py). Does nothing unless ENTRA_ACCOUNT_CHECK_ENABLED is on, Graph is
-    configured and tonight's run is due. Raises when every lookup failed, so the failure is visible."""
+    configured and tonight's run is due. Raises when every lookup failed, so the failure is visible.
+    Summary: checked, deactivated, skipped_not_due (it woke outside its nightly window) or skipped_off (the check is off or Graph is not configured)."""
     if not (settings.entra_account_check_enabled and settings.graph_configured):
-        return
+        return RunSummary.of(skipped_off=1)
     if not is_due(session, now or datetime.now(timezone.utc)):
-        return
+        return RunSummary.of(skipped_not_due=1)
     result = check_accounts(session)
     if result.looked_at and (result.gave_up or result.failed == result.looked_at):
         raise RuntimeError(
@@ -176,3 +194,4 @@ def run_entra_account_check(session: Session, now: Optional[datetime] = None) ->
             f"lookups failed ({result.first_error}); is User.Read.All granted?"
         )
     _mark_done(session, now or datetime.now(timezone.utc))
+    return RunSummary.of(checked=result.looked_at, deactivated=result.deactivated)

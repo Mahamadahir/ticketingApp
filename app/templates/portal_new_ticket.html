@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_icons.html" import kind_icon %}
+{% from "_people_picker.html" import people_picker %}
+{% from "_icons.html" import kind_icon with context %}
 {% block title %}New request{% endblock %}
 {% block content %}
 {# 9F: step 1 is a list of links (a plain GET, so it works without JavaScript); step 2 is the form for the chosen kind. Every
@@ -15,7 +16,9 @@
       <h2 id="nr-step1" class="nr-step">1. What do you need?</h2>
       {% for card in cards %}
       {% set on = (card.request_type.id if card.request_type else None) == (chosen.id if chosen else None) %}
-      <a class="kind{{ ' on' if on else '' }}" href="{{ card.href }}"{% if on %} aria-current="true"{% endif %}>
+      {# Without JavaScript this is a plain link and what was typed is lost; with it, the subject and description go along (#494). #}
+      <a class="kind{{ ' on' if on else '' }}" href="{{ card.href }}" title="{{ card.text }}"
+         {% if on %}aria-current="true" hx-boost="false" onclick="return false"{% else %}hx-post="{{ card.switch_href }}" hx-include="[name=subject],[name=description],[name=had_files]" hx-target="main" hx-swap="innerHTML" hx-push-url="{{ card.href }}"{% endif %}>
         {{ kind_icon(card.icon) }}
         <span class="kind-body">
           <span class="kind-title">{{ card.title }}</span>
@@ -35,29 +38,34 @@
       <p class="error" role="alert">{{ mailbox_not_available }}</p>
     </div>
     {% else %}
-    <form class="nr-form card" method="post" action="/portal/new" enctype="multipart/form-data"
-          hx-post="/portal/new" hx-encoding="multipart/form-data" hx-target="#flash" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+    <form class="nr-form card" data-type-form method="post" action="/portal/new" enctype="multipart/form-data"
+          hx-post="/portal/new" hx-encoding="multipart/form-data" hx-target="#flash" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]"
+          hx-on:change="if (event.target.name === 'files') this.querySelector('[name=had_files]').value = event.target.files.length ? '1' : ''">
       <div class="nr-form-head">
         <h2>2. {{ chosen_title }}</h2>
         {% if approval_notice %}
         <p class="nr-notice" role="note"><svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01M11 12h1v5h1"></path></svg> {{ approval_notice }}</p>
         {% endif %}
       </div>
+      {# Set when files are chosen, sent with a type card so the next form can say to attach them again (#494). #}
+      <input type="hidden" name="had_files" value="" />
       <input type="hidden" name="request_type_id" value="{{ chosen.id if chosen else '' }}" />
+      {% if files_note %}<p class="alert-box" role="alert">Attach your files again: they were not carried over when you changed the type of request.</p>{% endif %}
 
-      <label class="nr-field">Subject
+      <label>Subject
         <span class="nr-hint">A few words we will see in the list.</span>
-        <input type="text" name="subject" maxlength="{{ max_subject_length }}" required{% if not chosen %} placeholder="e.g. Outlook keeps asking for a password"{% endif %} />
+        <input type="text" name="subject" maxlength="{{ max_subject_length }}" required{% if carried_subject %} value="{{ carried_subject }}"{% endif %}{% if not chosen %} placeholder="e.g. Outlook keeps asking for a password"{% endif %} />
       </label>
 
       {% with div_id = "request-questions", rows = question_rows, oob = false %}{% include "_request_questions.html" %}{% endwith %}
 
-      <label class="nr-field">Describe what you need, or what is wrong
-        <textarea name="description" rows="6" maxlength="{{ max_message_length }}" required></textarea>
+      <label>Describe what you need, or what is wrong
+        <textarea name="description" rows="6" maxlength="{{ max_message_length }}" required>
+{{ carried_description }}</textarea>
       </label>
 
       {% if offers_required_by %}
-      <label class="nr-field">Needed by (optional)
+      <label>Needed by (optional)
         <span class="nr-hint">We will plan around this date (today or later).</span>
         <input type="date" name="required_by" />
       </label>
@@ -73,14 +81,14 @@
             you are logging it for them; the ticket then reads "Raised by you for them". Everything below applies only
             to a ticket raised for someone else.
           </p>
-          <label>Their email address <input type="email" name="for_email" maxlength="254" /></label>
+          {{ people_picker("pp-for", "directory_or_address", "for_email", "Their email address", oid_name="for_object_id", hint="Search the directory, or type an address outside it.") }}
           <p class="note">{{ "They are set to be told by email that you raised this for them, unless they have turned that off in their own notification settings (the ticket records which). No email is sent yet: sending starts when mail is connected." if tell_requester else "They will not be emailed about this (switched off in Settings)." }}</p>
 
           <h4>Classify and assign now (optional)</h4>
-          <p class="note">A ticket you already understand can skip the triage queue. Choose a category, impact and urgency together.</p>
+          <p class="note">A ticket you already understand can skip the triage queue. Choose a category, and for an incident or a problem the impact and urgency, together. A service request has no impact or urgency (its urgency is its Needed by date), and a major incident is always P1.</p>
           <label>Type (a kind of request chosen above makes it a service request whatever this says)
             <select name="ticket_type">
-              {% for type in ticket_types %}<option value="{{ type.value }}">{{ type.value.replace("_", " ") }}</option>{% endfor %}
+              {% for type in ticket_types %}<option value="{{ type.value }}">{{ type.label }}</option>{% endfor %}
             </select>
           </label>
           <label>Category
@@ -89,14 +97,14 @@
               {% for option, label in category_options %}<option value="{{ option.id }}">{{ label }}</option>{% endfor %}
             </select>
           </label>
-          <label>Impact
-            <select name="impact">
+          <label data-has-priority {{ "hidden" if chosen else "" }}>Impact
+            <select name="impact" {{ "disabled" if chosen else "" }}>
               <option value="">-</option>
               {% for level in levels %}<option value="{{ level.value }}">{{ impact_labels[level] }}</option>{% endfor %}
             </select>
           </label>
-          <label>Urgency
-            <select name="urgency">
+          <label data-has-priority {{ "hidden" if chosen else "" }}>Urgency
+            <select name="urgency" {{ "disabled" if chosen else "" }}>
               <option value="">-</option>
               {% for level in levels %}<option value="{{ level.value }}">{{ urgency_labels[level] }}</option>{% endfor %}
             </select>
@@ -108,7 +116,7 @@
           <h4>Fixed in person? (optional)</h4>
           <p class="note">
             If this was reported and fixed before you logged it, say when (in your time zone, {{ viewer_zone() }}, up to 30 days back). A ticket with a
-            resolved time is created already resolved, needs a category, impact and urgency, and has no SLA. (A
+            resolved time is created already resolved, needs a category (and, for an incident or a problem, impact and urgency), and has no SLA. (A
             request that needs approval cannot be logged as already resolved: it waits for its approvers first.) Leave
             Reported blank with a Resolved time and it is taken to have been reported at that moment.
           </p>
@@ -130,4 +138,5 @@
     {% endif %}
   </div>
 </div>
+{% if is_agent %}<script src="{{ static_url('triage-type.js') }}"></script><script src="{{ static_url('people-picker.js') }}"></script>{% endif %}
 {% endblock %}

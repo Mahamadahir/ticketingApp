@@ -146,6 +146,7 @@ COLUMNS: dict[str, ColumnUse] = {
     # the account
     "user.email": _use(SUBJECT, EMAIL, "account record", anon=REPLACE),
     "user.display_name": _use(SUBJECT, NAME, "account record", anon=REPLACE),
+    "user.job_title": _use(STAFF, LABEL, "the agent's Entra job title, printed in the signature of the emails they send (#400)"),
     "user.entra_object_id": _use(SUBJECT, USER_ID, "account record", anon=NULL),
     "user.teams_replies_also_email": _use(NOT_PERSON, LABEL, "a flag: replies to Teams requests also by email (My settings); not the person's data once the account is anonymised"),
     "user_session.user_id": _use(SUBJECT, USER_ID, "sign-in sessions (the session id is a secret and is never exported)", anon=DELETE),
@@ -179,8 +180,8 @@ COLUMNS: dict[str, ColumnUse] = {
     "auditlog.actor_email": _use(SUBJECT, EMAIL, "audit entries the person made", anon=SCRUB),
     "auditlog.detail": _use(TEXT, FREE_TEXT, "audit entries", anon=SCRUB),
     "ticketevent.actor_email": _use(SUBJECT, EMAIL, "ticket events the person caused", anon=SCRUB),
-    "ticketevent.from_value": _use(SUBJECT, EMAIL, "an event can name an address (a follower added)", anon=SCRUB),
-    "ticketevent.to_value": _use(SUBJECT, EMAIL, "an event can name an address (a follower added)", anon=SCRUB),
+    "ticketevent.from_value": _use(SUBJECT, EMAIL, "an event can name an address (a follower added, the end user changed #279)", anon=SCRUB),
+    "ticketevent.to_value": _use(SUBJECT, EMAIL, "an event can name an address (a follower added, the end user changed #279)", anon=SCRUB),
     "ticketevent.detail": _use(TEXT, FREE_TEXT, "ticket events", anon=SCRUB),
     "ticketevent.group_id": _use(NOT_PERSON, LABEL, "a random id shared by the events one save wrote (#255); names no one"),
     # tickets
@@ -193,13 +194,18 @@ COLUMNS: dict[str, ColumnUse] = {
     "ticket.escalated_by_id": _use(STAFF, USER_ID),
     "ticket.msp_warned_user_id": _use(STAFF, USER_ID),
     "ticket.escalation_reason": _use(TEXT, FREE_TEXT, "agent-written, internal", anon=SCRUB),
+    "ticket.training_would_help": _use(SUBJECT, LABEL, "an agent's internal tick that training would help the requester (#491); in the export, never shown to them, cleared on anonymisation", anon=NULL),
+    "ticket.training_marked_by_id": _use(STAFF, USER_ID, "the agent who ticked 'Training would help' (#491)"),
     "ticket.resolution_notes": _use(TEXT, FREE_TEXT, "the resolution the requester is told", anon=SCRUB),
-    "ticket.graph_conversation_id": _use(NOT_PERSON, LABEL, "the mail thread; cleared so mail from the old address cannot join it", anon=NULL),
     "inboundmail.conversation_id": _use(NOT_PERSON, LABEL, "the mail thread; cleared so mail from the old address cannot join it", anon=NULL),
     "inboundmail.internet_message_id": _use(NOT_PERSON, LABEL, "the Message-ID a reply points at; cleared for the same reason", anon=NULL),
     "teams_held_file.filename": _use(
         NOT_PERSON, LABEL, "a file name held (with the file) while the Teams bot asks which request a message is for; dropped when "
         "the question is answered or expires, and by anonymisation", anon=DELETE,
+    ),
+    "pending_attachment.filename": _use(
+        NOT_PERSON, LABEL, "a file name waiting, with the file, for the worker to store a file the Teams bot received (#551); deleted "
+        "when it is stored or given up on (a minute or so), and by anonymisation", anon=DELETE,
     ),
     "reply_held_file.filename": _use(
         NOT_PERSON, LABEL, "a file name held (with the file) while an agent checks the preview of an email to the requester; dropped "
@@ -212,11 +218,27 @@ COLUMNS: dict[str, ColumnUse] = {
     ),
     "ticket_presence.activity": _use(NOT_PERSON, LABEL, "viewing, email, note or action; names no one"),
     "ticket_presence.action_name": _use(NOT_PERSON, LABEL, "the name of the action panel an agent has open (\"Re-assign\"); names no one"),
+    "message.forward_block": _use(NOT_PERSON, LABEL, "a position (which forwarded block is the requester's, #531); names no one", anon=KEEP),
+    "message.forward_wrote": _use(NOT_PERSON, LABEL, "whether the forwarder wrote above the forwarded mail (#531); a yes or no", anon=KEEP),
+    "message.forward_relayed": _use(NOT_PERSON, LABEL, "whether the outer forwarder is not the requester (#558); a yes or no", anon=KEEP),
+    "message.forward_agent": _use(NOT_PERSON, LABEL, "whether the forwarder is an agent and not the requester (#535); a yes or no", anon=KEEP),
+    "message.forward_noted": _use(NOT_PERSON, LABEL, "whether the forwarder's words were kept as an internal note (#535); a yes or no", anon=KEEP),
     "message.channel": _use(NOT_PERSON, LABEL, "where the message came from or went (email, portal, teams, agent, system); names no one", anon=KEEP),
     "teamsintake.activity_key": _use(NOT_PERSON, LABEL, "one-way hash of an object id and a Teams activity id; names no one and holds no words"),
     "anonymised_requester.address_hash": _use(NOT_PERSON, LABEL, "keyed one-way hash of an anonymised address; the only trace of it, kept so a repeat is recognised"),
+    "ticket.forward_fingerprint": _use(NOT_PERSON, LABEL, "a hash of a forwarded email's sender, time and subject; cleared so it can no longer be matched to the person", anon=NULL),
     "ticket.split_from_id": _use(NOT_PERSON, LABEL, "a ticket id"),
+    "ticket.merged_into_id": _use(NOT_PERSON, LABEL, "a ticket id: the ticket this one was merged into (#381)"),
+    "ticket.merged_at": _use(NOT_PERSON, LABEL, "when the ticket was merged into another (#381)"),
+    "ticket.merged_by_id": _use(STAFF, USER_ID, "the agent who merged the ticket into another (#381)"),
+    "message.merged_from_ticket_id": _use(
+        NOT_PERSON, LABEL, "a ticket id: the ticket a merge moved this message from (#381); the message itself is found by its sender, "
+        "so an export or an anonymisation of the person who wrote it finds it on the ticket it was moved to",
+    ),
+    "ticketfollower.merged_from_ticket_id": _use(NOT_PERSON, LABEL, "a ticket id: the merged ticket this follower came from (#381); goes with the follower row"),
     "ticket.required_by": _use(NOT_PERSON, LABEL, "a date"),
+    "ticket.scheduled_for": _use(NOT_PERSON, LABEL, "a date"),
+    "ticket.scheduled_reason": _use(TEXT, FREE_TEXT, "agent-written, internal (why a ticket is Scheduled)", anon=SCRUB),
     "ticketescalator.user_id": _use(STAFF, USER_ID),
     "ticketfollower.email": _use(SUBJECT, EMAIL, "tickets the person follows or is copied on", anon=DELETE),
     "ticketfollower.user_id": _use(SUBJECT, USER_ID, "tickets the person follows or is copied on", anon=WITH_ROW),
@@ -254,7 +276,10 @@ COLUMNS: dict[str, ColumnUse] = {
     "outboundemail.cc": _use(SUBJECT, EMAIL, "a comma-separated list", anon=REMOVE),
     "outboundemail.subject": _use(TEXT, FREE_TEXT, "emails sent to the person", anon=SCRUB),
     "outboundemail.last_error": _use(TEXT, FREE_TEXT, "why a send failed; Graph's wording can name the recipient", anon=SCRUB),
+    "outboundemail.cap_override_by": _use(OTHER, EMAIL, "the agent who used Send anyway (#349)", anon=SCRUB),
     "outboundemail.body": _use(TEXT, FREE_TEXT, "emails sent to the person; not exported (see the PR decisions)", anon=BLANK),
+    "attachment_retry.graph_message_id": _use(NOT_PERSON, LABEL, "Graph's id of the mail whose files are being retried (#348); names no one"),
+    "attachment_retry.last_error": _use(NOT_PERSON, LABEL, "describe_failure: an exception class or an HTTP status, never an address (#348)"),
     "inboundmail.sender": _use(SUBJECT, NAME, "mail the person sent to the shared mailbox (ids and outcome only)", anon=REPLACE),
     "inboundmail.to_addresses": _use(SUBJECT, EMAIL, "a comma-separated list", anon=REMOVE),
     "inboundmail.cc_addresses": _use(SUBJECT, EMAIL, "a comma-separated list", anon=REMOVE),
@@ -267,9 +292,11 @@ COLUMNS: dict[str, ColumnUse] = {
     # scheduled mailbox changes (#307): the owner is the requester, the target is whoever it was shared with
     "mailbox_change.owner_address": _use(SUBJECT, EMAIL, "scheduled mailbox changes on their mailbox", anon=REPLACE),
     "mailbox_change.owner_object_id": _use(SUBJECT, USER_ID, "scheduled mailbox changes (found by this)", anon=NULL),
+    "mailbox_change.owner_name": _use(SUBJECT, NAME, "the name the owner was chosen with, for the emails (#536); cleared with the address", anon=NULL),
+    "mailbox_change.target_name": _use(SUBJECT, NAME, "the name the other person was chosen with, for the emails (#536); cleared with the address", anon=NULL),
     "mailbox_change.target_address": _use(SUBJECT, EMAIL, "scheduled mailbox changes made for them (forwarding, access)", anon=REPLACE),
     "mailbox_change.target_object_id": _use(SUBJECT, USER_ID, "scheduled mailbox changes made for them (found by this)", anon=NULL),
-    "mailbox_change.created_by": _use(SUBJECT, EMAIL, "who asked for the change (usually the owner)", anon=SCRUB),
+    "mailbox_change.created_by": _use(SUBJECT, EMAIL, "who asked for the change (usually the owner; an agent who set it up from the ticket, #364)", anon=SCRUB),
     "mailbox_change.last_error": _use(TEXT, FREE_TEXT, "the raw Exchange message of a failed attempt; it can name the mailbox", anon=SCRUB),
     "mailbox_change.last_found": _use(TEXT, FREE_TEXT, "what the read-back showed; it can name the mailbox", anon=SCRUB),
     # configuration that names people or things
@@ -282,6 +309,7 @@ COLUMNS: dict[str, ColumnUse] = {
     ),
     "thankscandidate.sample_text": _use(TEXT, FREE_TEXT, "a reply an agent reclosed; may quote a requester", anon=SCRUB),
     "thanksrule.created_by": _use(STAFF, EMAIL),
+    "treatasemptyrule.created_by": _use(STAFF, EMAIL),
     "emailtemplate.updated_by": _use(STAFF, EMAIL),
     "requestsubtemplate.assignee_id": _use(STAFF, USER_ID),
     "cannedresponse.body": _use(NOT_PERSON, LABEL, "admin-written wording"),
@@ -295,10 +323,16 @@ COLUMNS: dict[str, ColumnUse] = {
     "category.name": _use(NOT_PERSON, LABEL),
     "team.name": _use(NOT_PERSON, LABEL),
     "requesttype.name": _use(NOT_PERSON, LABEL),
+    "requesticon.name": _use(NOT_PERSON, LABEL, "an admin-chosen name for an icon"),
+    "requesticon.uploaded_by_id": _use(STAFF, USER_ID, "the admin who uploaded the icon"),
     "requesttype.offers_required_by": _use(NOT_PERSON, LABEL, "a flag"),
     "numbercounter.name": _use(NOT_PERSON, LABEL),
     "scheduledjob.name": _use(NOT_PERSON, LABEL),
     "scheduledjob.run_requested_by": _use(STAFF, EMAIL, "the super admin who asked for a Run now; cleared when the worker starts the run"),
+    "scheduled_job_run.job_name": _use(NOT_PERSON, LABEL),
+    "scheduled_job_run.requested_by": _use(STAFF, EMAIL, "the super admin who asked for this Run now; kept with the run for the job history"),
+    "scheduled_job_run.summary_counts": _use(NOT_PERSON, LABEL, "fixed keys and numbers only, never a name or address"),
+    "scheduled_job_run.ticket_ids": _use(NOT_PERSON, LABEL, "ticket ids only"),
 }
 
 # Column names that suggest a person's data. A column the pattern finds that is not in COLUMNS fails the test.

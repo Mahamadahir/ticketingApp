@@ -10,18 +10,29 @@ served is decided by serving_headers below, from the detected type alone.
 import hashlib
 import re
 from dataclasses import dataclass
+from email.utils import parseaddr
 from typing import Optional
 
 from sqlalchemy import text
 from sqlmodel import Session, select
 
 from app.config import settings
-from app.models import Attachment, Message, ReplyHeldFile, TeamsHeldFile, Ticket, User
+from app.models import Attachment, Message, MessageDirection, ReplyHeldFile, TeamsHeldFile, Ticket, User
 from app.storage import Storage, content_disposition
 from app.visibility import AccessContext, may_view_attachment
 
-# The only types the browser may show in the page. Never SVG or HTML: both can carry script.
-INLINE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+# Pictures the browser may show in the page. Never SVG or HTML: both can carry script.
+PICTURE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+PDF_TYPE = "application/pdf"
+# The only types that open in a browser tab: the pictures, and PDFs (with their own policy, PDF_CSP). Everything else downloads.
+INLINE_TYPES = PICTURE_TYPES | {PDF_TYPE}
+
+# The policy on every response that is not a PDF: nothing may load or run, and the document is sandboxed.
+STRICT_CSP = "default-src 'none'; sandbox"
+# The policy on a PDF shown in the browser. Checked 9 Dec 2026 in headed Chrome 158 and Edge 158: both render a PDF served with
+# the strict policy above (`sandbox` included), so a PDF needs no looser one; the Firefox check is manual (PR #512).
+# Kept as its own name so it can be loosened in one place if a browser's viewer needs it.
+PDF_CSP = STRICT_CSP
 
 # Refused outright: files whose only use is to be run. Compared with the final extension.
 BLOCKED_EXTENSIONS = frozenset(
@@ -80,22 +91,29 @@ def is_inline_type(content_type: str) -> bool:
     return content_type in INLINE_TYPES
 
 
+def opens_in_browser(attachment: Attachment) -> bool:
+    """Whether View (a new tab) shows this file rather than downloading it: decided from the detected type alone (never the file
+    name or the type the sender claimed), so a .pdf that is really HTML still downloads. The one rule behind the eye icon and
+    the target of a file link on the ticket page, the thread and the portal."""
+    return is_inline_type(attachment.content_type)
+
+
 def shown_name(attachment: Attachment) -> str:
     """What the file is called on the ticket page and in a download: the name an agent gave it, else the one it arrived with."""
     return attachment.display_name or attachment.filename
 
 
 def serving_headers(attachment: Attachment, download: bool = False) -> dict[str, str]:
-    """Headers for a response that streams the file itself. Shown in the page only if the
-    detected type is a safe picture (and the person did not ask to download it); everything else is forced to
-    download. nosniff stops a browser guessing a more dangerous type from the content."""
-    show = is_inline_type(attachment.content_type) and not download
+    """Headers for a response that streams the file itself. Shown in the browser only if the detected type is a safe
+    picture or a PDF (and the person did not ask to download it); everything else is forced to download. The type sent is
+    the detected one, so a PDF can never be treated as HTML. nosniff stops a browser guessing a more dangerous type."""
+    show = opens_in_browser(attachment) and not download
     return {
         "Content-Type": attachment.content_type,
         "Content-Disposition": content_disposition(shown_name(attachment), inline=show),
         "X-Content-Type-Options": "nosniff",
         # Nothing the file contains may run or load anything, even if it is shown.
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": PDF_CSP if attachment.content_type == PDF_TYPE else STRICT_CSP,
         "Cache-Control": "private, no-store",
     }
 
@@ -181,7 +199,7 @@ def store_attachment(
         raise AttachmentRejected("That message belongs to another ticket.")
 
     content_type = detect_content_type(data)
-    if inline and is_inline_type(content_type) and len(data) < settings.attachment_inline_min_bytes:
+    if inline and content_type in PICTURE_TYPES and len(data) < settings.attachment_inline_min_bytes:
         return None
 
     content_hash = hashlib.sha256(data).hexdigest()
@@ -240,6 +258,25 @@ def rename_attachment(attachment: Attachment, new_name: str) -> Optional[tuple[s
     return old, name
 
 
+def chosen_name(original: str, requested: Optional[str]) -> str:
+    """The name a person gave a file they were about to send (the attach control, #506), by the rules of `rename_attachment`:
+    cleaned by `clean_filename`, the file's own extension kept whatever was typed, and the file's own (cleaned) name when the
+    request is blank or empty after cleaning. Never an error."""
+    own = clean_filename(original)
+    if not (requested or "").strip():
+        return own
+    stem, dot, extension = own.rpartition(".")
+    ending = f".{extension}" if dot and stem else ""
+    typed = re.split(r"[\\/]", requested)[-1]
+    typed = "".join(c for c in typed if c.isprintable()).strip()  # what clean_filename starts with, before its fallback
+    if ending and typed.lower().endswith(ending.lower()):
+        typed = typed[: -len(ending)]
+    typed = typed.strip().strip(".")
+    if not typed:
+        return own
+    return clean_filename(typed + ending)
+
+
 def attachments_of(session: Session, ticket: Ticket) -> list[Attachment]:
     return list(
         session.exec(select(Attachment).where(Attachment.ticket_id == ticket.id).order_by(Attachment.id)).all()
@@ -269,7 +306,25 @@ class TicketFile:
     attachment: Attachment
     name: str
     who: str
-    viewable: bool  # a picture: View shows it in the browser; anything else downloads either way
+    viewable: bool  # opens_in_browser: a picture or a PDF; anything else downloads either way
+    copies: int = 1  # an emailed picture: how many copies of it this person can see (shown once, "sent N times", #345)
+
+
+def file_origin(person: Optional[User], message: Optional[Message]) -> str:
+    """Who a file on the ticket came from, as the whole phrase the Attachments box shows (#445), decided here and nowhere else.
+    A file a person uploaded (an agent, or a requester in the portal) is "Added by <name>". One that arrived on an email says who
+    sent it ("From jane@example.com"), or "From an email" when the mail carried no address. Any other message's file is "Added by
+    <the sender's name>"; a file with neither a person nor a message is "Added by Unknown"."""
+    if person is not None:
+        return f"Added by {person.display_name or person.email}"
+    if message is None:
+        return "Added by Unknown"
+    name, address = parseaddr(message.sender or "")
+    # Only mail that came in: an agent's emailed reply also has channel "email" (where it went), and its files are theirs.
+    if message.direction == MessageDirection.INBOUND and message.channel in (None, "email"):
+        return f"From {address}" if "@" in address else "From an email"
+    # parseaddr reads a bare "Agent Smith" as the address "Agent", so a sender with no address is shown as written.
+    return f"Added by {name or (address if '@' in address else (message.sender or '').strip()) or 'Unknown'}"
 
 
 def ticket_files(session: Session, user: User, levels: AccessContext, ticket: Ticket) -> list[TicketFile]:
@@ -288,6 +343,37 @@ def ticket_files(session: Session, user: User, levels: AccessContext, ticket: Ti
     for attachment, person, message in rows:
         if not may_view_attachment(session, user, attachment, ticket, levels):
             continue
-        who = (person.display_name or person.email) if person is not None else (message.sender if message is not None else None) or "Unknown"
-        files.append(TicketFile(attachment, shown_name(attachment), who, is_inline_type(attachment.content_type)))
-    return files
+        files.append(TicketFile(attachment, shown_name(attachment), file_origin(person, message), opens_in_browser(attachment)))
+    return _one_entry_per_picture(files)
+
+
+def _one_entry_per_picture(files: list[TicketFile]) -> list[TicketFile]:
+    """Identical emailed pictures (the same `content_hash`, a signature logo that arrives on every reply) become one entry: the
+    most recent copy (the list is newest first), with `copies` set. Display only: the rows stay. Real files are never grouped.
+    Only the files passed in are counted, which are the ones this person may see."""
+    first: dict[str, TicketFile] = {}
+    out = []
+    for f in files:
+        if not f.attachment.is_inline:
+            out.append(f)
+            continue
+        kept = first.get(f.attachment.content_hash)
+        if kept is None:
+            first[f.attachment.content_hash] = f
+            out.append(f)
+        else:
+            kept.copies += 1
+    return out
+
+
+def picture_copies(session: Session, user: User, levels: AccessContext, ticket: Ticket, attachment: Attachment) -> list[Attachment]:
+    """The rows a rename of this file applies to: for an emailed picture, every copy of it on the ticket this person may see
+    (what the page shows as one entry); for anything else, just the file."""
+    if not attachment.is_inline:
+        return [attachment]
+    same = session.exec(
+        select(Attachment).where(
+            Attachment.ticket_id == ticket.id, Attachment.is_inline, Attachment.content_hash == attachment.content_hash
+        ).order_by(Attachment.id)
+    ).all()
+    return [a for a in same if a.id == attachment.id or may_view_attachment(session, user, a, ticket, levels)]

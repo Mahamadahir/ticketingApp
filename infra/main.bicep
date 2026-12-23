@@ -67,6 +67,8 @@ param uvicornWorkers int = 2
 param logRetentionDays int = 30
 @description('Daily ingestion cap for Log Analytics in GB. -1 for no cap.')
 param logDailyCapGb int = 1
+// Share of traces Application Insights keeps (above 0, at most 1); lower it to cut ingestion. 1.0 keeps everything.
+param appInsightsSamplingRatio string = '1.0'
 
 param purgeProtection bool = false
 
@@ -270,6 +272,14 @@ module storage 'modules/storage.bicep' = {
       identityWeb.properties.principalId
       identityWorker.properties.principalId
     ]
+    // Stored files are deleted by the web app during a request (data protection, ticket deletion) and by the worker
+    // (blob-cleanup, the anonymisation purge), so both get the version-deleter role. Not the public app or the
+    // migrate job.
+    versionDeleterPrincipalIds: [
+      identityWeb.properties.principalId
+      identityWorker.properties.principalId
+    ]
+    versionDeleterRoleName: 'Ticketing blob version deleter (${environmentName})'
   }
 }
 
@@ -345,7 +355,10 @@ var webSecretNames = concat(
 // Public receives the webhook and stores it (it checks the client state and writes to the database;
 // it makes no Graph calls) and checks the emailed approval links with the internal key the worker
 // signs them with. It holds no Graph secret: the worker is the only app that calls Graph with one
-// besides web.
+// besides web. The one exception is directory reads for the Teams bot (Log as ticket looks up an author
+// who has never signed in): with the bot on, GRAPH_DIRECTORY_IDENTITY=managedIdentity makes the public
+// app read the directory (nothing else) as its own user-assigned identity, which an Entra admin grants
+// the Graph permission User.Read.All by hand (infra/README.md, "Directory reads for Log as ticket").
 var publicBaseSecretNames = ['database-url', 'session-secret-key-internal', 'graph-webhook-client-state']
 // The bot's secret goes to the two apps that call the Bot Connector: public (replies) and the worker (messages
 // to people). Web and the migrate job never see it.
@@ -395,19 +408,34 @@ var publicName = 'ca-${prefix}-${environmentName}-public'
 // build a link without it) instead of going out with a link to a host that does not exist.
 var publicAppUrl = deployPublicApp ? (!empty(publicAppBaseUrl) ? publicAppBaseUrl : 'https://${publicName}.${appEnvironment.outputs.defaultDomain}') : ''
 
+// Addresses a workload profiles environment reserves for its own infrastructure,
+// Envoy ingress included (learn.microsoft.com/azure/container-apps/custom-virtual-networks).
+// No client can connect from them, so trusting them for X-Forwarded-For is safe.
+var containerAppsPlatformRanges = [
+  '100.100.0.0/17'
+  '100.100.128.0/19'
+  '100.100.160.0/19'
+  '100.100.192.0/19'
+]
+
 var commonEnv = [
   { name: 'ENV', value: environmentName }
   // Migrations run in the migrate job, not at container start.
   { name: 'RUN_MIGRATIONS', value: 'false' }
   { name: 'UVICORN_WORKERS', value: string(uvicornWorkers) }
-  // Trust X-Forwarded-* only from the ingress proxies, which run in the
-  // Container Apps subnet. Without it the app sees http and drops the
-  // HTTPS-only session cookie. Not '*': then uvicorn takes the leftmost
-  // X-Forwarded-For entry, which the client controls, as the client address.
-  { name: 'FORWARDED_ALLOW_IPS', value: network.outputs.containerAppsSubnetPrefix }
+  // Trust X-Forwarded-* only from the ingress proxies. In a workload profiles
+  // environment the Envoy ingress reaches the app from the platform's reserved
+  // 100.100.x.x ranges, not from our subnet: trusting only the subnet made every
+  // request look as if it came from 100.100.0.x (activity log, sessions, rate
+  // limits). Without it the app also sees http and drops the HTTPS-only session
+  // cookie. Not '*': then uvicorn takes the leftmost X-Forwarded-For entry, which
+  // the client controls; with a list it takes the rightmost untrusted entry, the
+  // address Envoy appended.
+  { name: 'FORWARDED_ALLOW_IPS', value: join(concat([network.outputs.containerAppsSubnetPrefix], containerAppsPlatformRanges), ',') }
   { name: 'STORAGE_ACCOUNT_NAME', value: storage.outputs.name }
   { name: 'STORAGE_CONTAINER', value: storageContainerName }
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
+  { name: 'APPLICATIONINSIGHTS_SAMPLING_RATIO', value: appInsightsSamplingRatio }
   { name: 'SSO_TENANT_ID', value: ssoTenantId }
   { name: 'SSO_CLIENT_ID', value: ssoClientId }
   { name: 'GRAPH_TENANT_ID', value: graphTenantId }
@@ -428,6 +456,9 @@ var commonEnv = [
   { name: 'TEAMS_BOT_APP_ID', value: teamsBotEnabled ? botAppIdValue : '' }
   { name: 'TEAMS_BOT_TENANT_ID', value: teamsBotEnabled ? teamsBotTenantId : '' }
 ]
+
+// Directory reads for Log as ticket (#547): the public app only, and only with the bot on. No secret.
+var directoryIdentityEnv = teamsBotEnabled ? [{ name: 'GRAPH_DIRECTORY_IDENTITY', value: 'managedIdentity' }] : []  // public app only
 
 // Every process that can create a mailbox change must say which executor is in use, or it refuses (app/mailbox_executor.py);
 // only the worker also gets the Automation settings, because only it calls Azure.
@@ -498,7 +529,7 @@ module publicApp 'modules/container-app.bicep' = if (deployApps && deployPublicA
     env: concat(commonEnv, publicSecretEnv, [
       { name: 'APP_ROLE', value: 'public' }
       { name: 'AZURE_CLIENT_ID', value: identityPublic.properties.clientId }
-    ], mailboxExecutorEnv)
+    ], mailboxExecutorEnv, directoryIdentityEnv)
     ingress: {
       external: true
       targetPort: 8000

@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Admin: Scheduled jobs{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
 {# 9L, then issue 323: five columns (Job, Status, Last run, Next due, Run now). Run now (super admins, which this whole page is) only asks:
    it sets the job's next due time to now and the worker runs it on its next tick. Each cell carries data-label, which the
    narrow layout shows when a row becomes a card. A stored error is shown as a short summary; the full text is in a details. #}
-<header class="admin-head">
-  <h1>Scheduled jobs</h1>
-  <p>The recurring jobs that must not be missed: auto-close, chase, reminders and the rest.</p>
-</header>
-<p class="note">
-  Jobs that must not be missed are driven by a table: a late run happens once,
-  a failed run is retried, and a run the worker died in is picked up again. Times are in your time zone. The timings are under Settings.
-</p>
+{{ page_head("Scheduled jobs", "The recurring jobs that must not be missed: auto-close, chase, reminders and the rest.") }}
+{% call page_help("How scheduled jobs work") %}
+  <p>
+    Jobs that must not be missed are driven by a table: a late run happens once,
+    a failed run is retried, and a run the worker died in is picked up again. Times are in your time zone. The timings are under Settings.
+  </p>
+{% endcall %}
 
 <p class="job-status" role="status"><strong>{{ status }}</strong></p>
 {% if result %}<div class="notice-bar" role="status">{{ result }}</div>{% endif %}
@@ -50,6 +50,7 @@
           {% elif row.failures_in_a_row %}<span class="chip t-red">Failing</span>
           {% elif row.lease_expires_at and row.lease_expires_at <= now %}<span class="chip t-amber">Did not finish</span>
           {% elif row.name in overdue %}<span class="chip t-amber">Overdue</span>
+          {% elif row.name in some_failed %}{% if some_failed[row.name] %}<a class="chip t-amber" href="{{ some_failed[row.name] }}">Some failed</a>{% else %}<span class="chip t-amber">Some failed</span>{% endif %}
           {% elif row.last_success_at %}<span class="chip t-green">Worked</span>
           {% else %}<span class="chip t-gray">Never run</span>{% endif %}
           <div class="muted small">{% if row.last_success_at %}last success {{ row.last_success_at|local_time }}{% else %}no success yet{% endif %}</div>
@@ -58,13 +59,17 @@
         </td>
         <td data-label="Last run">
           {{ row.last_started_at|local_time if row.last_started_at else "never" }}
+          {% if last_runs.get(row.name) %}<div class="small">{{ last_runs[row.name] }}</div>{% endif %}
           {% if row.lease_owner %}<div class="muted small">Held by {{ row.lease_owner }} until {{ row.lease_expires_at|local_time }}</div>{% endif %}
         </td>
         <td data-label="Next due">
           {{ row.next_run_at|local_time }}
           {% if row.run_requested_at %}<div class="muted small">Run requested at {{ row.run_requested_at|local_time }} by {{ row.run_requested_by }}</div>{% endif %}
         </td>
-        <td class="job-action">{% if row.name in registered %}<a class="btn" href="/admin/scheduled-jobs/{{ row.name }}/run">Run now</a>{% endif %}</td>
+        <td>
+          <a class="btn" href="/admin/job-runs?job={{ row.name|urlencode }}">History</a>
+          {% if row.name in registered %}<a class="btn" href="/admin/scheduled-jobs/{{ row.name }}/run">Run now</a>{% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

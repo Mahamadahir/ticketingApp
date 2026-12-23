@@ -30,6 +30,7 @@ from app.models import (
     MessageDirection,
     Team,
     TeamMembership,
+    TicketType,
     Ticket,
     UserPermission,
     TicketEscalator,
@@ -141,6 +142,16 @@ def is_untriaged(ticket: Ticket) -> bool:
 
 
 def ticket_access(user: User, ticket: Ticket, levels: AccessContext) -> Access:
+    """What this person may do with the ticket: nothing, read it, or work it. A ticket that was merged into another (#381) is
+    read-only for everyone, a super admin too: nothing more happens on it, its conversation continues on the ticket it was merged
+    into (so a reply, a note, a status change or a re-assign on it is refused by every route that needs work access)."""
+    access = _team_access(user, ticket, levels)
+    if ticket.merged_into_id is not None and access > Access.READ:
+        return Access.READ
+    return access
+
+
+def _team_access(user: User, ticket: Ticket, levels: AccessContext) -> Access:
     if user.role == UserRole.SUPER_ADMIN:
         return Access.WORK
     if user.role != UserRole.AGENT:
@@ -155,6 +166,18 @@ def ticket_access(user: User, ticket: Ticket, levels: AccessContext) -> Access:
     if team_access == Access.READ or is_untriaged(ticket):
         return Access.READ
     return Access.NONE
+
+
+def may_record_message(user: User, ticket: Ticket, levels: AccessContext, *, made_by_user: bool = False) -> bool:
+    """Whether an agent may record on this ticket a message that was written elsewhere (Log as ticket's Add to an existing ticket,
+    app/teams_log_message.py): they work the ticket, or it is untriaged, they can read it and they made it (`made_by_user`: the caller
+    knows they logged it from Teams). The second case is needed because the ticket an agent has just made from a Teams message is
+    untriaged, where an agent only has read access until they claim it; it is no wider than that, so an agent cannot write into
+    someone else's untriaged ticket they can merely read. Never a merged ticket."""
+    if ticket.merged_into_id is not None:
+        return False
+    access = ticket_access(user, ticket, levels)
+    return access >= Access.WORK or (made_by_user and access >= Access.READ and is_untriaged(ticket))
 
 
 def can_open_condition(ticket: Ticket):
@@ -181,7 +204,7 @@ def may_self_assign(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     one handed to whoever will triage it) is never taken this way: that is Re-assign.
     A super admin counts as an agent for this (#288), but only through team membership, as an agent does: they see
     every ticket, yet are offered as an assignee only for a team they are a member of (or while there is no team)."""
-    if user.role not in ASSIGNEE_ROLES:
+    if user.role not in ASSIGNEE_ROLES or ticket.merged_into_id is not None:
         return False
     if ticket.assigned_agent_id not in (None, user.id):
         # Taking a ticket from its assignee is a deliberate re-assign, never a claim.
@@ -199,9 +222,15 @@ def may_self_assign(user: User, ticket: Ticket, levels: AccessContext) -> bool:
 def may_triage(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Any agent (and any super admin) can triage an untriaged ticket they can
     see, without being in the team or assigned to it."""
-    if user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
-        return False
+    if user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN) or ticket.merged_into_id is not None:
+        return False  # a ticket merged into another is never triaged: its conversation is on the one it was merged into (#381)
     return is_untriaged(ticket) and ticket_access(user, ticket, levels) >= Access.READ
+
+
+def may_delete_tickets(user: User) -> bool:
+    """Who may delete tickets permanently (#395, app/ticket_deletion.py): super admins only, never an agent, whatever their
+    team or extra permissions. Which tickets may go is decided in app/ticket_deletion.py."""
+    return user.role == UserRole.SUPER_ADMIN and user.is_active
 
 
 def may_set_required_by(user: User, ticket: Ticket, levels: AccessContext) -> bool:
@@ -229,7 +258,27 @@ def may_edit_answers(user: User, ticket: Ticket, levels: AccessContext) -> bool:
 
 def may_set_due(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Who may set or move a ticket's Due date (app/required_by.py): only agents who work the ticket, never
-    the requester. (Whoever triages an untriaged ticket can give it a Due date on the triage form.)"""
+    the requester. (Whoever triages an untriaged ticket can give it a Due date on the triage form.) Only a service request
+    has a Due date (#372): never an incident, major incident or problem."""
+    if ticket.status in FINISHED_STATUSES or user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
+        return False
+    if ticket.type != TicketType.SERVICE_REQUEST:
+        return False
+    return ticket_access(user, ticket, levels) == Access.WORK
+
+
+def may_set_training(user: User, ticket: Ticket, levels: AccessContext) -> bool:
+    """Who may change the internal "Training would help" tick (#491) after the ticket is resolved: agents who work the ticket,
+    on a Resolved or Closed ticket only (before that it is the Resolve card's box). Never the requester."""
+    if ticket.status not in FINISHED_STATUSES or user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
+        return False
+    return ticket_access(user, ticket, levels) == Access.WORK
+
+
+def may_change_requester(user: User, ticket: Ticket, levels: AccessContext) -> bool:
+    """Who may change a ticket's end user (its requester, app/requester_change.py): agents who work the ticket, until it is
+    finished (the same bar as editing answers). Never the requester or a follower: a requester cannot hand their own
+    request to someone else."""
     if ticket.status in FINISHED_STATUSES or user.role not in (UserRole.AGENT, UserRole.SUPER_ADMIN):
         return False
     return ticket_access(user, ticket, levels) == Access.WORK
@@ -238,7 +287,9 @@ def may_set_due(user: User, ticket: Ticket, levels: AccessContext) -> bool:
 def may_add_note(user: User, ticket: Ticket, levels: AccessContext) -> bool:
     """Notes are open to anyone who works the ticket, and to every agent while
     it is untriaged, so an agent can record what they learned without claiming
-    or triaging it."""
+    or triaging it. Never on a ticket that was merged into another (#381): the note would be lost where nobody looks."""
+    if ticket.merged_into_id is not None:
+        return False
     if user.role == UserRole.SUPER_ADMIN:
         return True
     if user.role != UserRole.AGENT:

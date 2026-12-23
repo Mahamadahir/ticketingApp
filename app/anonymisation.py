@@ -38,6 +38,7 @@ from sqlmodel import Session, select
 from app.audit import log_action
 from app.closing import CloseError, check_can_close
 from app.config import settings
+from app.run_summary import RunSummary
 from app.models import (
     ActionToken,
     ActivityLog,
@@ -201,10 +202,11 @@ def _their_messages(ctx: Context) -> list[Message]:
 
 
 def _agent_emails_to_them(ctx: Context) -> list[Message]:
+    """The emails agents sent to them, on their tickets and, after a merge (#381), on the ticket those emails were moved to."""
     return list(
         ctx.session.exec(
             select(Message).where(
-                _in(Message.ticket_id, ctx.ticket_ids),
+                or_(_in(Message.ticket_id, ctx.ticket_ids), _in(Message.merged_from_ticket_id, ctx.ticket_ids)),
                 Message.direction == MessageDirection.OUTBOUND,
                 Message.visibility == MessageVisibility.PUBLIC,
             )
@@ -251,10 +253,12 @@ def step_held_files(ctx: Context) -> None:
     """Files held while the Teams bot asks which request a message is for, on questions about their tickets (8F): the
     held rows go and the stored files nothing else uses are queued for deletion. Runs before `step_attachments`, so a file
     the person also attached somewhere is still counted as used here and queued by that step."""
+    from app.pending_files import release_for_tickets as release_pending_files
     from app.reply_files import release_for_tickets as release_reply_files
     from app.teams_pending import release_for_tickets
 
     ctx.count("Held Teams files deleted", release_for_tickets(ctx.session, sorted(ctx.ticket_ids)))
+    ctx.count("Teams files waiting for the worker deleted", release_pending_files(ctx.session, sorted(ctx.ticket_ids)))
     ctx.count("Files held for an agent's reply deleted", release_reply_files(ctx.session, sorted(ctx.ticket_ids)))
 
 
@@ -263,12 +267,15 @@ def step_attachments(ctx: Context) -> None:
     file is queued for deletion when no remaining row uses it (identical files share one blob)."""
     session = ctx.session
     own_messages = [m.id for m in _their_messages(ctx)]
+    # A merge (#381) moved the files of their tickets' messages to the ticket kept: they are found by where the message came from.
+    moved_away = select(Message.id).where(_in(Message.merged_from_ticket_id, ctx.ticket_ids))
     rows = session.exec(
         select(Attachment).where(
             or_(
                 _in(Attachment.ticket_id, ctx.ticket_ids),
                 _in(Attachment.uploaded_by_id, ctx.person.user_ids),
                 _in(Attachment.message_id, own_messages),
+                Attachment.message_id.in_(moved_away),
             )
         )
     ).all()
@@ -293,9 +300,22 @@ def step_attachments(ctx: Context) -> None:
 def step_ticket_requester(ctx: Context) -> None:
     for ticket in ctx.session.exec(select(Ticket).where(_in(Ticket.id, ctx.ticket_ids))).all():
         ticket.requester_email = ctx.placeholder
-        ticket.graph_conversation_id = None
+        ticket.forward_fingerprint = None  # a hash of the forwarded email's sender, so it could still be matched to the person (#380)
         ctx.session.add(ticket)
     ctx.count("Tickets kept, requester replaced", len(ctx.ticket_ids))
+
+
+def step_training_flag(ctx: Context) -> None:
+    """The internal "Training would help" tick is about the requester (#491): cleared, with who ticked it and when."""
+    changed = 0
+    for ticket in ctx.session.exec(select(Ticket).where(_in(Ticket.id, ctx.ticket_ids))).all():
+        if ticket.training_would_help or ticket.training_marked_by_id or ticket.training_marked_at:
+            ticket.training_would_help = False
+            ticket.training_marked_by_id = None
+            ticket.training_marked_at = None
+            ctx.session.add(ticket)
+            changed += 1
+    ctx.count("Tickets, the training tick cleared", changed)
 
 
 def step_thread_ids(ctx: Context) -> None:
@@ -514,7 +534,7 @@ def step_accounts(ctx: Context) -> None:
 
 def step_mailbox_changes(ctx: Context) -> None:
     """Scheduled mailbox changes (#307) that are over keep their row, with the person's address replaced by the placeholder and
-    their Entra object id cleared, wherever they are the owner or the other person. A change that has not ended is refused
+    their Entra object id and the name kept for the emails cleared, wherever they are the owner or the other person. A change that has not ended is refused
     earlier (`refusal`), because removing it needs the address."""
     oids = object_ids(ctx.session, ctx.person)
     rows = ctx.session.exec(
@@ -530,10 +550,10 @@ def step_mailbox_changes(ctx: Context) -> None:
     changed = 0
     for row in rows:
         if row.owner_address.strip().lower() in ctx.person.addresses or (row.owner_object_id or "").lower() in oids:
-            row.owner_address, row.owner_object_id = ctx.placeholder, None
+            row.owner_address, row.owner_object_id, row.owner_name = ctx.placeholder, None, None
             changed += 1
         if row.target_address.strip().lower() in ctx.person.addresses or (row.target_object_id or "").lower() in oids:
-            row.target_address, row.target_object_id = ctx.placeholder, None
+            row.target_address, row.target_object_id, row.target_name = ctx.placeholder, None, None
             changed += 1
         ctx.session.add(row)
     ctx.count("Mailbox changes, address replaced and object id cleared", changed)
@@ -562,6 +582,7 @@ _delete_teams_conversations = _delete_rows(
 STEPS: dict[str, Callable[[Context], None]] = {
     # files and the messages they hang off
     "teams_held_file.filename": step_held_files,
+    "pending_attachment.filename": step_held_files,
     "reply_held_file.filename": step_held_files,
     "attachment.uploaded_by_id": step_attachments,
     "message.body": step_message_body,
@@ -578,6 +599,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "outboundemail.subject": _scrub_column(OutboundEmail, "subject", "Email subjects, address replaced"),
     "outboundemail.body": step_outbound_body,
     "outboundemail.last_error": _scrub_column(OutboundEmail, "last_error", "Email failure notes, address replaced"),
+    "outboundemail.cap_override_by": _scrub_column(OutboundEmail, "cap_override_by", "Email Send-anyway notes, address replaced"),
     "mspunmatchedmail.sender": _scrub_column(MspUnmatchedMail, "sender", "MSP mail, address replaced"),
     "mspunmatchedmail.to_addresses": _remove_column(MspUnmatchedMail, "to_addresses", "MSP mail, address taken out of To"),
     "mspunmatchedmail.cc_addresses": _remove_column(MspUnmatchedMail, "cc_addresses", "MSP mail, address taken out of Cc"),
@@ -585,9 +607,11 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "mspunmatchedmail.body": _scrub_column(MspUnmatchedMail, "body", "MSP mail bodies, address replaced"),
     # the ticket
     "ticket.requester_email": step_ticket_requester,
-    "ticket.graph_conversation_id": step_ticket_requester,
+    "ticket.forward_fingerprint": step_ticket_requester,
     "ticket.subject": _scrub_column(Ticket, "subject", "Ticket subjects, address replaced"),
     "ticket.escalation_reason": _scrub_column(Ticket, "escalation_reason", "Escalation reasons, address replaced"),
+    "ticket.scheduled_reason": _scrub_column(Ticket, "scheduled_reason", "Scheduled reasons, address replaced"),
+    "ticket.training_would_help": step_training_flag,
     "ticket.resolution_notes": _scrub_column(Ticket, "resolution_notes", "Resolution notes, address replaced"),
     "ticketanswer.value": step_answers,
     "ticketfeedback.comment": step_feedback_comment,
@@ -625,6 +649,8 @@ STEPS: dict[str, Callable[[Context], None]] = {
     # Their chat with the Teams bot is found by their account or by any of their object ids: one step serves both columns.
     "mailbox_change.owner_address": step_mailbox_changes,
     "mailbox_change.owner_object_id": step_mailbox_changes,
+    "mailbox_change.owner_name": step_mailbox_changes,
+    "mailbox_change.target_name": step_mailbox_changes,
     "mailbox_change.target_address": step_mailbox_changes,
     "mailbox_change.target_object_id": step_mailbox_changes,
     "mailbox_change.created_by": _scrub_column(MailboxChange, "created_by", "Mailbox changes, who asked, address replaced"),
@@ -894,8 +920,9 @@ def purge_pending_blobs(session: Session, storage: Storage, keys: Optional[set[s
     return done, failed
 
 
-def run_blob_cleanup(session: Session) -> None:
-    """The recurring job `blob-cleanup` (app/scheduled_jobs.py): retries stored-file deletes that failed."""
+def run_blob_cleanup(session: Session) -> RunSummary:
+    """The recurring job `blob-cleanup` (app/scheduled_jobs.py): retries stored-file deletes that failed. Summary: deleted, failed."""
     from app.storage import get_storage
 
-    purge_pending_blobs(session, get_storage())
+    done, failed = purge_pending_blobs(session, get_storage())
+    return RunSummary.of(deleted=done, failed=failed)

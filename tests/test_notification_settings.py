@@ -148,3 +148,29 @@ def test_the_approval_email_is_on_by_default_and_a_person_can_switch_it_off_and_
     save(client, "raised_for_you:email", "follower_update:email", "approval_request:email", "approval_waiting:in_app", "approval_waiting:teams", "agent_emailed:in_app", "awaiting_you:in_app", "ticket_resolved:in_app", "ticket_closed:in_app", "approval_outcome:in_app", "subrequest_created:in_app")
     assert preferences_of(db_session, "jane@example.com") == {}
     assert wants_approval_email(db_session, user_named(db_session, "jane@example.com")) is True
+
+
+# ---- The page as a table (#467) ---------------------------------------------------------------------
+
+
+def test_events_are_table_rows_with_a_column_per_channel_and_one_save(client, db_session):
+    desk(client, db_session)
+    page = client.get("/settings/notifications").text
+    table = page[page.index('class="table ns-table"'):]
+    table = table[: table.index("</table>")]
+    assert table.count("<tr>") > 3
+    head = table[: table.index("<tbody>")]
+    assert "In the app (the bell)" in head and "Teams" in head and "Email" in head
+    row = table[table.index("A ticket is assigned to you"):]
+    row = row[: row.index("</tr>")]
+    assert 'value="assigned:in_app" checked' in row and 'value="assigned:teams"' in row and "ns-hint" in row
+    assert 'value="assigned:email"' not in row and "ns-none" in row  # a channel the event does not offer shows a dash
+    assert page.count('action="/settings/notifications"') == 1 and page.count(">Save</button>") == 1
+    assert "<fieldset" not in table and page.index('id="appearance"') < page.index('class="table ns-table"')
+    assert 'action="/settings/theme"' in page and 'action="/settings/time-zone"' in page
+
+
+def test_the_saved_confirmation_shows_after_a_save(client, db_session):
+    desk(client, db_session)
+    assert "Saved." not in client.get("/settings/notifications").text
+    assert 'class="notice-bar notice-ok"' in client.get("/settings/notifications?saved=1").text

@@ -1,9 +1,11 @@
 """A person's own settings (phase 2B): which channels they want for which events. Anyone signed in,
 agent or requester, and only their own."""
 
+import json
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from app.templating import templates
+from app.templating import is_htmx, templates
 from sqlmodel import Session
 
 from app.audit import log_action
@@ -56,11 +58,14 @@ def notification_settings(
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
+    choices = choices_for(session, user)
+    used = {channel for _event, options in choices for channel, _on in options}
     return templates.TemplateResponse(
         request,
         "my_notification_settings.html",
         {
-            "user": user, "choices": choices_for(session, user), "channels": _channels(session, user), "saved": saved,
+            "user": user, "choices": choices, "channels": _channels(session, user), "saved": saved,
+            "channel_order": [channel for channel in CHANNELS if channel in used],
             "is_agent": user.role in AGENT_ROLES, "can_have_emergency_password": emergency.may_hold_one(user), "default_delay": default_teams_delay(session),
             "max_delay": MAX_TEAMS_DELAY_MINUTES, "show_teams_replies": settings.teams_bot_configured,
             "zone": zone_for_user(session, user), "zone_choices": zone_choices(),
@@ -125,6 +130,7 @@ def save_time_zone(
 
 @router.post("/theme")
 def save_theme(
+    request: Request,
     theme: str = Form("", max_length=16),
     return_to: str = Form("", max_length=512),
     user: User = Depends(get_current_user),
@@ -135,6 +141,13 @@ def save_theme(
         raise HTTPException(status_code=400, detail="Choose System, Light or Dark")
     session.add(user)
     session.commit()
+    if is_htmx(request):
+        # The top-bar button (#504): no navigation. The answer is the redrawn button; HX-Trigger tells the page script to switch
+        # <html> to the new theme (System included), so nothing else on the page changes.
+        button = templates.get_template("_theme_button.html").module.theme_button(
+            theme_for(user), None, safe_return(return_to) if return_to else None
+        )
+        return HTMLResponse(str(button), headers={"HX-Trigger": json.dumps({"theme-changed": {"theme": theme_for(user)}}), "Cache-Control": "no-store"})
     return RedirectResponse(safe_return(return_to), status_code=303)
 
 

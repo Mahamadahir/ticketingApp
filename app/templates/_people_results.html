@@ -1,18 +1,26 @@
-{# The people picker's answer (GET /portal/people, #309): buttons the form's script (static/mailbox-form.js) turns into a choice. #}
+{# The people picker's answer (GET /portal/people, #309; GET /people/search, #497, which also sets `mode`): buttons the form's script (static/mailbox-form.js) turns into a choice. #}
 {% if error %}
 <p class="error" role="alert">{{ error }}</p>
 {% elif too_short %}
 <p class="nr-hint">Type at least 2 letters of their name or email address.</p>
 {% elif not people %}
-<p class="nr-hint">No one found. Only people in the organisation who have a mailbox are listed.</p>
+<p class="nr-hint">{% if mode == "local" %}No one with an account found. Someone appears here once they have signed in.{% else %}No one found. Only people in the organisation who have a mailbox are listed.{% endif %}</p>
 {% else %}
 <ul class="mb-results" aria-label="People found">
   {% for p in people %}
-  <li><button type="button" class="mb-person" data-oid="{{ p.object_id }}" data-name="{{ p.name }}"
+  <li><button type="button" class="mb-person" data-oid="{{ p.object_id }}" data-name="{{ p.name }}" data-mail="{{ p.mail }}"
       data-detail="{{ [p.job_title, p.department, p.mail]|select|join(' · ') }}">
     <span class="mb-person-name">{{ p.name }}</span>
     <span class="mb-person-detail">{{ [p.job_title, p.department]|select|join(' · ') or p.mail }}{% if p.job_title or p.department %} · {{ p.mail }}{% endif %}</span>
   </button></li>
   {% endfor %}
+</ul>
+{% endif %}
+{% if use_address %}
+<ul class="mb-results" aria-label="Use this address">
+  <li><button type="button" class="mb-person" data-address="{{ use_address }}" data-name="{{ use_address }}" data-mail="{{ use_address }}" data-detail="{{ use_address }}">
+    <span class="mb-person-name">Use {{ use_address }}</span>
+    <span class="mb-person-detail">An outside address, not chosen from the directory</span>
+  </button></li>
 </ul>
 {% endif %}

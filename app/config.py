@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     graph_client_secret: str = ""
     graph_shared_mailbox: str = ""
     graph_webhook_client_state: str = "change-me"
+    # Directory reads only (app/people_directory.py: get_user, search_users) by the app's own user-assigned managed identity, for the public
+    # app, which holds no Graph secret (#547). "" (off) or "managedIdentity". The identity (AZURE_CLIENT_ID, set by the Bicep) is granted
+    # the Graph application permission User.Read.All by hand and nothing else. Mail, subscriptions and every other Graph call still need the secret.
+    graph_directory_identity: str = ""
+    azure_client_id: str = ""
 
     # Separate Entra ID app registration for user sign-in (delegated,
     # authorization-code flow). Used by both the agent console and the
@@ -120,6 +125,9 @@ class Settings(BaseSettings):
     web_base_url: str = ""
     # Application Insights (the Bicep sets it from the monitoring module). Blank: no telemetry.
     applicationinsights_connection_string: str = ""
+    # Share of traces (requests and dependency calls) Application Insights keeps, 0 < x <= 1. 1.0 keeps all.
+    # Lower it to cut the ingestion bill; it is passed to configure_azure_monitor as `sampling_ratio`.
+    applicationinsights_sampling_ratio: float = 1.0
 
     # Rate limits on the public routes, per caller address per minute, per replica (app/rate_limit.py).
     # The approval link is a credential in an address, so guessing it is slowed down; the Graph webhook
@@ -174,6 +182,10 @@ class Settings(BaseSettings):
     @property
     def graph_configured(self) -> bool:
         return bool(self.graph_tenant_id and self.graph_client_id and self.graph_client_secret)
+
+    @property
+    def graph_directory_by_identity(self) -> bool:
+        return self.graph_directory_identity.strip().lower() == "managedidentity"
 
     @property
     def ticket_link_base(self) -> str:
@@ -236,6 +248,12 @@ def unsafe_setting_errors(config: Settings) -> list[str]:
         from app.mailbox_executor_azure import azure_executor_config_errors
 
         errors.extend(azure_executor_config_errors(config))
+    if not 0 < config.applicationinsights_sampling_ratio <= 1:
+        errors.append("APPLICATIONINSIGHTS_SAMPLING_RATIO must be above 0 and at most 1")
+    if config.graph_directory_identity.strip() and not config.graph_directory_by_identity:
+        errors.append("GRAPH_DIRECTORY_IDENTITY must be unset or managedIdentity")
+    if config.graph_directory_by_identity and not config.azure_client_id:
+        errors.append("GRAPH_DIRECTORY_IDENTITY=managedIdentity needs AZURE_CLIENT_ID (the app's user-assigned identity)")
     if config.teams_bot_enabled and not (config.teams_bot_app_id and config.teams_bot_tenant_id):
         errors.append("TEAMS_BOT_ENABLED needs TEAMS_BOT_APP_ID and TEAMS_BOT_TENANT_ID")
     if config.teams_bot_client_secret and config.app_role == "web":

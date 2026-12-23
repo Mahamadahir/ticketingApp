@@ -1,0 +1,6 @@
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/link" hx-post="/tickets/{{ ticket.number }}/link" hx-target="main" hx-swap="innerHTML">
+    <label>Ticket number of the major incident or problem (for example 1042)
+      <input type="text" name="parent_number" maxlength="40" value="{{ card_values.get('parent_number', '') }}" required />
+    </label>
+    <button type="submit" class="btn btn-primary">Link</button>
+  </form>

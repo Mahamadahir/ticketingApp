@@ -1,0 +1,14 @@
+{# The confirmation dialog (#471, docs/ui.md "Modal"): include once on a page whose form carries data-confirm-title,
+   data-confirm-text and data-confirm-button. static/confirm-dialog.js fills and opens it. Without scripts the form
+   posts as before and the form's own <noscript> note shows the same warning. #}
+<dialog class="mb-dialog" id="cd-dialog" aria-labelledby="cd-dialog-title" aria-describedby="cd-dialog-text">
+  <h2 class="mb-dialog-head" id="cd-dialog-title"></h2>
+  <div class="mb-dialog-body">
+    <p id="cd-dialog-text"></p>
+  </div>
+  <div class="mb-dialog-actions">
+    <button type="button" class="btn" id="cd-dialog-cancel" autofocus>Cancel</button>
+    <button type="button" class="btn btn-danger" id="cd-dialog-confirm"></button>
+  </div>
+</dialog>
+<script src="{{ static_url('confirm-dialog.js') }}" defer></script>

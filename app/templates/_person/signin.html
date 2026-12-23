@@ -26,3 +26,24 @@
   </form>
   {% endif %}
 </div>
+{% if v.emergency_ok and person.is_active %}
+<div class="pp-subsection">
+<h3>Emergency password</h3>
+{% if issued_password %}
+<p role="status">New emergency password (shown once, copy it now): <code data-emergency-password>{{ issued_password }}</code></p>
+<p class="note">It will not be shown again. Do not reload this page: that makes a new password. Pass it on in person or by phone, not by email or chat.</p>
+{% endif %}
+{% if v.emergency_has %}
+<p class="note">Set {{ v.emergency_set_at|local_time }}.{% if v.emergency_used %} Used in the current outage.{% else %} Not used in the current outage.{% endif %}</p>
+{% else %}
+<p class="note">None set. They cannot sign in during an outage until one is.</p>
+{% endif %}
+{% set ep_title = "Reset the emergency password?" if v.emergency_has else "Set an emergency password?" %}
+{% set ep_text = "The old one stops working at once." if v.emergency_has else "Reloading this page afterwards makes a new one." %}
+<form method="post" action="/admin/users/{{ person.id }}/emergency-password" data-confirm-title="{{ ep_title }}" data-confirm-text="{{ ep_text }}" data-confirm-button="{{ 'Reset' if v.emergency_has else 'Set' }}">
+  <button type="submit" class="btn">{{ "Reset" if v.emergency_has else "Set" }} emergency password</button>
+  <noscript><p class="note">{{ ep_title }} {{ ep_text }}</p></noscript>
+</form>
+{% include "_confirm_dialog.html" %}
+</div>
+{% endif %}

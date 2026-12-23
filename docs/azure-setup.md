@@ -177,7 +177,9 @@ name, the storage account name).
 
 What each Graph permission is for: `Mail.Read` reads new mail, attachments and the new-mail
 subscription (inbound); `Mail.Send` sends from the shared mailbox (replies, acknowledgements,
-approval emails, the MSP handoff); `Presence.Read.All` marks agents out of office in the
+approval emails, the MSP handoff; ticket emails go as Graph `reply` in the ticket's conversation,
+which needs `Mail.Send` only, #350); `Mail.Read` also reads Sent Items to learn the id of each
+email sent; `Presence.Read.All` marks agents out of office in the
 pickers; `User.Read.All` turns an agent's email into the Entra ID the presence API needs. The
 app never deletes, moves or marks mail, so `Mail.ReadWrite` is not needed. `User.Read.All` is
 wider than the one field it reads; a narrower permission is a later tidy-up.
@@ -412,9 +414,37 @@ Everything below can only be proved here. Tick each, note the date, and say what
 - [ ] The app reaches Postgres over the private network with SSL.
 - [ ] Managed identities read Key Vault secrets and reach Blob Storage; a user-delegation SAS
       link downloads a file (Azurite may not support these).
+- [ ] Attachment View on Blob (issue #511). The app sends a PDF's SAS link with `rscd=inline` and `rsct=application/pdf`; a
+      picture likewise; every other file `attachment`. Blob cannot send our `Content-Security-Policy`, so the protection
+      there is the storage origin itself (a different origin from the app, so a PDF cannot reach the session). On
+      staging: (1) upload a PDF to a ticket, click the eye: it opens in a new tab in Chrome, Edge and Firefox; (2) in the
+      browser's network tab, read the response headers of the blob request and note `Content-Type: application/pdf`,
+      `Content-Disposition: inline` and whether `X-Content-Type-Options: nosniff` is present (the app cannot set it on
+      Blob; if it is missing, say so and the owner decides); (3) click Download on the same PDF: it saves; (4) upload a
+      `.docx` and a `.pdf` that is really HTML: neither has an eye, both save when downloaded. If PDFs cannot be shown
+      safely from Blob, change `opens_in_browser` to exclude PDF on Blob. Date and what you saw:
+- [ ] Stored-file deletes remove old versions (issue #462). Azure-only: Azurite does not enforce RBAC and the unit tests use a
+      fake client. First delete the hand-made role and its assignment (`infra/README.md`, "Role assignments"), then deploy
+      with `ASSIGN_ROLES=true`; the role "Ticketing blob version deleter (staging)" must then exist once, assigned to the
+      web and worker only (the owner adds the web assignment by hand on staging first, so delete both hand-made assignments
+      before the role). Confirmed on staging on 7 Dec 2026: after the hand-made role was assigned to the worker, `blob-cleanup`
+      deleted the stuck files, so the role cures `OperationNotAllowedOnAutomaticSnapshot`. Still to prove, after the template
+      has written the role: anonymise a test requester whose file has an older version (upload, then overwrite) and check
+      `blob-cleanup` succeeds and no version of the blob is left, and that a delete in the web app (data protection, ticket
+      deletion) leaves no failed files. Date and what you saw:
 - [ ] Forwarded headers: the HTTPS-only cookie works, and a forged `X-Forwarded-For` is
       recorded with the real address.
 - [ ] A failed rollout leaves the old revision serving; rollback by re-running on the earlier commit.
+- [ ] Teams reply fallback (#496): with Teams failing for a requester reply (for example the bot removed from the chat), the
+      reply is retried after 1, 2, 4 and 8 minutes and then arrives by email, about 15 minutes after the first failure
+      (the worker runs each minute); other Teams posts keep their slower retries. Date and what you saw:
+- [ ] Teams bot files (#540), Azure-only. (1) Upload a new package version with `supportsFiles` true; the paperclip appears in the
+      bot chat. (2) Attach a PDF: it is stored on the ticket, and the logs show the download was sent with a token, not only that it
+      succeeded (the `tempauth` fallback also succeeds until 1 March 2027, so a managed identity that cannot get a SharePoint token
+      would go unnoticed; check for the warning "Teams file token could not be got"). (3) A file over the size limit, and more than
+      the count limit: named in the answer. (4) A pasted picture still works. (5) From 15 January 2027 build the package with
+      `--file-permission` and check Teams accepts it (the managed identity's client id as `webApplicationInfo.id` is unproved: if Teams
+      refuses it, say so in #540), then repeat 2. (6) Publish it worldwide by 1 March 2027. Date and what you saw:
 - [ ] Teams: a new ticket posts a card; an unread notification posts after the delay with the
       @mention resolving to the person.
 - [ ] Presence: out of office by Outlook automatic reply, Teams scheduled out of office and a
@@ -463,7 +493,7 @@ against fake Exchange cmdlets only; nothing Azure-specific has run). Test mailbo
       creates the runbooks with an empty `draft`; whether Azure resets a published runbook on a repeat `PUT` is not known.
 - [ ] The Automation identity connects to Exchange Online (`Connect-ExchangeOnline -ManagedIdentity`) once the
       `Exchange.ManageAsApp` permission and the Exchange role are granted, and each runbook works against a test mailbox:
-      forwarding on and off (with and without a copy), full access and Send As granted and removed, each run a second time
+      forwarding on and off (one inbox rule per change, #403), full access and Send As granted and removed, each run a second time
       ("already set" and "already removed" are success), and each read back. Run `Read-MailboxChange` against all three kinds.
 - [ ] A narrower Exchange role than Exchange Administrator works for all seven runbooks with managed-identity sign-in
       (Microsoft documents only the directory role; try Exchange Recipient Administrator). Record the answer here:
@@ -478,11 +508,40 @@ against fake Exchange cmdlets only; nothing Azure-specific has run). Test mailbo
       (auto-mapping). The emails' "may take a short while" wording depends on it. Record the numbers here:
 - [ ] Throttling: start several changes at once and check what Exchange does (and that a throttled run comes back
       `retryable` and is retried by the job). Check the runbook's read-back wait (4 reads, 5 seconds apart) is long enough.
-- [ ] A forwarding change set by hand to someone else is left alone by `Clear-MailForwarding` (reported `mismatch`,
-      `changed_elsewhere`), and `Set-MailForwarding` over an existing forward records `previous_forwarding_to`.
+- [ ] Forwarding is one inbox rule per change (#403; hand-tested on the tenant 3 Dec 2026 with an admin account, not the robot):
+  - [ ] Order of the switch: the three commands in the role first, then the deploy (it publishes the runbooks and rolls out the
+        app together); an app and runbooks of different versions fail each other's forwarding calls (`ChangeId` against
+        `KeepCopy`). Check that no forwarding change failed in the gap. Changes still scheduled with the old "no copy" choice
+        are made with a copy kept now.
+  - [ ] The three commands are in the custom role (`Add-ManagementRoleEntry`, `docs/exchange-mailbox-role.md`, "Roles that
+        already exist"). The robot (managed identity, custom role) can run `New-InboxRule`, `Get-InboxRule` and
+        `Remove-InboxRule` on a test mailbox in scope, and is refused (`access_denied`) on one outside the scope. Also
+        check `Get-InboxRule` on a forwarding TARGET outside the scope (the loop check reads the target's rules): if it is
+        refused, the runbook skips the target's rules and checks only its `ForwardingAddress`, so a loop through the target's
+        inbox rule is not caught for such targets (best effort).
+  - [ ] `Remove-InboxRule -Mailbox <mailbox> -Identity "IT Support forwarding #<id>"` (the rule's name) works for the robot,
+        and `Get-InboxRule -Mailbox` lists the rule with `RedirectTo` as `"Name" [EX:/o=...]` that `Get-Recipient` resolves.
+  - [ ] Two overlapping forwards on one test mailbox, to two different people, end to end through the app (portal and the
+        agent card): both people receive the mail with the original sender and no "FW:", the owner keeps a copy and sees both
+        rules in Outlook's Rules, a new rule is at priority 1. Record the time for a forward to take effect, and to stop
+        after one is removed (hand test: about a minute): ____
+  - [ ] Removing one change takes away only its rule and its forward; the other keeps working. A rule the person renamed
+        is not found (the change counts as removed and the rule stays); one retargeted by hand is left alone and the change
+        shows the `changed_elsewhere` mismatch.
+  - [ ] A loop is refused: the target forwards to the owner through its own inbox rule, and through `ForwardingAddress`.
+  - [ ] An old `ForwardingAddress` change made before the switch (staging has some scheduled or live) is removed cleanly by
+        `Clear-MailForwarding` (no rule of the name; `ForwardingAddress` cleared, `DeliverToMailboxAndForward` off). When none
+        is live any more, delete the LEGACY blocks in `Clear-MailForwarding.ps1` and `Read-MailboxChange.ps1` and keep
+        `Set-Mailbox` out of the role.
+  - [ ] Forwarding set by hand on a mailbox (`ForwardingAddress`) is left alone by a rule change on the same mailbox.
 - [ ] Forwarding to an address outside the organisation is refused: a mail contact, a mail user and a guest are rejected as
       `invalid_parameter` (the runbook allows only `UserMailbox` and `SharedMailbox` targets), and the tenant's outbound spam
       policy does not block internal forwarding.
+- [ ] The shared people picker (#497), against real Entra: on Admin > Approval groups, type a few letters of a colleague's name
+      who has never signed in, pick them, and check (a) the search returns them (Graph `$search` with `$filter`,
+      `graph_client.search_users`, UNPROVED until here), (b) Add creates one user with their real object id (Admin > Users shows
+      it; the audit log has `created_from_directory`), (c) when they first sign in with Entra they land on that same account, with
+      no second one. Then pick someone with a linked second address, and try a guest and a disabled account (both refused).
 - [ ] Removals when the other end has left: with a test user deleted after the change, `Remove-FullAccess` and `Remove-SendAs`
       report removed (`trustee_not_found`), and `Clear-MailForwarding` clears the forward that no longer resolves. Check what
       Exchange actually leaves behind (an orphaned entry shown as a SID) and whether that matters.

@@ -13,7 +13,7 @@
     <p class="signin-notice signin-error" role="alert"><strong>Could not sign in.</strong> {{ error }}</p>
     {% endif %}
 
-    <form class="signin-form" method="post" action="/auth/break-glass" autocomplete="off">
+    <form class="signin-form" method="post" action="/auth/break-glass" hx-boost="false" autocomplete="off">
       <label class="field">
         Username
         <input type="text" name="username" required autocapitalize="none" spellcheck="false" />
@@ -28,7 +28,7 @@
       </label>
       <button class="btn btn-lg btn-block btn-primary" type="submit">Sign in</button>
     </form>
-    <p class="signin-small"><a href="/auth/login">Back to the normal sign-in</a></p>
+    <p class="signin-small"><a href="/auth/login" hx-boost="false">Back to the normal sign-in</a></p>
   </section>
 </div>
 {% endblock %}

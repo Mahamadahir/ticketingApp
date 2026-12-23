@@ -16,7 +16,7 @@ from app.models import Setting
 class SettingDef:
     key: str
     label: str
-    kind: str  # "team": a team id, empty for none; "minutes": a whole number; "percent": 1 to 99; "vote_percent": 1 to 100; "flag": on or off; "count": a whole number, 1 to 1000; "hour": a whole number, 0 to 23; "clock": a time of day written 09:00 or 17:30; "time_zone": an IANA time zone name, blank for the default; "email": one email address, blank for none; "emails": a list of email addresses separated by commas or spaces, blank for none; "region": one of england-and-wales, scotland, northern-ireland; "dates": a list of dates (2026-12-25, separated by commas or spaces), blank for none; "off_minutes": a whole number of minutes, 0 is off; "off_days": a whole number of days, 0 to 3650, 0 is off; "regex": a regular expression with the named groups the setting says; "reaction_map": reaction=positive|negative|neutral pairs separated by commas
+    kind: str  # "team": a team id, empty for none; "minutes": a whole number; "percent": 1 to 99; "vote_percent": 1 to 100; "flag": on or off; "count": a whole number, 1 to 1000; "hour": a whole number, 0 to 23; "clock": a time of day written 09:00 or 17:30; "time_zone": an IANA time zone name, blank for the default; "email": one email address, blank for none; "domains": email domains separated by commas or spaces, blank for none; "emails": a list of email addresses separated by commas or spaces, blank for none; "region": one of england-and-wales, scotland, northern-ireland; "dates": a list of dates (2026-12-25, separated by commas or spaces), blank for none; "off_minutes": a whole number of minutes, 0 is off; "off_days": a whole number of days, 0 to 3650, 0 is off; "days": a whole number of days, 1 to 3650, blank for not tracked; "regex": a regular expression with the named groups the setting says; "reaction_map": reaction=positive|negative|neutral pairs separated by commas; "words": words or short phrases separated by commas, blank for none; "ticket_type": incident, service_request or problem; "level": low, medium or high; "note": a line of text that cannot be blank
     description: str
     default: str = ""
     group: str = ""  # one of GROUP_KEYS: the group of the Settings page this belongs to, declared with the setting (a test fails if it is missing)
@@ -32,13 +32,20 @@ class SettingDef:
         match = _TRAILING_UNIT.search(self.label)
         if match:
             return "%" if match.group(1) == "percent" else match.group(1)
-        return {"minutes": "minutes", "off_minutes": "minutes", "off_days": "days", "percent": "%", "vote_percent": "%"}.get(self.kind, "")
+        return {"minutes": "minutes", "off_minutes": "minutes", "off_days": "days", "days": "days", "percent": "%", "vote_percent": "%"}.get(self.kind, "")
+
+    @property
+    def is_number(self) -> bool:
+        """A whole number or a time of day: the input is short (about ten characters) with its unit beside it, not the width of the panel."""
+        return self.kind in NUMBER_KINDS
 
     @property
     def display_label(self) -> str:
         """The label without its trailing unit, which is shown after the input instead."""
         return _TRAILING_UNIT.sub("", self.label)
 
+
+NUMBER_KINDS = frozenset({"minutes", "off_minutes", "off_days", "days", "count", "hour", "percent", "vote_percent", "clock"})
 
 _TRAILING_UNIT = re.compile(r"\s*\((minutes|seconds|hours|days|MB|MB in all|characters|attempts|codes|percent|HH:MM|0 to 23)\)$")
 
@@ -72,6 +79,18 @@ GROUPS: tuple[tuple[str, str, str], ...] = (
     (GROUP_MAILBOX, "Mailbox changes", "Scheduled mail forwarding and mailbox access: how often the worker looks for changes that are due, and how a failed attempt is retried."),
     (GROUP_OTHER, "Other", "Settings that belong with none of the groups above."),
 )
+
+# A rule that every setting of a group shares, said once under the group's title instead of in each setting's help (#466). Declared here with the
+# groups; a group with no entry has none. The setting's own help keeps only what is different about it.
+GROUP_LEDES: dict[str, str] = {
+    GROUP_SERVICE: (
+        "For the P1 to P4 and service request targets: a target is how long a ticket may wait before it breaches. The clock runs 24/7 and stops while the ticket is Awaiting user "
+        "(a Due date never moves because of the wait). The target values are placeholders until the real ones are agreed. "
+        "A blank target is not tracked."
+    ),
+    GROUP_NOTIFICATIONS: "The two retention periods (keep dismissed, delete after) are placeholders until confirmed with the data protection lead.",
+    GROUP_MAILBOX: "The poll interval, attempts, lease and retry values are placeholders until proved on staging.",
+}
 GROUP_KEYS = tuple(key for key, _title, _text in GROUPS)
 
 
@@ -85,17 +104,34 @@ NOTIFICATION_DELETE_AFTER_DAYS = "notification_delete_after_days"
 MIN_NOTIFICATION_DELETE_DAYS = 7  # the age limit is never set shorter than a week
 AUTOMATIC_EMAIL_CAP = "automatic_email_cap_per_ticket"
 SPLIT_EMAIL_ENABLED = "split_email_enabled"
+MERGE_EMAIL_ENABLED = "merge_email_enabled"
+FORWARD_JOIN_EMAIL_ENABLED = "forward_join_email_enabled"
+FORWARD_RESOLVED_ENABLED = "forward_resolved_enabled"
+FORWARD_RESOLVED_WORDS = "forward_resolved_words"
+FORWARD_RESOLVED_TRAINING_WORDS = "forward_resolved_training_words"
+FORWARD_RESOLVED_TYPE = "forward_resolved_type"
+FORWARD_RESOLVED_IMPACT = "forward_resolved_impact"
+FORWARD_RESOLVED_URGENCY = "forward_resolved_urgency"
+FORWARD_RESOLVED_NOTE = "forward_resolved_note"
 INBOUND_MAX_PER_SENDER_HOUR = "inbound_max_per_sender_hour"
 INBOUND_MAX_ATTACHMENTS = "inbound_max_attachments"
 INBOUND_MAX_CC = "inbound_max_cc"
+ACCEPTED_DOMAINS = "accepted_domains"
 TEAMS_MAX_PER_PERSON_HOUR = "teams_max_per_person_hour"
 TEAMS_HOLD_WHILE_ACTIVE_MINUTES = "teams_hold_while_active_minutes"
 TEAMS_PENDING_CHOICE_HOURS = "teams_pending_choice_hours"
+TEAMS_OFFER_RESOLVED_DAYS = "teams_offer_resolved_days"
+TEAMS_REPLY_EMAIL_FALLBACK_MINUTES = "teams_reply_email_fallback_minutes"
+MAX_TEAMS_REPLY_FALLBACK_MINUTES = 240  # the most the setting may be
 REACTION_SENTIMENTS = "reaction_sentiments"
 REPLY_ATTACH_MAX_MB = "reply_attach_max_mb"
 REQUESTER_UPLOAD_TOTAL_MB = "requester_upload_total_mb"
 REPLY_HELD_FILE_HOURS = "reply_held_file_hours"
 SLA_AT_RISK_PERCENT = "sla_at_risk_percent"
+SR_FIRST_RESPONSE_MINUTES = "sr_first_response_minutes"  # service request targets (#420): what a kind of request falls back to
+SR_FULFILMENT_DAYS = "sr_fulfilment_days"
+PROBLEM_REVIEW_DAYS = "problem_review_days"  # a problem's Next review date (#424): how far ahead it is first set and what a review is prefilled with
+PROBLEM_REVIEW_MAX_DAYS = "problem_review_max_days"  # the furthest ahead an agent may set the next review
 REPORT_MAX_DAYS = "report_max_days"
 SUBJECT_ACCESS_MAX_MB = "subject_access_max_mb"
 GRAPH_SUBSCRIPTION_MINUTES = "graph_subscription_minutes"
@@ -116,6 +152,7 @@ NOTE_KEEP_DELETED_DAYS = "note_keep_deleted_days"
 JOB_LEASE_MINUTES = "scheduled_job_lease_minutes"
 JOB_RETRY_MINUTES = "scheduled_job_retry_minutes"
 JOB_LATE_MINUTES = "scheduled_job_late_minutes"
+JOB_RUN_KEEP_DAYS = "job_run_keep_days"
 PRESENCE_RETRY_MINUTES = "presence_retry_minutes"
 ENTRA_CHECK_TIME = "entra_check_time"
 SESSION_IDLE_MINUTES = "session_idle_minutes"
@@ -194,11 +231,7 @@ def _sla_definitions() -> dict[str, SettingDef]:
                 label=f"{priority.upper()} {label} target (minutes)",
                 kind="minutes",
                 group=GROUP_SERVICE,
-                description=(
-                    f"How long a {priority.upper()} ticket may wait for its {label}. The clock runs "
-                    "24/7 and stops while the ticket is Awaiting user (a Due date never moves because of the wait). Placeholder value until the "
-                    "real target is agreed; blank means not tracked."
-                ),
+                description=f"How long a {priority.upper()} ticket may wait for its {label}.",
                 default=str(default),
             )
     return definitions
@@ -248,7 +281,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "A notification a person dismisses is hidden at once but kept for this long so they can Undo it; a daily job then "
-            "deletes it for good. The retention periods are placeholders until confirmed with the data protection lead."
+            "deletes it for good."
         ),
         default="1",
     ),
@@ -259,8 +292,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description=(
             "A daily job deletes every notification this long after it was created, read, unread or dismissed. At least 7, and "
-            "never less than the number of days dismissed notifications are kept. The retention periods are placeholders until "
-            "confirmed with the data protection lead."
+            "never less than the number of days dismissed notifications are kept."
         ),
         default="180",
     ),
@@ -287,6 +319,34 @@ REGISTRY: dict[str, SettingDef] = {
             "sent with the message are dropped after this long, and the files are deleted from storage."
         ),
         default="24",
+    ),
+    TEAMS_OFFER_RESOLVED_DAYS: SettingDef(
+        key=TEAMS_OFFER_RESOLVED_DAYS,
+        group=GROUP_TEAMS,
+        label="Teams intake: offer requests resolved within (days)",
+        kind="off_days",
+        description=(
+            "When a person messages the bot and has no open request, it offers their Resolved requests (adding to one reopens "
+            "it) only if they were resolved within this many days; otherwise it raises a new request. 0 means the bot never "
+            "offers a Resolved request and always raises a new one, unless the message names one (INC-1042: ...). Works with "
+            "Auto-close below: with Auto-close on, a Resolved request is closed after its days anyway, so a value above that does nothing "
+            "more; the smaller of the two applies. A thank-you follows the same window."
+        ),
+        default="2",
+    ),
+    TEAMS_REPLY_EMAIL_FALLBACK_MINUTES: SettingDef(
+        key=TEAMS_REPLY_EMAIL_FALLBACK_MINUTES,
+        group=GROUP_TEAMS,
+        label="Teams reply: send by email instead after (minutes)",
+        kind="count",
+        description=(
+            "A reply to a requester in Teams that keeps failing is tried again after 1, 2, 4, 8 minutes and so on (doubling), "
+            "counted from the first failure. Once the next wait would go past this many minutes, it is sent by email instead. "
+            "With 15 the retries come after 1, 2, 4 and 8 minutes, then the email. Whole numbers from 1 to 240. The Teams "
+            "sender runs every minute, so each retry can come up to a minute late and the email a few minutes later than this. Other Teams posts, which have no email "
+            "to fall back to, keep their own slower retries."
+        ),
+        default="15",
     ),
     REPLY_ATTACH_MAX_MB: SettingDef(
         key=REPLY_ATTACH_MAX_MB,
@@ -370,6 +430,100 @@ REGISTRY: dict[str, SettingDef] = {
         ),
         default="on",
     ),
+    MERGE_EMAIL_ENABLED: SettingDef(
+        key=MERGE_EMAIL_ENABLED,
+        group=GROUP_MAIL,
+        label="Merge: email the requester when their ticket is merged",
+        kind="flag",
+        description=(
+            "On: merging tickets emails the requester of each merged ticket to say their request was merged into the ticket that was "
+            "kept, and that replies there will reach IT Support. It goes out even before the ticket is triaged, and counts towards the "
+            "automatic email limit above. The wording is under Admin > Email templates (Merge notice). Off: the merge still happens and "
+            "nobody is emailed. The requesters still become followers of the kept ticket unless the agent unticks that."
+        ),
+        default="on",
+    ),
+    FORWARD_JOIN_EMAIL_ENABLED: SettingDef(
+        key=FORWARD_JOIN_EMAIL_ENABLED,
+        group=GROUP_MAIL,
+        label="Forwards: email a forwarder whose forward joined an existing ticket",
+        kind="flag",
+        description=(
+            "On: when someone forwards an email with nothing typed above it and that same email is already an open ticket, the "
+            "forward joins that ticket (the forwarder follows it) and the forwarder is emailed \"This was already logged as ...\". "
+            "It counts towards the automatic email limit above. The wording is under Admin > Email templates (Forward already "
+            "logged). Off: the forward still joins the ticket, but nobody is emailed."
+        ),
+        default="on",
+    ),
+    FORWARD_RESOLVED_ENABLED: SettingDef(
+        key=FORWARD_RESOLVED_ENABLED,
+        group=GROUP_MAIL,
+        label="Logging a finished job: let an agent forward an email to log it as already resolved",
+        kind="flag",
+        description=(
+            "On: when an agent forwards an email to the support mailbox with a first line like \"Resolved - Email Forwarding\" (a trigger "
+            "word, then a category), the app opens a ticket for the original sender, triages it into that category, assigns it to the "
+            "agent and resolves it with the notes written below that line. Nobody is emailed. Off: such a forward is handled like any "
+            "other forward (the words above it make the agent the requester)."
+        ),
+        default="on",
+    ),
+    FORWARD_RESOLVED_WORDS: SettingDef(
+        key=FORWARD_RESOLVED_WORDS,
+        group=GROUP_MAIL,
+        label="Logging a finished job: trigger words",
+        kind="words",
+        description=(
+            "The first line of the agent's words must start with one of these as a whole word (capitals do not matter), "
+            "followed by the category. Separate them with commas. Blank means no word starts it."
+        ),
+        default="resolved, done, sorted, fixed, completed",
+    ),
+    FORWARD_RESOLVED_TRAINING_WORDS: SettingDef(
+        key=FORWARD_RESOLVED_TRAINING_WORDS,
+        group=GROUP_MAIL,
+        label="Logging a finished job: training words",
+        kind="words",
+        description=(
+            "A line of the agent's notes that is only one of these words (capitals and punctuation do not matter) ticks \"Training "
+            "would help\" on the resolved ticket, and the line is left out of the notes. It must be the whole line, and it is never "
+            "read from the first line. Separate the words with commas. Blank means no word ticks it."
+        ),
+        default="Training",
+    ),
+    FORWARD_RESOLVED_TYPE: SettingDef(
+        key=FORWARD_RESOLVED_TYPE,
+        group=GROUP_MAIL,
+        label="Logging a finished job: ticket type",
+        kind="ticket_type",
+        description="The type given to the ticket when it is triaged: incident, service_request or problem.",
+        default="incident",
+    ),
+    FORWARD_RESOLVED_IMPACT: SettingDef(
+        key=FORWARD_RESOLVED_IMPACT,
+        group=GROUP_MAIL,
+        label="Logging a finished job: impact",
+        kind="level",
+        description="The impact given to the ticket when it is triaged: low, medium or high.",
+        default="low",
+    ),
+    FORWARD_RESOLVED_URGENCY: SettingDef(
+        key=FORWARD_RESOLVED_URGENCY,
+        group=GROUP_MAIL,
+        label="Logging a finished job: urgency",
+        kind="level",
+        description="The urgency given to the ticket when it is triaged: low, medium or high.",
+        default="low",
+    ),
+    FORWARD_RESOLVED_NOTE: SettingDef(
+        key=FORWARD_RESOLVED_NOTE,
+        group=GROUP_MAIL,
+        label="Logging a finished job: resolution note when the agent wrote none",
+        kind="note",
+        description="Used as the resolution notes when nothing is written below the category. {agent} becomes the agent's name.",
+        default="Resolved by {agent} on request; logged by forwarding the original email.",
+    ),
     INBOUND_MAX_PER_SENDER_HOUR: SettingDef(
         key=INBOUND_MAX_PER_SENDER_HOUR,
         group=GROUP_MAIL,
@@ -393,13 +547,25 @@ REGISTRY: dict[str, SettingDef] = {
     INBOUND_MAX_CC: SettingDef(
         key=INBOUND_MAX_CC,
         group=GROUP_MAIL,
-        label="Inbound mail: most Cc addresses made followers from one email",
+        label="Inbound mail: most To and Cc addresses made followers from one email",
         kind="count",
         description=(
-            "When an email opens a ticket, the first this many addresses on its Cc line become followers "
-            "(the follower list has its own overall cap as well). Placeholder."
+            "When an email opens a ticket, the first this many addresses on its To and Cc lines (To first) become followers, "
+            "except the sender, the shared mailbox and never-follow addresses (the follower list has its own overall cap as well). The key is still inbound_max_cc. Placeholder."
         ),
         default="10",
+    ),
+    ACCEPTED_DOMAINS: SettingDef(
+        key=ACCEPTED_DOMAINS,
+        group=GROUP_MAIL,
+        label="Inbound mail: the organisation's own email domains",
+        kind="domains",
+        description=(
+            "Domains, separated by commas or spaces, that count as inside the organisation when Exchange's own verdict is the "
+            "only proof of who sent a mail (used for forwards, and only when Exchange did not stamp the mail as internal). "
+            "Blank means the domain of the shared mailbox."
+        ),
+        default="",
     ),
     TEAMS_MAX_PER_PERSON_HOUR: SettingDef(
         key=TEAMS_MAX_PER_PERSON_HOUR,
@@ -456,7 +622,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description=(
             "How often the worker looks for a mailbox change whose start or end time has come (or one waiting to be tried again). "
-            "A change starts or ends within about this long after its time. Placeholder until proved on staging."
+            "A change starts or ends within about this long after its time."
         ),
         default="5",
     ),
@@ -468,7 +634,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "How many times the worker tries a start or a removal that fails with a temporary error before it gives up and hands "
             "the ticket to the team. A permanent error is final at once. Nothing is shown to the requester while retries are "
-            "pending. Placeholder until proved on staging."
+            "pending."
         ),
         default="3",
     ),
@@ -480,7 +646,7 @@ REGISTRY: dict[str, SettingDef] = {
         description=(
             "While the worker makes or removes a change (a call to Exchange can take several minutes) the change is held for this "
             "long. If the worker dies mid-call the change is picked up again after this. Set it longer than the slowest call takes "
-            "(the Azure Automation timeout, 10 minutes, plus a margin). Placeholder until proved on staging."
+            "(the Azure Automation timeout, 10 minutes, plus a margin)."
         ),
         default="15",
     ),
@@ -491,7 +657,7 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description=(
             "After a temporary failure the same attempt waits this long, and a little longer each time (this long times the number "
-            "of attempts made so far). Placeholder until proved on staging."
+            "of attempts made so far)."
         ),
         default="10",
     ),
@@ -572,6 +738,14 @@ REGISTRY: dict[str, SettingDef] = {
         kind="minutes",
         description="After a failure the job is tried again after this long, or at its next normal time if that is sooner.",
         default="5",
+    ),
+    JOB_RUN_KEEP_DAYS: SettingDef(
+        key=JOB_RUN_KEEP_DAYS,
+        group=GROUP_OTHER,
+        label="Scheduled job history: days kept (days)",
+        kind="count",
+        description="A daily job deletes the record of a scheduled job run (Admin > Logs > Job runs) once it started more than this many days ago. Default 30.",
+        default="30",
     ),
     JOB_LATE_MINUTES: SettingDef(
         key=JOB_LATE_MINUTES,
@@ -1091,6 +1265,51 @@ REGISTRY: dict[str, SettingDef] = {
         kind="count",
         description="The most tickets an agent can resolve together with one note. Placeholder.",
         default="50",
+    ),
+    SR_FIRST_RESPONSE_MINUTES: SettingDef(
+        key=SR_FIRST_RESPONSE_MINUTES,
+        group=GROUP_SERVICE,
+        label="Service request first response target (minutes)",
+        kind="minutes",
+        description=(
+            "How long a service request may wait for its first response when its kind of request has no target of its own "
+            "(or it has no kind: an Other request)."
+        ),
+        default="480",
+    ),
+    SR_FULFILMENT_DAYS: SettingDef(
+        key=SR_FULFILMENT_DAYS,
+        group=GROUP_SERVICE,
+        label="Service request fulfilment target (days)",
+        kind="days",
+        description=(
+            "How many days a service request may take to fulfil when its kind of request has no target of its own (or it has "
+            "no kind: an Other request) and it has no Due date."
+        ),
+        default="5",
+    ),
+    PROBLEM_REVIEW_DAYS: SettingDef(
+        key=PROBLEM_REVIEW_DAYS,
+        group=GROUP_SERVICE,
+        label="Problem review interval (days)",
+        kind="count",
+        description=(
+            "A problem has no resolution target, because no one can promise when a cause is found; it has a Next review date "
+            "instead, so it is not forgotten. This is how many days ahead that date is set when a ticket becomes a problem, and "
+            "what Record a review offers as the next date (the agent can choose another). Placeholder value until agreed."
+        ),
+        default="14",
+    ),
+    PROBLEM_REVIEW_MAX_DAYS: SettingDef(
+        key=PROBLEM_REVIEW_MAX_DAYS,
+        group=GROUP_SERVICE,
+        label="Problem review: furthest date ahead (days)",
+        kind="count",
+        description=(
+            "The furthest ahead an agent may set a problem's Next review date when recording a review (for example when a "
+            "vendor's fix is due in next month's update). Placeholder value until agreed."
+        ),
+        default="90",
     ),
     SLA_AT_RISK_PERCENT: SettingDef(
         key=SLA_AT_RISK_PERCENT,

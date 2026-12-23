@@ -1,0 +1,9 @@
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/reclose" hx-post="/tickets/{{ ticket.number }}/reclose" hx-target="main" hx-swap="innerHTML">
+    <label>Close it again because
+      <select name="reason" required>
+        {% for key, label in reclose_reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="note">Reclosing sends no email. To tell the requester why, use Close.</p>
+    <button type="submit" class="btn btn-primary">Reclose ticket</button>
+  </form>

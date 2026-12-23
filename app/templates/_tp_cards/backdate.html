@@ -1,0 +1,8 @@
+  <p class="note">Enter when it was reported or fixed: up to 30 days back, never in the future, times in your time zone ({{ viewer_zone() }}). A backdated ticket counts towards volume but is left out of SLA figures. Leave a box blank to keep that date.</p>
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/backdate" hx-post="/tickets/{{ ticket.number }}/backdate" hx-target="main" hx-swap="innerHTML">
+    <label>Reported <input type="datetime-local" name="reported_at" value="{{ card_values.get('reported_at') if card_values.get('reported_at') is not none and card_error else ticket.reported_at|local_input }}" /></label>
+    {% if ticket.resolved_at %}
+    <label>Resolved <input type="datetime-local" name="resolved_at" value="{{ card_values.get('resolved_at') if card_values.get('resolved_at') is not none and card_error else ticket.resolved_at|local_input }}" /></label>
+    {% endif %}
+    <button type="submit" class="btn btn-primary">Save dates</button>
+  </form>

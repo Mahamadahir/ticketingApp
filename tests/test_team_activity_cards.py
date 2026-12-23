@@ -2,12 +2,16 @@
 earlier" rule, the side drawer and the sidebar item."""
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+import pytest
 from sqlmodel import select
 
 from app.models import Message, MessageDirection, Ticket, TicketEvent, User, UserRole
 from app.settings_store import ACTIVITY_GROUP_MINUTES, GROUP_OTHER, REGISTRY, set_setting
+import app.team_activity as team_activity
+from app.time_zones import zone_for_user
 from app.team_activity import (
     ROLE_AGENT,
     ROLE_REQUESTER,
@@ -17,7 +21,7 @@ from app.team_activity import (
     day_heading,
     group_steps,
 )
-from tests.conftest import create_category, create_team, login_as, set_role
+from tests.conftest import create_category, create_team, freeze_now, login_as, set_role
 from tests.test_raising import desk, raise_it
 from tests.test_team_activity import classified, feed, ticket_named
 
@@ -110,11 +114,37 @@ def cards_in(page):
 
 def spread(db_session, ticket, hours_apart, bodies):
     """Date the ticket's internal notes with these bodies: the first at `hours_apart[0]` hours ago and so on."""
-    for body, hours in zip(bodies, hours_apart):
+    now = datetime.now(timezone.utc)
+    date_notes(db_session, ticket, [now - timedelta(hours=hours) for hours in hours_apart], bodies)
+
+
+def date_notes(db_session, ticket, moments, bodies):
+    for body, moment in zip(bodies, moments):
         message = db_session.exec(select(Message).where(Message.ticket_id == ticket.id, Message.body == body)).one()
-        message.created_at = datetime.now(timezone.utc) - timedelta(hours=hours)
+        message.created_at = moment
         db_session.add(message)
     db_session.commit()
+
+
+# The day headings depend on the time of day, so the tests of them run with "now" pinned (#529): the small hours and late
+# evening, in winter (London is UTC) and in British Summer Time (23:30 UTC is already the next day), and just after the
+# clocks go forward.
+MOMENTS = [
+    datetime.fromisoformat(f"{text}+00:00")
+    for text in (
+        "2026-12-15T00:30", "2026-12-15T05:30", "2026-12-15T12:00", "2026-12-15T23:30",
+        "2026-07-15T00:30", "2026-07-15T05:30", "2026-07-15T23:30", "2026-03-30T00:30",
+    )
+]
+
+
+def days_ago(db_session, viewer_id, now, days):
+    """`now` for today, else noon that many days earlier by the calendar of the viewer's zone, as UTC."""
+    if days == 0:
+        return now
+    zone = ZoneInfo(zone_for_user(db_session, db_session.get(User, viewer_id)))
+    day = now.astimezone(zone).date() - timedelta(days=days)
+    return datetime.combine(day, time(12), tzinfo=zone).astimezone(timezone.utc)
 
 
 def second_agent(client, db_session, team, name="Bea Brown", email="bea@example.com"):
@@ -156,7 +186,7 @@ def test_two_people_on_one_ticket_within_the_gap_share_one_card_with_a_line_each
     assert cards_in(page) == 1
     assert "You and Bea Brown" in page  # the viewer is Ann: "You"
     assert page.count("Added an internal note") == 2 and "Ann looked" in page and "Bea fixed" in page
-    assert '<strong class="act-by">You</strong>' in page and '<strong class="act-by">Bea Brown</strong>' in page
+    assert '<strong>You</strong>' in page and '<strong>Bea Brown</strong>' in page
 
 
 def test_the_gap_is_a_setting(client, db_session):
@@ -238,13 +268,15 @@ def test_days_and_times_are_in_the_viewers_zone(client, db_session):
     assert "Wednesday 11 March" in page and "11:30" in page and "22:30" not in page
 
 
-def test_cards_are_under_today_and_yesterday_headings_newest_first(client, db_session):
-    team, category, _ = desk(client, db_session)
+@pytest.mark.parametrize("now", MOMENTS, ids=lambda m: m.strftime("%b-%H%M"))
+def test_cards_are_under_today_and_yesterday_headings_newest_first(client, db_session, monkeypatch, now):
+    freeze_now(monkeypatch, now, team_activity)
+    team, category, agent_id = desk(client, db_session)
     classified(client, category, "Days")
     ticket = ticket_named(db_session, "Days")
     client.post(f"/tickets/{ticket.number}/note", data={"body": "Fresh"})
     client.post(f"/tickets/{ticket.number}/note", data={"body": "Stale"})
-    spread(db_session, ticket, [0, 30], ["Fresh", "Stale"])
+    date_notes(db_session, ticket, [days_ago(db_session, agent_id, now, n) for n in (0, 1)], ["Fresh", "Stale"])
 
     page = feed(client, kind="notes").text
 
@@ -463,17 +495,17 @@ def test_an_agent_working_a_ticket_they_raised_for_themselves_still_gets_one_ses
     assert cards_in(page) == 1 and '<strong class="act-who">You</strong>' in page
 
 
-def test_the_drawer_keeps_the_day_headings_and_back_to_latest_keeps_the_filters(client, db_session, monkeypatch):
-    import app.team_activity as ta
-
-    monkeypatch.setattr(ta, "LOAD_STEPS", 2)
-    team, category, _ = desk(client, db_session)
+@pytest.mark.parametrize("now", MOMENTS, ids=lambda m: m.strftime("%b-%H%M"))
+def test_the_drawer_keeps_the_day_headings_and_back_to_latest_keeps_the_filters(client, db_session, monkeypatch, now):
+    freeze_now(monkeypatch, now, team_activity)
+    monkeypatch.setattr(team_activity, "LOAD_STEPS", 2)
+    team, category, agent_id = desk(client, db_session)
     classified(client, category, "Old and new")
     ticket = ticket_named(db_session, "Old and new")
     bodies = ["Fresh", "Older", "Oldest", "Ancient"]
     for body in bodies:
         client.post(f"/tickets/{ticket.number}/note", data={"body": body})
-    spread(db_session, ticket, [0, 30, 55, 80], bodies)
+    date_notes(db_session, ticket, [days_ago(db_session, agent_id, now, n) for n in range(4)], bodies)
 
     drawer = client.get("/tickets/activity/latest?kind=notes", headers={"HX-Request": "true"}).text
     assert ">Today<" in drawer and ">Yesterday<" in drawer

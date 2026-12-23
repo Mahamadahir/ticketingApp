@@ -88,7 +88,7 @@ def test_the_steps_for_each_status(db_session, status, expected):
 
 
 def test_a_scheduled_request_names_its_day_as_the_second_step(db_session):
-    ticket = make(db_session, TicketStatus.SCHEDULED, due_on=date(2026, 11, 12))
+    ticket = make(db_session, TicketStatus.SCHEDULED, scheduled_for=date(2026, 11, 12))
     assert steps_of(db_session, ticket)[1] == ("Scheduled for Thursday 12 November", "current")
 
 
@@ -297,7 +297,7 @@ def test_the_page_says_how_many_files_and_how_big(client, db_session):
 
 @pytest.mark.parametrize("status", list(TicketStatus))
 def test_every_status_has_exactly_one_current_step_that_matches_the_chip(db_session, status):
-    ticket = make(db_session, status, due_on=date(2026, 11, 12))
+    ticket = make(db_session, status, scheduled_for=date(2026, 11, 12))
     chip = requester_status(db_session, ticket, "UTC")
     steps = requester_steps(ticket, chip)
     assert [s.state for s in steps].count("current") == 1
@@ -340,3 +340,35 @@ def test_the_first_message_an_agent_logged_for_the_requester_reads_as_theirs(cli
     login_as(client, "jo@example.com", "Jo Lee")
     page = client.get(f"/portal/{ticket.number}").text
     assert '<span class="rq-who">You</span>' in page and "Logged by" not in page
+
+
+# ---- The Withdraw dialog (#471) ----------------------------------------------------------------------
+
+
+def test_no_browser_confirm_is_left_in_templates_or_scripts():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "app"
+    found = []
+    for folder in ("templates", "static"):
+        for path in (root / folder).rglob("*"):
+            if not path.is_file() or "vendor" in path.parts or path.suffix not in {".html", ".js"}:
+                continue
+            if re.search(r"(?<![\w.$-])confirm\(", path.read_text(encoding="utf-8")):
+                found.append(str(path.relative_to(root)))
+    assert found == []
+
+
+def test_withdraw_opens_a_dialog_and_keeps_the_form_and_a_no_script_warning(client, db_session):
+    ticket = make(db_session, status=TicketStatus.AWAITING_APPROVAL)
+    login_as(client, "jo@example.com")
+    page = client.get(f"/portal/{ticket.number}").text
+    assert f'action="/portal/{ticket.number}/withdraw"' in page
+    assert "onsubmit" not in page
+    assert 'data-confirm-text="It will be closed and cannot be reopened."' in page
+    assert 'data-confirm-button="Withdraw"' in page
+    assert '<dialog class="mb-dialog" id="cd-dialog"' in page
+    assert 'class="btn btn-danger" id="cd-dialog-confirm"' in page
+    assert "confirm-dialog.js" in page
+    assert '<noscript><p class="note">Withdraw this request? It will be closed and cannot be reopened.</p></noscript>' in page

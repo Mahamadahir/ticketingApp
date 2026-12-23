@@ -31,7 +31,7 @@ def at(day: str, hour: int = 10, minute: int = 0) -> datetime:
 def make_ticket(db, team, created, *, priority=None, source=TicketSource.EMAIL, ticket_type=TicketType.INCIDENT,
                 status=TicketStatus.OPEN, category=None, **fields) -> Ticket:
     ticket = Ticket(
-        subject=fields.pop("subject", "s"), requester_email="r@example.com", team_id=team.id if team else None, created_at=created,
+        subject=fields.pop("subject", "s"), requester_email=fields.pop("requester_email", "r@example.com"), team_id=team.id if team else None, created_at=created,
         priority=priority, source=source, type=ticket_type, status=status,
         category_id=category.id if category else None, triaged_at=created, **fields,
     )
@@ -252,13 +252,14 @@ def test_sla_edge_cases_finished_without_an_email_due_dates_and_pauses(db_sessio
     make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.CLOSED,
                 first_response_due_at=at("2026-10-05", 12), resolved_at=at("2026-10-06"))
     # Paused, past a Due date: the Due date does not move for the pause, so it is breached.
-    make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER,
+    make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER, ticket_type=TicketType.SERVICE_REQUEST,
                 sla_paused_at=at("2026-10-06"), due_on=at("2026-10-07").date(), resolution_due_at=at("2026-10-08"))
     # Paused, past a target (no Due date): undecided.
     make_ticket(db_session, desk, at("2026-10-05"), priority="p4", status=TicketStatus.AWAITING_USER,
                 sla_paused_at=at("2026-10-06"), resolution_due_at=at("2026-10-08"))
     report = run(db_session, admin, "sla")
-    assert table(report)[("Desk", "P4")] == [1, 1, 50.0, 0, 1, 0.0]
+    assert table(report)[("Desk", "P4")] == [1, 1, 50.0, 0, 0, None]
+    assert table(report)[("Desk", "Service requests")] == [0, 0, None, 0, 1, 0.0]  # a service request is its own line (#423)
     assert notes(report)["Resolution not yet decided (clock running or paused)"] == "1"
 
 
@@ -584,3 +585,16 @@ def test_times_are_measured_from_the_sla_start_when_one_is_set(db_session, world
                 first_responded_at=at("2026-10-06", 11), resolved_at=at("2026-10-06", 11, 30))
 
     assert table(run(db_session, admin, "times"))[("Desk", "P1")] == [2, 5.0, 5.0, 2, 90.0, 90.0]
+
+
+def test_the_index_is_one_status_card_with_a_row_per_report(client, db_session):
+    admin_user(client, db_session)
+    page = client.get("/reports").text
+    assert page.count('class="card status-card"') == 1
+    assert '<ul class="admin-quick report-list">' in page
+    assert page.count('class="report-name"') == len(REPORTS)
+    for definition in REPORTS.values():
+        row = re.search(rf'<a href="/reports/{definition.key}">(.*?)</a>', page, re.S).group(1)
+        assert f'<span class="report-name">{definition.title}</span>' in row
+        assert f'<span class="report-summary">{definition.summary}</span>' in row
+        assert "&rsaquo;" in row

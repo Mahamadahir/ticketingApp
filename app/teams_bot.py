@@ -16,8 +16,9 @@ anything but a 2xx makes it retry. A handler that calls Teams back (a reply) doe
 app/teams_conversations.py.
 
 What it handles: `messageReaction` (a reaction to a message of ours: app/teams_reactions.py), `installationUpdate` (the app was added to a person's personal scope, or removed: store or forget
-their conversation), `message` (store the conversation, then intake: app/teams_intake.py) and `invoke` (a card button).
-Only the personal scope is served; teams and group chats are ignored.
+their conversation), `message` (store the conversation, then intake: app/teams_intake.py) and `invoke` (a card button, or the
+Log as ticket message action: app/teams_log_message.py). Direct messages are served in the personal scope only; teams and group chats
+are ignored, except that the message action works from any chat or channel.
 """
 
 import logging
@@ -49,6 +50,8 @@ Handler = Callable[[Session, dict], Optional[Handled]]
 HANDLERS: dict[str, Handler] = {}
 
 PERSONAL = "personal"
+FETCH_TASK = "composeExtension/fetchTask"  # a message extension command was picked: app/teams_log_message.py
+SUBMIT_ACTION = "composeExtension/submitAction"
 
 
 def handler(activity_type: str) -> Callable[[Handler], Handler]:
@@ -159,12 +162,22 @@ def message(session: Session, activity: dict) -> Optional[Handled]:
 def invoke(session: Session, activity: dict) -> Optional[Handled]:
     """A card button was pressed. The choice of ticket for a message and the other buttons of that card (8D, 8F, app/teams_intake.py) and the approval buttons
     (8C, app/teams_approvals.py) are answered in the response itself: nothing slow is done."""
-    from app.bot_cards import INTAKE_VERBS  # imported here: the cards need the notifications
+    from app.bot_cards import INTAKE_VERBS, MAILBOX_VERBS  # imported here: the cards need the notifications
 
-    if _text(_sub(activity, "value", "action", "verb")) in INTAKE_VERBS:
+    if _text(activity.get("name")) in (FETCH_TASK, SUBMIT_ACTION):
+        # More actions > Log as ticket on any message (#533): works in channels and group chats too, so no personal-scope check.
+        from app.teams_log_message import answer as answer_log_message
+
+        return answer_log_message(session, activity)
+    verb = _text(_sub(activity, "value", "action", "verb"))
+    if verb in INTAKE_VERBS:
         from app.teams_intake import answer_card
 
         body = answer_card(session, activity)
+    elif verb in MAILBOX_VERBS:
+        from app.teams_mailbox import answer_card as answer_mailbox_card
+
+        body = answer_mailbox_card(session, activity)
     else:
         from app.teams_approvals import answer
 

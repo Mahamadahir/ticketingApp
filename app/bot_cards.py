@@ -157,6 +157,15 @@ VERB_NEW = "intake.new"  # 8D: raise a new request from the message
 VERB_MORE = "intake.more"  # 8F: show another page of the person's requests on the choice card
 VERB_MOVE = "intake.move"  # 8F: "Not this one? Start a new request": move the message just added to a new request
 INTAKE_VERBS = (VERB_PICK, VERB_NEW, VERB_MORE, VERB_MOVE)  # the buttons app/teams_intake.py answers; the approval buttons are app/teams_approvals.py
+# #454: the buttons of the mailbox change cards (cards: app/bot_mailbox_cards.py; answered by app/teams_mailbox.py).
+VERB_MBX_MENU = "mailbox.menu"  # show "What do you need?"
+VERB_MBX_START = "mailbox.start"  # a kind (and whose mailbox) was chosen: show the form
+VERB_MBX_SUBMIT = "mailbox.submit"  # the form was sent
+VERB_MBX_CONFIRM = "mailbox.confirm"  # the access warning was confirmed
+VERB_MBX_BACK = "mailbox.back"  # from the warning back to the form, as it was typed
+VERB_MBX_CANCEL = "mailbox.cancel"  # cancel a change that has not started
+VERB_MBX_STOP = "mailbox.stop"  # stop a change that is on, now
+MAILBOX_VERBS = (VERB_MBX_MENU, VERB_MBX_START, VERB_MBX_SUBMIT, VERB_MBX_CONFIRM, VERB_MBX_BACK, VERB_MBX_CANCEL, VERB_MBX_STOP)
 MAX_CHOICES = 5  # requests shown on one page of the choice card; "Show more" pages through the rest
 CHOICE_TITLE_LENGTH = 70
 

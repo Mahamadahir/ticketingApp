@@ -89,6 +89,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.sla import sync_approval_pause
 from app.ticket_service import (
     EVENT_APPROVAL_DECIDED,
     EVENT_APPROVAL_OUTCOME,
@@ -113,6 +114,8 @@ WAIVED = "waived"
 WITHDRAWN = "withdrawn"
 # A round whose voters all became inactive before anyone voted: it ends and the ticket waits for approvers (#161).
 SUPERSEDED = "superseded"
+VOTE_DECISIONS = (PENDING, APPROVED, DECLINED, NOT_NEEDED)  # ApprovalVote.decision
+APPROVAL_STATUSES = (PENDING, APPROVED, DECLINED, WAIVED, WITHDRAWN, SUPERSEDED)  # TicketApproval.status
 AUDIT_ACTOR = "system"
 MAX_COMMENT_LENGTH = 1000
 SELF_APPROVED_COMMENT = "Self-approved (allowed for this request type)"
@@ -279,12 +282,15 @@ def start_approvals(session: Session, ticket: Ticket, actor_email: str) -> Optio
         _enter_waiting(session, ticket, actor_email)
         return None
     request_type = session.get(RequestType, ticket.request_type_id)
+    group = session.get(ApprovalGroup, request_type.approval_group_id)
     approval = TicketApproval(
         ticket_id=ticket.id, group_id=request_type.approval_group_id, voters=len(voters),
         pass_percent=request_type.pass_percent, any_one=request_type.any_one_approver,
+        pauses_sla=group.pauses_sla if group is not None else True,
     )
     session.add(approval)
     session.flush()
+    sync_approval_pause(session, ticket)  # the clock follows the copy just made (#421)
     requester = addresses_of(session, ticket.requester_email)
     group_ids = {u.id for u in members_of(session, approval.group_id, active_only=True)}
     now = datetime.now(timezone.utc)

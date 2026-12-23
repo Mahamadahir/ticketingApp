@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Admin: Reset settings{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head %}
 {# The confirm step of "Reset this group to defaults" (9J). Nothing changes until the button below posts. #}
-<header class="admin-head">
-  <h1>Reset {{ group[1] }} to defaults?</h1>
-  <p>Each setting below goes back to its default, and each change is written to the audit log.</p>
-</header>
+{{ page_head("Reset " ~ group[1] ~ " to defaults?", "Each setting below goes back to its default, and each change is written to the audit log.") }}
 <form method="post" action="/admin/settings/reset" class="card settings-panel">
   <input type="hidden" name="group" value="{{ group[0] }}" />
   <input type="hidden" name="confirm" value="yes" />

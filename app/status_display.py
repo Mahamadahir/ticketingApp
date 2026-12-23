@@ -8,7 +8,7 @@ Red is not used here: it is kept for SLA breaches."""
 
 from typing import Optional, Union
 
-from app.models import TicketStatus
+from app.models import FINISHED_STATUSES, TicketStatus
 
 STATUS_LABELS = {
     TicketStatus.NEW: "New",
@@ -36,8 +36,14 @@ STATUS_TONES = {
     TicketStatus.SCHEDULED: "gray",
 }
 
-# The queue's Status filter: "Not finished" is everything except Resolved and Closed.
-NOT_FINISHED = "active"
+# The queue's two sides (#483): Active (the default, no `view` in the address) is every status but Resolved and Closed, Previous
+# is only those two. The wording is here once; templates take it from the context.
+VIEW_PARAM = "view"
+VIEW_PREVIOUS = "previous"
+VIEW_ACTIVE_LABEL = "Active"
+VIEW_PREVIOUS_LABEL = "Previous"
+# Old links carried `?status=active` for "Not finished" (the Status option the switch replaced); they still mean the Active side.
+LEGACY_STATUS_ACTIVE = "active"
 # ... and Awaiting user whose wait a requester reaction has acknowledged (#303; app/reactions.py decides which).
 AWAITING_ACKNOWLEDGED = "awaiting_user_acknowledged"
 
@@ -61,11 +67,14 @@ def status_tone(status: Union[TicketStatus, str, None]) -> str:
     return STATUS_TONES[known] if known else "gray"
 
 
-def status_options() -> list[tuple[str, str]]:
-    """(value, label) of the queue's Status filter after "Any status": Not finished, then every status in order, with
-    "Awaiting user · acknowledged" right after Awaiting user."""
-    options = [(NOT_FINISHED, "Not finished")]
+def status_options(previous: bool = False) -> list[tuple[str, str]]:
+    """(value, label) of the queue's Status filter after "Any status", for one side of the queue: on Active every
+    unfinished status in order, with "Awaiting user · acknowledged" right after Awaiting user; on Previous Resolved
+    and Closed."""
+    options = []
     for s in TicketStatus:
+        if (s in FINISHED_STATUSES) != previous:
+            continue
         options.append((s.value, STATUS_LABELS[s]))
         if s == TicketStatus.AWAITING_USER:
             options.append((AWAITING_ACKNOWLEDGED, "Awaiting user \u00b7 acknowledged"))

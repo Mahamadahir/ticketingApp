@@ -14,7 +14,8 @@ a hostname or an error code. A search of only common words ("the") has no full-t
 terms, so it falls back on the substring match alone.
 """
 
-from sqlalchemy import and_, exists, func, or_
+from sqlalchemy import and_, func, or_, union
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from app.models import Message, Ticket
@@ -46,21 +47,25 @@ def search_condition(session: Session, text: str | None):
 
     query = func.websearch_to_tsquery(_CONFIG, text)
     pattern = _like_pattern(text)
-    in_a_message = exists(
-        select(Message.id).where(
-            and_(
-                Message.ticket_id == Ticket.id,
-                Message.deleted_at.is_(None),  # a deleted note is not found (#255)
-                or_(
-                    func.to_tsvector(_CONFIG, Message.body).op("@@")(query),
-                    Message.body.ilike(pattern, escape="\\"),
-                ),
-            )
+    # One IN over a union, rather than an OR with an EXISTS on messages: each half is then a bitmap scan of its own GIN
+    # indexes (full-text and trigram, app/models.py), where the OR made Postgres read every ticket and test each one.
+    # The expressions must stay exactly what those indexes are built on. `matched` is its own alias of the ticket table so the
+    # subquery is never correlated with the ticket list the condition is used on.
+    matched = aliased(Ticket)
+    by_ticket = select(matched.id).where(
+        or_(
+            func.to_tsvector(_CONFIG, matched.subject).op("@@")(query),
+            matched.subject.ilike(pattern, escape="\\"),
+            matched.requester_email.ilike(pattern, escape="\\"),
         )
     )
-    return or_(
-        func.to_tsvector(_CONFIG, Ticket.subject).op("@@")(query),
-        Ticket.subject.ilike(pattern, escape="\\"),
-        Ticket.requester_email.ilike(pattern, escape="\\"),
-        in_a_message,
+    by_message = select(Message.ticket_id).where(
+        and_(
+            Message.deleted_at.is_(None),  # a deleted note is not found (#255)
+            or_(
+                func.to_tsvector(_CONFIG, Message.body).op("@@")(query),
+                Message.body.ilike(pattern, escape="\\"),
+            ),
+        )
     )
+    return Ticket.id.in_(union(by_ticket, by_message))

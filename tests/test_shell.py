@@ -114,13 +114,13 @@ def test_the_top_bar_button_steps_through_the_three_and_returns_to_the_same_path
     for _ in range(3):
         page = client.get("/tickets?mine=true")
         button = re.search(r'<form method="post" action="/settings/theme"[^>]*>(.*?)</form>', page.text, re.S).group(1)
-        assert 'name="return_to" value="/tickets"' in button  # the path only: a query can hold a search
+        assert 'name="return_to" value="/tickets?mine=true"' in button  # the path and the safe keys of the query (#504)
         assert 'aria-label="Colour theme:' in button
         seen.append(html_class(page))
         wanted = re.search(r'name="theme" value="(\w+)"', button).group(1)
         assert wanted == next_theme(seen[-1])
-        redirected = client.post("/settings/theme", data={"theme": wanted, "return_to": "/tickets"}, follow_redirects=False)
-        assert redirected.headers["location"] == "/tickets"
+        redirected = client.post("/settings/theme", data={"theme": wanted, "return_to": "/tickets?mine=true"}, follow_redirects=False)
+        assert redirected.headers["location"] == "/tickets?mine=true"
     assert seen == [SYSTEM, LIGHT, DARK]
     assert html_class(client.get("/tickets")) == SYSTEM
 
@@ -438,7 +438,7 @@ def test_an_agents_person_menu_holds_their_pages_and_a_sign_out_post(client, db_
     menu = menu_of(client.get("/tickets"))
     labels = re.findall(r'<a href="([^"]+)" class="navlink"[^>]*>.*?<span class="navlink-label">([^<]+)</span>', menu, re.S)
     assert labels == [("/portal", "My requests"), ("/my-feedback", "My feedback"), ("/settings/notifications", "Settings"), ("/settings/notifications#appearance", "Appearance")]
-    assert re.search(r'<form method="post" action="/auth/logout"><button type="submit" class="btn btn-block">Sign out</button></form>', menu)
+    assert re.search(r'<form method="post" action="/auth/logout" hx-boost="false"><button type="submit" class="btn btn-block">Sign out</button></form>', menu)
     assert 'aria-label="Account menu for ' in menu and "person-menu-up" in menu
 
 
@@ -456,9 +456,9 @@ def test_sign_out_from_the_menu_ends_the_session(client, db_session):
     assert client.get("/tickets", follow_redirects=False).status_code in (302, 303, 307, 401)
 
 
-def test_the_appearance_link_lands_on_the_appearance_fieldset(client, db_session):
+def test_the_appearance_link_lands_on_the_appearance_section(client, db_session):
     agent(client, db_session)
-    assert '<fieldset id="appearance">' in client.get("/settings/notifications").text
+    assert 'id="appearance"' in client.get("/settings/notifications").text
 
 
 def test_the_sidebar_is_fixed_to_the_viewport_and_only_its_navigation_scrolls():

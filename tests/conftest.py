@@ -169,7 +169,7 @@ def no_layout_for_htmx(monkeypatch):
 
     def checked(self, request, name, *args, **kwargs):
         response = real(self, request, name, *args, **kwargs)
-        boosted = request.headers.get("HX-Boosted") == "true"  # a boosted request swaps the whole body: it needs the full page
+        boosted = request.headers.get("HX-Boosted") == "true" or "HX-History-Restore-Request" in request.headers  # a boosted request swaps the whole body: it needs the full page
         if request.headers.get("HX-Request") == "true" and not boosted and (b"<html" in response.body or b"<nav>" in response.body):
             raise AssertionError(f"{name} rendered the full page layout for an htmx request")
         return response
@@ -187,6 +187,23 @@ def db_session():
 def client():
     with TestClient(app) as test_client:
         yield test_client
+
+
+def freeze_now(monkeypatch, moment: datetime, *modules) -> None:
+    """Pins `datetime.now()` to `moment` (aware) in each of these app modules, for the rest of the test. Only the
+    modules named are affected (each imports `datetime` from the module of that name)."""
+
+    class AnyDatetime(type(datetime)):
+        def __instancecheck__(cls, value):  # a real datetime (one read from the database) still counts
+            return isinstance(value, datetime)
+
+    class Frozen(datetime, metaclass=AnyDatetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz else moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+    for module in modules:
+        monkeypatch.setattr(module, "datetime", Frozen)
 
 
 def login_as(client: TestClient, email: str, display_name: str = "Test User") -> int:

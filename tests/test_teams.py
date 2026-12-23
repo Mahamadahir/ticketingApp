@@ -235,10 +235,14 @@ def test_a_post_whose_ticket_is_missing_is_marked_failed_not_retried(client, db_
     assert sender.sent == []
 
 
-def test_a_post_of_an_unknown_kind_is_not_sent_as_a_new_ticket(client, db_session, teams_on):
+def test_a_post_of_an_unknown_kind_is_not_sent_as_a_new_ticket(client, db_session, teams_on, monkeypatch):
+    from app import teams
+
+    # The database only holds the known kinds (ck_teamspost_kind), so "unknown" is a known kind whose builder is missing.
     ticket = new_ticket(db_session)
-    db_session.add(TeamsPost(kind="sla_breach", ticket_id=ticket.id))
+    db_session.add(TeamsPost(kind=teams.REQUESTER_MESSAGE, ticket_id=ticket.id))
     db_session.commit()
+    monkeypatch.delitem(teams.CARD_BUILDERS, teams.REQUESTER_MESSAGE)
     sender = Sender()
     assert deliver_pending(db_session, sender) == (1, 1)  # the new-ticket post went; the other did not
     db_session.commit()
@@ -254,6 +258,7 @@ def test_text_from_a_requester_cannot_make_a_link_or_formatting_in_the_channel(c
     ticket = new_ticket(db_session, "[click](https://evil.example)")
     card = str(new_ticket_card(ticket))
     assert "[click](" not in card and "\\\\[click\\\\]" in card
+    assert plain("see https://x.example/a_b") == "see https://x\\.example/a\\_b"  # no link: only an agent's words get one (#559)
 
 
 def test_a_process_that_cannot_send_says_so_when_posts_are_waiting(client, db_session, monkeypatch, caplog):
@@ -268,14 +273,14 @@ def test_a_process_that_cannot_send_says_so_when_posts_are_waiting(client, db_se
     assert "TEAMS_NEW_TICKET_WEBHOOK_URL is not set" in caplog.text
 
 
-def test_the_worker_runs_the_teams_job_every_minute_and_it_sends_what_is_waiting(
+def test_the_worker_runs_the_teams_job_every_15_seconds_and_it_sends_what_is_waiting(
     client, db_session, teams_on, monkeypatch
 ):
     from app import teams
     from app.jobs import JOBS
 
     [job] = [j for j in JOBS if j.name == "teams-posts"]
-    assert job.every_seconds == 60
+    assert job.every_seconds == 15
     new_ticket(db_session, "Waiting for the worker")
     sender = Sender()
     monkeypatch.setattr(teams, "post_card", sender)
@@ -287,30 +292,38 @@ def test_the_worker_runs_the_teams_job_every_minute_and_it_sends_what_is_waiting
     assert posts(db_session)[0].sent_at is not None
 
 
-def test_a_new_kind_of_post_needs_only_a_builder(client, db_session, teams_on, monkeypatch):
+def test_the_teams_copies_job_still_runs_every_minute():
+    from app.jobs import JOBS
+
+    [job] = [j for j in JOBS if j.name == "teams-copies"]
+    assert job.every_seconds == 60
+
+
+def test_a_kind_of_post_is_sent_by_its_builder(client, db_session, teams_on, monkeypatch):
+    """A new kind needs its builder in CARD_BUILDERS, plus its word in teams.POST_KINDS and the ck_teamspost_kind constraint."""
     from app import teams
 
     ticket = new_ticket(db_session)
-    db_session.add(TeamsPost(kind="other", ticket_id=ticket.id))
+    db_session.add(TeamsPost(kind=teams.REQUESTER_MESSAGE, ticket_id=ticket.id))
     db_session.commit()
-    monkeypatch.setitem(teams.CARD_BUILDERS, "other", lambda session, post: {"hello": post.kind})
+    monkeypatch.setitem(teams.CARD_BUILDERS, teams.REQUESTER_MESSAGE, lambda session, post: {"hello": post.kind})
     sender = Sender()
 
     assert deliver_pending(db_session, sender) == (2, 0)
-    assert {"hello": "other"} in sender.sent
+    assert {"hello": teams.REQUESTER_MESSAGE} in sender.sent
 
 
 def test_a_builder_that_cannot_build_gives_up_with_its_reason(client, db_session, teams_on, monkeypatch):
     from app import teams
 
     ticket = new_ticket(db_session)
-    db_session.add(TeamsPost(kind="other", ticket_id=ticket.id))
+    db_session.add(TeamsPost(kind=teams.REQUESTER_MESSAGE, ticket_id=ticket.id))
     db_session.commit()
 
     def gone(session, post):
         raise teams.Unsendable("Person not found")
 
-    monkeypatch.setitem(teams.CARD_BUILDERS, "other", gone)
+    monkeypatch.setitem(teams.CARD_BUILDERS, teams.REQUESTER_MESSAGE, gone)
     assert deliver_pending(db_session, Sender()) == (1, 1)
     db_session.commit()
     assert (posts(db_session)[1].attempts, posts(db_session)[1].last_error) == (MAX_ATTEMPTS, "Person not found")

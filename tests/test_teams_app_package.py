@@ -35,6 +35,16 @@ def test_the_package_holds_a_manifest_and_two_icons_with_the_ids_filled_in(tmp_p
     assert len(manifest["name"]["short"]) <= 30 and len(manifest["description"]["short"]) <= 80
 
 
+def test_the_package_has_the_log_as_ticket_message_action(tmp_path):
+    manifest = json.loads(read(build_package.build(tmp_path, "staging", **ARGS))["manifest.json"])
+    [extension] = manifest["composeExtensions"]
+    assert extension["botId"] == APP_ID
+    [command] = extension["commands"]
+    assert (command["id"], command["type"], command["context"], command["fetchTask"], command["title"]) == (
+        "logAsTicket", "action", ["message"], True, "Log as ticket",
+    )
+
+
 def test_production_has_its_own_name(tmp_path):
     manifest = json.loads(read(build_package.build(tmp_path, "production", **ARGS))["manifest.json"])
     assert manifest["name"] == {"short": "IT Support", "full": "IT Support ticketing"}
@@ -73,3 +83,15 @@ def test_the_command_line_writes_the_zip_and_reports_errors(tmp_path, capsys):
     assert (tmp_path / "it-support-staging-1.0.0.zip").exists()
     assert build_package.main(argv[:3] + ["x"] + argv[4:]) == 2
     assert "GUID" in capsys.readouterr().err
+
+
+def test_the_manifest_lets_people_attach_files_and_has_no_file_permission_until_asked(tmp_path):
+    manifest = json.loads(read(build_package.build(tmp_path, "staging", **ARGS))["manifest.json"])
+    assert manifest["bots"][0]["supportsFiles"] is True
+    assert "authorization" not in manifest  # Teams refuses File.ReadSelected.User before 15 January 2027
+
+
+def test_the_file_permission_is_added_as_an_application_rsc_permission(tmp_path):
+    manifest = json.loads(read(build_package.build(tmp_path, "staging", file_permission=True, **ARGS))["manifest.json"])
+    assert manifest["authorization"] == {"permissions": {"resourceSpecific": [{"name": "File.ReadSelected.User", "type": "Application"}]}}
+    assert manifest["webApplicationInfo"] == {"id": APP_ID} and manifest["bots"][0]["supportsFiles"] is True

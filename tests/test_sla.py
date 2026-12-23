@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -253,13 +254,13 @@ def test_a_note_or_a_portal_comment_is_not_a_first_response(client, db_session):
 # ---- The queue ------------------------------------------------------------------------------
 
 
-def references_in_list(client):
-    page = client.get("/tickets").text
-    found = [(page.index(t), t) for t in ("A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline", "F-done")]
+def references_in_list(client, **params):
+    page = client.get("/tickets", params=params).text
+    found = [(page.index(t), t) for t in ("A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline", "F-done") if t in page]
     return [name for _, name in sorted(found)]
 
 
-def test_the_queue_pins_untriaged_then_sorts_by_time_to_breach_with_finished_last(client, db_session):
+def test_the_queue_pins_untriaged_then_sorts_by_time_to_breach_with_finished_on_previous(client, db_session):
     desk = create_team(db_session, "Service Desk")
     category = create_category(db_session, desk, "Hardware")
     agent(client, db_session, member_of=[desk])
@@ -282,7 +283,9 @@ def test_the_queue_pins_untriaged_then_sorts_by_time_to_breach_with_finished_las
     make("B-soon", **base, priority="p3", first_responded_at=NOW, resolution_due_at=NOW + timedelta(hours=1))
     make("A-untriaged")
 
-    assert references_in_list(client) == ["A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline", "F-done"]
+    # Finished tickets are on the Previous side (#483), so the default queue ends on the ticket with no deadline.
+    assert references_in_list(client) == ["A-untriaged", "B-soon", "C-later", "D-paused", "E-nodeadline"]
+    assert references_in_list(client, view="previous") == ["F-done"]
 
 
 def test_priority_breaks_a_tie_on_the_deadline(client, db_session):
@@ -307,9 +310,9 @@ def test_the_list_and_ticket_pages_show_priority_and_the_countdown(client, db_se
     listing = client.get("/tickets").text
     detail = client.get(f"/tickets/{ticket.number}").text
 
-    # The queue words the same clock for scanning ("42m to first response"); the ticket page keeps its own sentence.
+    # The queue words the same clock for scanning ("42m to first response"); the ticket page has a row for it (#441).
     assert "P1" in listing and "to first response" in listing
-    assert "<dt>Priority</dt>" in detail and "P1" in detail.split("<dt>Priority</dt>")[1].split("</dd>")[0] and "SLA: first response due in" in detail
+    assert "<dt>Priority</dt>" in detail and "P1" in detail.split("<dt>Priority</dt>")[1].split("</dd>")[0] and re.search(r"<dt>First response</dt>\s*<dd[^>]*><span class=\"chip t-[a-z]+\">[^<]* left</span><small[^>]*>due [^<]+</small>", detail)
 
 
 def test_a_ticket_triaged_before_priorities_existed_still_lists_and_opens(client, db_session):
@@ -348,7 +351,8 @@ def test_every_priority_has_both_targets_as_placeholder_settings():
         for which in ("first_response", "resolution"):
             definition = REGISTRY[sla_key(priority, which)]
             assert definition.kind == "minutes" and definition.default.isdigit()
-            assert "Placeholder" in definition.description
+            # the rule every target shares (placeholder values, blank not tracked, the clock) is the group's lede (#466)
+            assert definition.description == f"How long a {priority.upper()} ticket may wait for its {which.replace('_', ' ')}."
 
 
 def test_target_settings_accept_whole_minutes_or_blank_and_nothing_else(client, db_session):

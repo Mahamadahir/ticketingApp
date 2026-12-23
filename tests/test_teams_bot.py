@@ -479,7 +479,7 @@ def test_a_message_stores_the_conversation_and_replies(public, connector, db_ses
     assert str(request.url) == "https://smba.example.net/emea/v3/conversations/a%3Aconv-1/activities/act-1"
     assert request.headers["Authorization"] == "Bearer bot-token-1"
     body = connector.body()
-    assert body["type"] == "message" and body["text"] == "Your issue has been logged as INC-1 with IT. We'll be in touch."
+    assert body["type"] == "message" and body["text"] == "This issue has been logged as INC-1 with IT. We'll be in touch."
     assert body["replyToId"] == "act-1" and body["recipient"]["id"] == "29:teams-user" and body["from"]["id"] == f"28:{APP_ID}"
 
 

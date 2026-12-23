@@ -42,6 +42,10 @@ Rules that live here and nowhere else:
   is passed on to the followers who were not on its To or Cc (app/follower_updates.py).
 - Files go through `store_attachment` (app/attachments.py), the only place a file is checked. A file
   that is refused, too large or beyond the limit leaves an event on the ticket, never an error.
+- Reading a mail's files can fail (#348). The first failure retries the whole notification, as any failure does; after the second the
+  mail is taken without its files (an agent-only event says so) and the files are retried on their own, on the same backoff, up to
+  MAX_ATTEMPTS tries in all counted from the first failure (`AttachmentRetry`, app/attachment_retries.py). A failure of the message
+  fetch is not an attachment failure: it retries the whole mail as before.
 """
 
 import logging
@@ -57,9 +61,12 @@ from sqlmodel import Session, func, select
 from app.attachments import clean_filename
 from app.audit import log_action
 from app.config import settings
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, INBOUND_MAX_CC, INBOUND_MAX_PER_SENDER_HOUR, count_setting
+from app.settings_store import (
+    ACCEPTED_DOMAINS, FORWARD_JOIN_EMAIL_ENABLED, INBOUND_MAX_ATTACHMENTS, INBOUND_MAX_CC, INBOUND_MAX_PER_SENDER_HOUR, count_setting, get_flag,
+    get_setting,
+)
 from app.follower_updates import queue_follower_updates
-from app.reopening import latest_follow_on, open_follow_on_ticket
+from app.reopening import EVENT_FOLLOWED_BY, EVENT_FOLLOWS, latest_follow_on, open_follow_on_ticket
 from app.followers import (
     InvalidEmail,
     NeverFollowListed,
@@ -74,18 +81,25 @@ from app.mail import describe_failure
 from app.reply_channel import EMAIL
 from app.intake import (
     IncomingAttachment, clean_body, clean_subject, clean_text, ignored_as_never_follow,
-    record_first_message, record_reply, store_files,
+    record_first_message, record_reply, store_files, ticket_subject,
 )
+from app.never_follow import is_listed
+from app.logged_resolved import apply as apply_logged_resolved
+from app.forwards import EVENT_MAIL_FORWARDED, ForwardDecision, decide as decide_forward
 from app.identity import addresses_of, person_for_address
 from app.models import (
+    FINISHED_STATUSES,
+    AttachmentRetry,
     TICKET_TYPE_PREFIXES,
     GraphNotification,
     InboundMail,
     Message,
+    RelatedTicket,
     Ticket,
     TicketSource,
     TicketStatus,
 )
+from app.messages import record_system_note
 from app.msp import (
     forward_if_out_of_hours,
     is_msp_sender,
@@ -97,10 +111,11 @@ from app.msp import (
     ticket_by_msp_number,
     ticket_of_acknowledgement,
 )
-from app.outbox import is_on, queue_acknowledgement
+from app.outbox import is_on, queue_acknowledgement, queue_forward_already_logged
 from app.storage import Storage
 from app.subscriptions import parse_graph_time
-from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES
+from app.teams import MAX_ATTEMPTS, MAX_BACKOFF_MINUTES, queue_new_ticket
+from app.merging import follow as follow_merged
 from app.ticket_service import create_ticket, get_by_number, record_event
 from app.time_zones import note_requester
 
@@ -109,6 +124,7 @@ log = logging.getLogger("app.inbound")
 # What came of a mail.
 TICKET_CREATED = "ticket_created"
 REPLY_ADDED = "reply_added"
+FORWARD_JOINED = "forward_joined"  # an empty forward of an email that is already an open ticket: the forwarder follows it (#380)
 DUPLICATE = "duplicate"  # already handled: nothing was done this time
 GONE = "gone"  # Graph no longer has the message
 IGNORED_AUTOMATIC = "ignored_automatic"
@@ -118,11 +134,17 @@ IGNORED_FLOOD = "ignored_flood"
 IGNORED_DRAFT = "ignored_draft"
 IGNORED_NEVER_FOLLOW = "ignored_never_follow"  # sent from an address on the never-follow list
 IGNORED_MSP = "ignored_msp"  # from the MSP address but not added to a ticket: failed the sender check (audited), or matched none (kept in the unmatched list)
-HANDLED = (TICKET_CREATED, REPLY_ADDED)
+HANDLED = (TICKET_CREATED, REPLY_ADDED, FORWARD_JOINED)
+PROCESSING = "processing"  # the outcome of the claim row while the mail is being handled (the same transaction settles it)
+IGNORED_PREFIX = "ignored_"  # every IGNORED_* outcome starts with it
+# What `InboundMail.outcome` may hold (its CHECK constraint, app/models.py): these, or any word starting with IGNORED_PREFIX.
+# DUPLICATE and GONE are never stored: nothing is recorded for them.
+OUTCOMES = (PROCESSING,) + HANDLED
 
 MSP_AUDIT_ACTION = "msp_mail_ignored"
 EVENT_REFERENCE_NOT_USED = "mail_reference_not_used"
 EVENT_FOLLOWER_FROM_MAIL = "follower_added_from_mail"
+EVENT_FORWARD_JOINED = "mail_forward_joined"  # agents only: "Also forwarded by {name}"
 STRONG_MATCHES = ("conversation", "in-reply-to")  # the thread itself, not just a reference in the subject
 
 BATCH = 25
@@ -148,7 +170,13 @@ class IncomingMail:
     graph_message_id: str
     sender: str  # the From address, lower case, "" if there is none
     subject: str = ""
+    # The new text only (Graph uniqueBody, or body when that is blank): a reply, MSP mail, the thanks rules and the split
+    # check read this one.
     body: str = ""
+    # The whole message (Graph body) with the earlier chain under it: the email that opens a ticket keeps it. "" means body.
+    full_body: str = ""
+    # Graph's uniqueBody as it came, blank or not; MSP mail reads it. None when built by hand: then body.
+    msp_body: Optional[str] = None
     internet_message_id: Optional[str] = None  # normalised, see _message_id
     conversation_id: Optional[str] = None
     cc: list[str] = field(default_factory=list)
@@ -157,6 +185,8 @@ class IncomingMail:
     # Every header literally named Authentication-Results, in Graph's order (headers keeps only the first of a name, which
     # may not be the receiving server's own). Empty when built by hand: `headers` is then read instead.
     auth_results: list[str] = field(default_factory=list)
+    # Every X-MS-Exchange-Organization-AuthAs header, in Graph's order (#356); read only by authenticated_as_internal.
+    auth_as: list[str] = field(default_factory=list)
     in_reply_to: list[str] = field(default_factory=list)  # normalised Message-IDs, nearest first
     is_draft: bool = False
     has_attachments: bool = False
@@ -168,6 +198,7 @@ class Handled:
     outcome: str
     ticket: Optional[Ticket] = None
     message: Optional[Message] = None
+    files_unread: bool = False  # the mail was taken without its files, which are still to be read (#348)
 
 
 class MailSource(Protocol):
@@ -201,14 +232,25 @@ def parse_graph_message(raw: dict) -> IncomingMail:
     """A Graph message (the fields `GraphClient.get_message` selects) as an IncomingMail. Anything
     missing or oddly shaped becomes empty rather than an error: a mail we cannot read is ignored, it
     does not stop the ones behind it."""
-    body = raw.get("uniqueBody") or raw.get("body") or {}
-    content = body.get("content") if isinstance(body, dict) else None
+    def content_of(key: str) -> str:
+        part = raw.get(key)
+        return _text(part.get("content") if isinstance(part, dict) else None)
+
+    # uniqueBody is only what is new in the conversation: Graph leaves out forwarded and quoted text, so an empty forward
+    # comes back blank. A blank one falls back to the whole body, never "(no message text)" (#347).
+    whole = content_of("body")
+    content = content_of("uniqueBody")
+    if not content.strip():
+        content = whole
     headers: dict[str, str] = {}
     auth_results: list[str] = []
+    auth_as: list[str] = []
     for header in raw.get("internetMessageHeaders") or []:
         if isinstance(header, dict) and isinstance(header.get("name"), str):
             if header["name"].strip().lower() == "authentication-results":
                 auth_results.append(_text(header.get("value")).strip())
+            elif header["name"].strip().lower() == "x-ms-exchange-organization-authas":
+                auth_as.append(_text(header.get("value")).strip())
             # The first of a repeated header is the nearest one to us.
             headers.setdefault(header["name"].strip().lower(), _text(header.get("value")).strip())
     references = re.findall(r"<[^<>\s]+>", headers.get("in-reply-to", ""))
@@ -219,18 +261,38 @@ def parse_graph_message(raw: dict) -> IncomingMail:
         graph_message_id=str(raw.get("id") or ""),
         sender=sender,
         subject=_text(raw.get("subject")),
-        body=_text(content),
+        body=content,
+        full_body=whole or content,
+        msp_body=content_of("uniqueBody") if isinstance(raw.get("uniqueBody"), dict) else None,
         internet_message_id=_message_id(raw.get("internetMessageId")),
         conversation_id=_text(raw.get("conversationId")) or None,
         cc=[a for a in (_address(e) for e in raw.get("ccRecipients") or []) if a],
         to=[a for a in (_address(e) for e in raw.get("toRecipients") or []) if a],
         headers=headers,
         auth_results=auth_results,
+        auth_as=auth_as,
         in_reply_to=[m for m in (_message_id(r) for r in references) if m],
         is_draft=bool(raw.get("isDraft")),
         has_attachments=bool(raw.get("hasAttachments")),
         received_at=parse_graph_time(raw.get("receivedDateTime")),
     )
+
+
+ATTACHMENT_FAILURES_BEFORE_SKIPPING = 2
+EVENT_ATTACHMENTS_PENDING = "attachments_pending"
+EVENT_ATTACHMENTS_ADDED = "attachments_added"
+EVENT_ATTACHMENTS_FAILED = "attachments_failed"
+PENDING_TEXT = "This email's attachments couldn't be read yet. Still trying."
+ADDED_TEXT = "Attachments added after a retry"
+FAILED_TEXT = "This email's attachments could not be read"
+
+
+class AttachmentsUnreadable(Exception):
+    """Listing or reading a mail's files failed (#348). `reason` is `describe_failure` of the cause: a class name or HTTP status."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def load_attachments(session: Session, client: MailSource, graph_message_id: str) -> list[IncomingAttachment]:
@@ -240,7 +302,13 @@ def load_attachments(session: Session, client: MailSource, graph_message_id: str
     limit_mb = settings.attachment_max_bytes // (1024 * 1024)
     max_files = count_setting(session, INBOUND_MAX_ATTACHMENTS)
     found: list[IncomingAttachment] = []
-    for index, item in enumerate(client.get_attachments(graph_message_id)):
+    # Real files first, so pictures embedded in the body (logos, pasted shots) cannot use up the limit before a real file is reached.
+    try:
+        listed = client.get_attachments(graph_message_id)
+    except Exception as error:
+        raise AttachmentsUnreadable(describe_failure(error)) from error
+    items = sorted(listed, key=lambda a: bool(a.get("isInline")) if isinstance(a, dict) else False)
+    for index, item in enumerate(items):
         if not isinstance(item, dict):
             continue
         name = clean_filename(_text(item.get("name")))
@@ -252,7 +320,10 @@ def load_attachments(session: Session, client: MailSource, graph_message_id: str
         elif not isinstance(item.get("size"), int) or item["size"] > settings.attachment_max_bytes:
             found.append(IncomingAttachment(name, skipped=f"larger than the {limit_mb} MB limit", inline=inline))
         else:
-            data = client.get_attachment_bytes(graph_message_id, str(item.get("id")))
+            try:
+                data = client.get_attachment_bytes(graph_message_id, str(item.get("id")))
+            except Exception as error:
+                raise AttachmentsUnreadable(describe_failure(error)) from error
             if data is None:
                 found.append(IncomingAttachment(name, skipped="no longer available", inline=inline))
             elif len(data) > settings.attachment_max_bytes:
@@ -334,6 +405,30 @@ def msp_trust(mail: IncomingMail) -> str:
     return TRUST_UNVERIFIED
 
 
+def authenticated_as_internal(session: Session, mail: IncomingMail) -> bool:
+    """Whether our Exchange authenticated this mail as coming from inside the organisation (#356), so an internal forwarder's
+    rules (app/forwards.py) may apply. The From address alone proves nothing: outside mail can claim any.
+
+    Primary signal: the organisation header `X-MS-Exchange-Organization-AuthAs`, which Exchange sets to `Internal` when the
+    sender authenticated to the tenant (other values: Anonymous, External, Partner). Exchange's header firewall removes it from
+    mail arriving from untrusted sources, and only the first copy (nearest to us, as `msp_trust` reads Authentication-Results)
+    is believed, so a copy further down never counts. When the header is present its value decides: a present non-Internal
+    value is never rescued by the fallback.
+
+    Fallback, only when the header is absent altogether (it is not guaranteed to reach Graph; an Azure-only check): Exchange's
+    own `Authentication-Results` verdict (`msp_trust`: compauth=pass from mx.microsoft.com) together with the sender's domain
+    being an accepted domain (setting `accepted_domains`; blank means the shared mailbox's domain)."""
+    if mail.auth_as or mail.headers.get("x-ms-exchange-organization-authas"):
+        first = mail.auth_as[0] if mail.auth_as else mail.headers["x-ms-exchange-organization-authas"]
+        return first.strip().lower() == "internal"
+    if msp_trust(mail) != TRUST_PASS:
+        return False
+    domain = mail.sender.rpartition("@")[2].strip().lower()
+    listed = get_setting(session, ACCEPTED_DOMAINS)
+    accepted = {d for d in re.split(r"[,;\s]+", listed.lower()) if d} or {settings.graph_shared_mailbox.rpartition("@")[2].strip().lower()}
+    return bool(domain) and domain in accepted
+
+
 def _ticket_of_conversation(session: Session, conversation_id: Optional[str]) -> Optional[Ticket]:
     if not conversation_id:
         return None
@@ -380,6 +475,36 @@ def find_ticket_for(session: Session, mail: IncomingMail) -> tuple[Optional[Tick
     return None, None
 
 
+def ticket_of_fingerprint(session: Session, fingerprint: Optional[str]) -> tuple[Optional[Ticket], Optional[Ticket]]:
+    """(the open ticket, the finished ticket) a forward's fingerprint names (#380). The open one is the oldest not yet Resolved or Closed;
+    the finished one is the newest that is, used only when there is no open one (the forward then opens a new ticket linked to it)."""
+    if not fingerprint:
+        return None, None
+    found = session.exec(select(Ticket).where(Ticket.forward_fingerprint == fingerprint).order_by(Ticket.id)).all()
+    open_ones = [t for t in found if t.status not in FINISHED_STATUSES]
+    if open_ones:
+        return open_ones[0], None
+    return None, (found[-1] if found else None)
+
+
+def _join_forward(session: Session, ticket: Ticket, forwarder: str) -> None:
+    """An empty forward of the same email as `ticket` (#380): the forwarder becomes a follower (the usual refusals), an agents-only event
+    says "Also forwarded by {name}", and the forwarder is told it was already logged (when the admin switch is on). Nothing is passed
+    to anyone else and the status does not change."""
+    if may_reply(session, ticket, forwarder):
+        return  # the requester or a follower forwarding it again: nothing new to record, and no second "already logged"
+    account = person_for_address(session, forwarder)
+    name = (account.display_name if account is not None and account.display_name else None) or forwarder
+    detail = f"Also forwarded by {name}"
+    try:
+        add_follower(session, ticket, forwarder, forwarder)
+    except (InvalidEmail, NeverFollowListed, TooManyFollowers):
+        detail += f" ({forwarder} could not be added as a follower)"
+    record_event(session, ticket, EVENT_FORWARD_JOINED, forwarder, to_value=forwarder, detail=detail)
+    if get_flag(session, FORWARD_JOIN_EMAIL_ENABLED):
+        queue_forward_already_logged(session, ticket, forwarder)
+
+
 def may_reply(session: Session, ticket: Ticket, sender: str) -> bool:
     """Only the requester or a follower may add to a ticket by mail. An agent copied as an internal
     follower is not one: agents answer from the ticket page."""
@@ -413,8 +538,21 @@ def _subject_of(mail: IncomingMail) -> str:
     return clean_subject(mail.subject)
 
 
-def _body_of(mail: IncomingMail) -> str:
-    return clean_body(mail.body)
+def _new_ticket_subject(mail: IncomingMail) -> str:
+    """The subject of a ticket this mail opens: without RE:/FW: or an old [INC-8] (intake.ticket_subject)."""
+    return ticket_subject(mail.subject)
+
+
+def opening_text(mail: IncomingMail) -> str:
+    """What the email that opens a ticket keeps: the whole message with the earlier chain or the forwarded email under it
+    (the thread folds it, app/quoted_text.py), not only the new lines a reply keeps (#347)."""
+    return mail.full_body or mail.body
+
+
+def _body_of(mail: IncomingMail, *, opening: bool = False, msp: bool = False) -> str:
+    if msp and mail.msp_body is not None:
+        return clean_body(mail.msp_body)  # MSP mail keeps uniqueBody only, even when blank
+    return clean_body(opening_text(mail) if opening else mail.body)
 
 
 def _has_real_attachment(mail: IncomingMail, files: list[IncomingAttachment]) -> bool:
@@ -422,7 +560,7 @@ def _has_real_attachment(mail: IncomingMail, files: list[IncomingAttachment]) ->
     does not count once the attachments have been read; until then Graph's hasAttachments flag decides."""
     if files:
         return any(not item.inline for item in files)
-    return mail.has_attachments
+    return mail.has_attachments  # nothing was read (automatic mail, a flood): Graph's flag stands; process_message sets it from the list once read
 
 
 _store_files = store_files
@@ -451,7 +589,7 @@ def _claim(session: Session, mail: IncomingMail) -> Optional[InboundMail]:
         sender=mail.sender[:254] or None,
         to_addresses=", ".join(mail.to[:MAX_STORED_RECIPIENTS]) or None,
         cc_addresses=", ".join(mail.cc[:MAX_STORED_RECIPIENTS]) or None,
-        outcome="processing",
+        outcome=PROCESSING,
         received_at=mail.received_at,
     )
     try:
@@ -497,7 +635,7 @@ def _ingest_msp_mail(session, mail, sender, attachments, storage, now, settle) -
     ticket, how = _msp_ticket_for(session, mail, parsed, now)
     def park() -> None:
         park_unmatched(
-            session, graph_message_id=mail.graph_message_id, sender=sender, subject=_subject_of(mail), body=_body_of(mail),
+            session, graph_message_id=mail.graph_message_id, sender=sender, subject=_subject_of(mail), body=_body_of(mail, msp=True),
             to=mail.to, cc=mail.cc, parsed=parsed, verified=verified,
         )
 
@@ -510,14 +648,14 @@ def _ingest_msp_mail(session, mail, sender, attachments, storage, now, settle) -
         return settle(IGNORED_MSP)
     if parsed is not None and parsed.is_acknowledgement:
         message = receive_msp_acknowledgement(
-            session, ticket, sender=sender, body=_body_of(mail), number=parsed.number, learn=verified
+            session, ticket, sender=sender, body=_body_of(mail, msp=True), number=parsed.number, learn=verified
         )
         if message is None:  # its number is already another ticket's: an agent decides
             park()
             return settle(IGNORED_MSP)
     else:
         message = receive_msp_mail(
-            session, ticket, sender=sender, body=_body_of(mail), recipients=mail.to + mail.cc, now=now, verified=verified
+            session, ticket, sender=sender, body=_body_of(mail, msp=True), recipients=mail.to + mail.cc, now=now, verified=verified
         )
     message.graph_message_id = mail.graph_message_id
     session.flush()
@@ -533,6 +671,7 @@ def ingest_mail(
     attachments: Optional[list[IncomingAttachment]] = None,
     storage: Optional[Storage] = None,
     now: Optional[datetime] = None,
+    forward: Optional[ForwardDecision] = None,
 ) -> Handled:
     """Handles one mail: nothing (a duplicate, automatic or our own), a reply on a ticket, or a new
     ticket. Adds everything to the session; the caller commits, so the mail, its ticket, message,
@@ -584,7 +723,23 @@ def ingest_mail(
     account = person_for_address(session, sender)
     author_id = account.id if account is not None else None
 
-    ticket, how = find_ticket_for(session, mail)
+    # A forward from an inside, authenticated forwarder is never a reply, whatever its conversation or Message-ID says (#380): an
+    # empty one joins the open ticket for the same email, anything else is a ticket of its own.
+    finished = None
+    if forward is not None and forward.never_reply:
+        ticket, how = None, None
+        if forward.empty:
+            existing, finished = ticket_of_fingerprint(session, forward.fingerprint)
+            if existing is not None:
+                _join_forward(session, existing, sender)
+                return settle(FORWARD_JOINED, existing)
+    else:
+        ticket, how = find_ticket_for(session, mail)
+    merged_from = None
+    if ticket is not None and ticket.merged_into_id is not None:
+        # A reply to a merged ticket's number or thread (#381) goes to the ticket it was merged into, tagged with the number it was
+        # written on, and never reopens the merged one.
+        merged_from, ticket = ticket, follow_merged(session, ticket)
     closed = None
     if ticket is not None:
         # A thread that already carried on in a ticket opened after closure goes on in that one.
@@ -605,6 +760,9 @@ def ingest_mail(
             has_attachment=_has_real_attachment(mail, files), action="replied_by_email", how=f"matched by {how}",
             channel=EMAIL, graph_message_id=mail.graph_message_id,
         )
+        if merged_from is not None:
+            message.merged_from_ticket_id = merged_from.id
+            session.add(message)
         _store_files(session, storage, ticket, message, files)
         # Whoever follows the ticket and was not on this mail hears of it (the sender and those on
         # the mail already have it).
@@ -613,47 +771,99 @@ def ingest_mail(
 
     if closed is not None:
         new = open_follow_on_ticket(
-            session, closed, subject=_subject_of(mail), sender_email=sender, source=TicketSource.EMAIL,
+            session, closed, subject=_new_ticket_subject(mail), sender_email=sender, source=TicketSource.EMAIL,
             actor_email=None,
         )
+        forward = None  # a follow-on ticket's requester is the closed ticket's
     else:
-        new = create_ticket(session, subject=_subject_of(mail), requester_email=sender, source=TicketSource.EMAIL)
+        # `forward` was decided by process_message before the claim (it needs the directory, so Graph): it may name
+        # another requester (app/forwards.py).
+        new = create_ticket(
+            session, subject=_new_ticket_subject(mail), requester_email=forward.requester if forward else sender, source=TicketSource.EMAIL,
+            # A job logged as already resolved is not announced as new (#415); one with no category matched is, as it needs triage.
+            announce=not (forward is not None and forward.logged is not None and forward.logged.category_id is not None),
+        )
     if ticket is not None:
         record_event(
             session, new, EVENT_REFERENCE_NOT_USED, None, to_value=ticket.tag,
             detail="The subject or thread names that ticket, but the sender is not its requester or a follower",
         )
+    if forward is not None and forward.fingerprint:
+        new.forward_fingerprint = forward.fingerprint  # only forwards set it: a later empty forward of this email joins this ticket
+        session.add(new)
+    if finished is not None:
+        # The same email was already a ticket that is now finished: this one follows on from it, as a reply after closure does.
+        session.add(RelatedTicket(ticket_id=new.id, related_ticket_id=finished.id))
+        record_event(session, new, EVENT_FOLLOWS, None, to_value=finished.tag, detail="The same email was forwarded after the earlier ticket was finished")
+        record_event(session, finished, EVENT_FOLLOWED_BY, None, to_value=new.tag, detail="The same email was forwarded after it was finished, so a new ticket was opened")
+    opening_followers: list[str] = []  # who the acknowledgement copies (#375): only those added from this mail
+    logged_note = ""
+    if forward is not None:
+        detail = forward.detail
+        for follower in forward.followers:
+            try:
+                if add_follower(session, new, follower, sender) is not None:
+                    opening_followers.append(follower.strip().lower())
+            except (InvalidEmail, NeverFollowListed, TooManyFollowers):
+                detail += f" {follower} could not be added as a follower."
+        if forward.logged is not None:
+            logged_note = detail.strip()  # `forward.detail` is only the lines treated as empty, then what went wrong adding the follower
+        elif detail:
+            record_event(session, new, EVENT_MAIL_FORWARDED, sender, to_value=new.requester_email, detail=detail)
     message = record_first_message(
-        session, new, sender=sender, body=body, author_id=author_id, action="created_by_email",
+        session, new, sender=sender, body=_body_of(mail, opening=True), author_id=author_id, action="created_by_email",
         channel=EMAIL, graph_message_id=mail.graph_message_id,
     )
+    if forward is not None and forward.block_index is not None:
+        message.forward_block, message.forward_wrote = forward.block_index, forward.forwarder_wrote  # how the thread shows it (#531)
+        message.forward_agent, message.forward_noted = forward.forwarder_agent, forward.forwarder_noted  # and what the requester sees (#535)
+        message.forward_relayed = forward.forwarder_relayed  # also when the outer forwarder is not an agent (#558)
+        session.add(message)
+    if forward is not None:
+        # What agents in a forwarded chain wrote above it (#523): an internal note each, naming the agent, never emailed. A system note
+        # (no author): the agent never wrote it in the app, so it is not their work in the activity feed.
+        for item in forward.notes:
+            record_system_note(session, new, f"{item.agent_name} wrote this above the forwarded email:\n\n{item.text}")
     mailbox = settings.graph_shared_mailbox.strip().lower()
-    for address in mail.cc[: count_setting(session, INBOUND_MAX_CC)]:
-        if address in (sender, mailbox):
-            continue
+    # Everyone else on the opening mail, To first then Cc, up to one shared limit.
+    skip = {sender.strip().lower(), mailbox}
+    recipients = [a for a in dict.fromkeys(a.strip().lower() for a in mail.to + mail.cc) if a and a not in skip]
+    for address in recipients[: count_setting(session, INBOUND_MAX_CC)]:
         try:
-            add_follower(session, new, address, sender)
+            if add_follower(session, new, address, sender) is not None:
+                opening_followers.append(address)
         except (InvalidEmail, NeverFollowListed):
             continue
         except TooManyFollowers:
             break
     _store_files(session, storage, new, message, files)
+    if forward is not None and forward.logged is not None:
+        # An agent logging a finished job (#415): triaged, assigned and resolved here, with the one event saying so, and no email of any
+        # kind, so no receipt either.
+        record_event(
+            session, new, EVENT_MAIL_FORWARDED, sender, to_value=new.requester_email,
+            detail=apply_logged_resolved(session, new, forward.logged, now, logged_note),
+        )
+        if forward.logged.category_id is not None and new.status not in FINISHED_STATUSES:
+            queue_new_ticket(session, new)  # triage or resolving was refused: it needs someone, so it is announced after all
+        return settle(TICKET_CREATED, new, message)
     # A receipt to a real person only: automatic mail, bounces, our own mail, floods and mail from a
     # never-follow address (a list or shared mailbox) were all set aside above.
-    if is_on() and sender == new.requester_email:
-        queue_acknowledgement(session, new)
+    if is_on() and (sender == new.requester_email or (forward is not None and forward.applied)):
+        queue_acknowledgement(session, new, cc=opening_followers)
     return settle(TICKET_CREATED, new, message)
 
 
 def process_message(
     session: Session, graph_message_id: str, client: Optional[MailSource] = None, storage: Optional[Storage] = None,
-    now: Optional[datetime] = None,
+    now: Optional[datetime] = None, skip_files: bool = False,
 ) -> Handled:
     """Reads one message from the shared mailbox and handles it (see ingest_mail). The entry point the
     catch-up job (3C) uses. Safe to call twice and from two places at once. Does not commit. Raises if
     Graph fails (the caller retries); a message Graph no longer has is `GONE`. A given `now` is the one moment the whole
     mail is handled at (the flood check before the files are fetched, then ingest_mail). Without one, each reads the real
-    time when it runs, as before: ingest's moment is taken after the Graph fetch and downloads, not before them."""
+    time when it runs, as before: ingest's moment is taken after the Graph fetch and downloads, not before them.
+    `skip_files` takes the mail without reading its files (#348, after two failed reads): the result says `files_unread`."""
     client = client or graph_client
     if session.exec(select(InboundMail.id).where(InboundMail.graph_message_id == graph_message_id)).first():
         return Handled(DUPLICATE)  # the cheap check: no need to fetch a mail we have
@@ -663,13 +873,56 @@ def process_message(
     mail = parse_graph_message(raw)
     mail.graph_message_id = graph_message_id  # the id we asked for is the one we dedupe on
     files: list[IncomingAttachment] = []
+    unread = False
     from_msp = bool(mail.sender) and not mail.is_draft and is_msp_sender(session, mail.sender)  # its List-Unsubscribe is not automatic
-    if mail.has_attachments and (msp_auto_reply(mail) if from_msp else automatic_reason(mail)) is None and not _flooding(session, mail.sender, now or datetime.now(timezone.utc)):
-        files = load_attachments(session, client, graph_message_id)  # before any ticket is made: no lock is held while Graph answers
-    return ingest_mail(session, mail, files, storage, now)
+    # Always asked, whatever hasAttachments says: Graph leaves inline pictures out of it, so a pasted screenshot on its own
+    # would be lost (#345). The guards stay: automatic mail and a flooding sender cost no Graph call.
+    if (msp_auto_reply(mail) if from_msp else automatic_reason(mail)) is None and not _flooding(session, mail.sender, now or datetime.now(timezone.utc)):
+        if skip_files:
+            unread = True  # Graph's hasAttachments flag stands: the files could not be listed (#348)
+        else:
+            files = load_attachments(session, client, graph_message_id)  # before any ticket is made: no lock is held while Graph answers
+            mail.has_attachments = any(not item.inline for item in files)  # the list read now decides, not Graph's flag
+    forward = None
+    # Only for mail ingest_mail would handle (not automatic, flooding or never-follow), so a loop makes no directory calls.
+    # Also when the files are skipped: the directory is still asked here, before the claim, never after it.
+    if (
+        not from_msp and automatic_reason(mail) is None and not _flooding(session, mail.sender, now or datetime.now(timezone.utc))
+        and not is_listed(session, mail.sender)
+    ):
+        try:
+            forwarder = normalise_email(mail.sender)
+        except InvalidEmail:
+            forwarder = None
+        if forwarder is not None:
+            # The directory is asked here, before the claim, like the attachments: no lock is held while Graph answers (#347).
+            forward = decide_forward(
+                session, forwarder, mail.subject, opening_text(mail), authenticated_as_internal(session, mail)
+            )
+    result = ingest_mail(session, mail, files, storage, now, forward)
+    result.files_unread = unread and result.message is not None and result.outcome in (TICKET_CREATED, REPLY_ADDED)
+    return result
 
 
 # ---- The worker job ----------------------------------------------------------------------------
+
+
+def backoff_until(attempts: int, now: datetime) -> datetime:
+    """When the next try is due after `attempts` failures: 1, 2, 4 ... minutes, at most MAX_BACKOFF_MINUTES (the notification's
+    backoff, and the attachment retries' too)."""
+    return now + timedelta(minutes=min(2 ** (attempts - 1), MAX_BACKOFF_MINUTES))
+
+
+def _defer_files(session: Session, result: Handled, graph_message_id: str, attempts: int, last_error: Optional[str], now: datetime) -> None:
+    """The mail was taken without its files (#348): say so to the agents and keep what the retry needs. Agent-only: a ticket event is
+    never shown to the requester, and nobody is emailed."""
+    record_event(session, result.ticket, EVENT_ATTACHMENTS_PENDING, None, detail=PENDING_TEXT)
+    session.add(
+        AttachmentRetry(
+            graph_message_id=graph_message_id, message_id=result.message.id, ticket_id=result.ticket.id,
+            attempts=attempts, next_attempt_at=backoff_until(attempts, now), last_error=last_error,
+        )
+    )
 
 
 def _due(session: Session, now: datetime) -> list[int]:
@@ -699,7 +952,8 @@ def process_notifications(
     that was handled is recorded even if the next one fails. Returns (done, failed). A notification that
     is not about a new message is simply marked done. A failure backs off like the other outboxes and,
     after MAX_ATTEMPTS, is marked done with the reason: the catch-up job (3C) reads the mailbox itself and
-    will find the mail."""
+    will find the mail. A mail whose files could not be read twice is taken without them and the files are retried on their own
+    (#348, `_defer_files`); only the second failure of reading files, not of fetching the message, does that."""
     now = now or datetime.now(timezone.utc)
     done = failed = 0
     for notification_id in _due(session, now):
@@ -711,23 +965,33 @@ def process_notifications(
         try:
             if notification.change_type == "created" and notification.resource_id:
                 with session.begin_nested():
-                    result = process_message(session, notification.resource_id, client, storage)
+                    skip = notification.attachment_failures >= ATTACHMENT_FAILURES_BEFORE_SKIPPING
+                    result = process_message(session, notification.resource_id, client, storage, skip_files=skip)
+                    if result.files_unread:
+                        _defer_files(session, result, notification.resource_id, notification.attempts, notification.last_error, now)
                 if on_handled is not None:
                     on_handled(result)
             notification.processed_at = datetime.now(timezone.utc)
             notification.last_error = None
             done += 1
         except Exception as error:
-            log.warning("Mail notification %s failed: %s", notification_id, describe_failure(error))
+            reason = error.reason if isinstance(error, AttachmentsUnreadable) else describe_failure(error)
+            log.warning("Mail notification %s failed: %s", notification_id, reason)
             session.rollback()
             notification = session.get(GraphNotification, notification_id)
             notification.attempts += 1
-            notification.last_error = describe_failure(error)
+            notification.last_error = reason
+            skipping_next = False
+            if isinstance(error, AttachmentsUnreadable):
+                notification.attachment_failures += 1
+                skipping_next = notification.attachment_failures >= ATTACHMENT_FAILURES_BEFORE_SKIPPING
             if notification.attempts >= MAX_ATTEMPTS:
                 notification.processed_at = datetime.now(timezone.utc)
                 notification.last_error = f"Gave up after {MAX_ATTEMPTS} tries: {notification.last_error}"
+            elif skipping_next:
+                notification.next_attempt_at = now  # the second failed read: the next run takes the mail without its files, no waiting
             else:
-                notification.next_attempt_at = now + timedelta(minutes=min(2 ** (notification.attempts - 1), MAX_BACKOFF_MINUTES))
+                notification.next_attempt_at = backoff_until(notification.attempts, now)
             failed += 1
         session.add(notification)
         session.commit()

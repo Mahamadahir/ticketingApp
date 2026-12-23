@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{{ ticket.reference }}{% endblock %}
 {% block content %}
-{% from "_tp_macros.html" import chip_link, pencil, cancel_edit with context %}
 {% set requester_name = (requester_person.display_name if requester_person and requester_person.display_name else ticket.requester_email) %}
 <div class="tp">
+{% if merge_notice %}
+{# After a merge (#381): what happened, in fixed words; the numbers in the address are checked against the tickets before they are shown. #}
+<div class="notice-bar notice-ok" role="status" id="merge-notice">
+  <span><b>Merged {% for t in merge_notice.tickets %}<a href="/tickets/{{ t.number }}">{{ t.reference }}</a>{{ ", " if not loop.last else "" }}{% endfor %} into this ticket.</b>
+    {% if merge_notice.followers %}{{ merge_notice.followers }} follower{{ "" if merge_notice.followers == 1 else "s" }} added. {% endif %}{% if merge_notice.emailed %}{{ merge_notice.emailed }} requester{{ "" if merge_notice.emailed == 1 else "s" }} emailed.{% else %}Nobody was emailed.{% endif %}</span>
+</div>
+{% endif %}
 <p class="tp-crumbs"><a href="/tickets">&larr; back to tickets</a></p>
 
 {% if hold %}
@@ -26,13 +32,19 @@
 <header class="tp-head">
   <div class="tp-meta">
     <span class="chip t-gray tp-ref">{{ ticket.reference }}</span>
-    <span class="chip t-gray">{{ ticket.type.value.replace("_", " ")|capitalize }}</span>
-    <span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "No priority") }}</span>
+    <span class="chip t-gray">{{ ticket.type.label }}</span>
+    {% if ticket.type.value != "service_request" or not ticket.triaged_at %}<span class="chip t-gray{{ ' chip-strong' if ticket.priority == 'p1' else '' }}">{{ ticket.priority.upper() if ticket.priority else ("Untriaged" if not ticket.triaged_at else "No priority") }}</span>{% endif %}
+    {% if merged_target %}
+    <span class="chip t-gray">Merged into {{ merged_target.reference }}</span>
+    <span class="chip t-gray">SLA stopped {{ ticket.merged_at|local_time }}</span>
+    {% else %}
     <span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>
-    <span class="chip t-{{ sla_chip.tone }}">
+    <span class="chip t-{{ sla_chip.tone }}"{% if sla_chip.title %} title="{{ sla_chip.title }}"{% endif %}>
       <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
       {{ sla_chip.text }}
     </span>
+    {% endif %}
+    {% if merged_in %}<span class="chip t-green">{{ merged_in|length }} merged in</span>{% endif %}
     {% if ticket.is_escalated %}<span class="chip t-red">Escalated</span>{% endif %}
     {% if ticket.msp_hold %}<span class="chip t-amber">On hold for the MSP</span>{% endif %}
     {% if ticket.is_backdated %}<span class="chip t-gray">Backdated</span>{% endif %}
@@ -43,7 +55,8 @@
     </form>{% endif %}{% endif %}
   </div>
   <h1>{{ ticket.subject }}</h1>
-  {% if mailbox_declined %}<p class="note tp-declined" id="mailbox-declined" role="status">{{ mailbox_declined }}</p>{% endif %}
+  {% if mailbox_ended %}<p class="note" id="mailbox-ended" role="status">{{ mailbox_ended }}</p>{% endif %}
+  {% if mailbox_declined %}<p class="note" id="mailbox-declined" role="status">{{ mailbox_declined }}</p>{% endif %}
   <p class="tp-info">
     <span><span class="muted">Requester</span> <b title="{{ ticket.requester_email }}">{{ requester_name }}</b></span>
     <span><span class="muted">Team</span> <b>{{ team.name if team else "Unassigned" }}</b></span>
@@ -62,35 +75,20 @@
   <script src="{{ static_url('ticket-presence.js') }}"></script>
   <script src="{{ static_url('ticket-mentions.js') }}"></script>
   <script src="{{ static_url('split-card.js') }}"></script>
+  <script src="{{ static_url('requester-picker.js') }}"></script>
+  <script src="{{ static_url('triage-type.js') }}"></script>
+  <script src="{{ static_url('people-picker.js') }}"></script>
 
-  {% if chips.row or chips.primary or chips.more %}
-  {# One row under the info line: Email user and Add note first, then what this ticket's state offers; Resolve (or Reopen) is the
-     one primary button, Backdate and Close sit under the small more button. Each chip is a link to ?action=, so it works without
-     scripts; with htmx it opens the same card in place (the card is #tp-card at the top of the main column). #}
-  <nav id="tp-chips" class="tp-chips" aria-label="Ticket actions">
-    {% for c in chips.row %}
-    {% if c.post %}
-    <form class="tp-chip-form" method="post" action="/tickets/{{ ticket.number }}/assign" hx-post="/tickets/{{ ticket.number }}/assign" hx-target="main" hx-swap="innerHTML">
-      <button type="submit" class="btn">{{ c.label }}</button>
-    </form>
-    {% else %}{{ chip_link(c) }}{% endif %}
-    {% endfor %}
-    {% if chips.primary %}{{ chip_link(chips.primary) }}{% endif %}
-    {% if chips.more %}
-    <details class="tp-more">
-      <summary class="btn icon-btn" aria-label="More actions">
-        <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
-      </summary>
-      <div class="tp-more-menu" role="group" aria-label="More actions">
-        {% for c in chips.more %}{{ chip_link(c) }}{% endfor %}
-      </div>
-    </details>
-    {% endif %}
-  </nav>
-  {% endif %}
+{% include "_tp_chips.html" %}
 </header>
 
-{% if not can_work %}
+{% if merged_target %}
+<div class="tp-banner" role="status" id="merged-banner">
+  <p><b>This ticket was merged into {{ merged_target.reference }} on {{ ticket.merged_at|local_time }}{% if merged_by %} by {{ merged_by.display_name or merged_by.email }}{% endif %}.</b>
+    Its messages, files and followers are now on {{ merged_target.reference }}, and replies to this ticket go there.</p>
+  {% if merged_target_visible %}<a class="btn btn-primary" href="/tickets/{{ merged_target.number }}">Open {{ merged_target.reference }}</a>{% endif %}
+</div>
+{% elif not can_work %}
 <p class="note tp-banner">You have read-only access to this ticket.{% if can_claim %} It is untriaged: assign it to yourself to work on it.{% endif %}</p>
 {% if can_claim %}
 <form hx-post="/tickets/{{ ticket.number }}/assign" hx-target="main" hx-swap="innerHTML">
@@ -126,6 +124,20 @@
 {# The open action, full width, one at a time (empty when none is open; it is always here so the chips can swap it). #}
 <div id="tp-card" class="tp-card-slot">{% include "_tp_card.html" %}</div>
 
+{% if merged_moved %}
+<section class="card" aria-labelledby="moved-heading" id="merged-moved">
+  <h2 id="moved-heading">Moved to {{ merged_target.reference if merged_target else "the ticket it was merged into" }}</h2>
+  <p class="note">{{ merged_moved.messages }} message{{ "" if merged_moved.messages == 1 else "s" }}, {{ merged_moved.files }} file{{ "" if merged_moved.files == 1 else "s" }} and {{ merged_moved.followers }} follower{{ "" if merged_moved.followers == 1 else "s" }} moved there. This page keeps the ticket's own history below.</p>
+  {% if merged_moved.excerpts %}
+  <ul class="moved-list">
+    {% for m in merged_moved.excerpts %}
+    <li><span class="excerpt"><span class="muted">{{ m.at|local_time }}</span> {{ m.who }}{% if m.note %} (internal note){% endif %}: {{ m.text }}</span><a href="/tickets/{{ merged_target.number }}#m{{ m.id }}">View on {{ merged_target.reference }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if ticket.resolution_notes and ticket.status.value in ("resolved", "closed") %}
 <section class="card" aria-labelledby="resolution-heading">
   <h2 id="resolution-heading">Resolution</h2>
@@ -147,351 +159,34 @@
 </section>
 
 <aside class="tp-side" aria-label="Ticket details">
-  {# 1. End user: its own box, so the Entra details and Call user (#250) can join it later. #}
-  <section class="card tp-card tp-box" id="box-enduser" aria-labelledby="enduser-heading">
-    <h2 id="enduser-heading">End user</h2>
-    <div class="tp-person">
-      <span class="avatar tp-avatar" aria-hidden="true">{{ requester_name|initials }}</span>
-      <div>
-        <b>{{ requester_name }}</b><br>
-        <a href="mailto:{{ ticket.requester_email }}">{{ ticket.requester_email }}</a><br>
-        <span class="muted small">{{ requester_zone }}</span>
-      </div>
-    </div>
-  </section>
+  {% include "_tp_boxes/enduser.html" %}
 
-  {# 2. Triage: type, category, impact and urgency, and the priority worked out from them. A pencil edits a row in place. #}
-  <section class="card tp-card tp-box" id="box-triage" aria-labelledby="triage-box-heading">
-    <h2 id="triage-box-heading">Triage</h2>
-    {% if not ticket.triaged_at %}
-    <p class="muted">Not triaged yet.{% if can_triage %} Use Triage above.{% endif %}</p>
-    {% if request_info %}<dl class="dl tp-dl"><dt>Request</dt><dd>{{ request_info[0].name }}{% if request_info[1] %} (approval group: {{ request_info[1].name }}){% endif %}</dd></dl>{% endif %}
-    {% else %}
-    <dl class="dl tp-dl">
-      <dt>Type</dt>
-      {% if editing == "type" %}
-      <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/type" hx-post="/tickets/{{ ticket.number }}/type" hx-target="main" hx-swap="innerHTML" data-doing="editing the type">
-        <label>Type
-          <select name="ticket_type">
-            {% for type in ticket_types %}<option value="{{ type.value }}" {{ "selected" if ticket.type == type else "" }}>{{ type.value.replace("_", " ") }}</option>{% endfor %}
-          </select>
-        </label>
-        <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-triage") }}</div>
-      </form></dd>
-      {% else %}
-      <dd class="tp-val"><span>{{ ticket.type.value.replace("_", " ")|capitalize }}</span>{% if editable.type %}{{ pencil("box-triage", "type", "type") }}{% endif %}</dd>
-      {% endif %}
+  {% include "_tp_boxes/triage.html" %}
 
-      <dt>Category</dt>
-      {% if editing == "category" %}
-      <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/category" hx-post="/tickets/{{ ticket.number }}/category" hx-target="main" hx-swap="innerHTML" data-doing="editing the category">
-        <label>Category
-          <select name="category_id">
-            {% for option, label in category_options %}<option value="{{ option.id }}" {{ "selected" if option.id == ticket.category_id else "" }}>{{ label }}</option>{% endfor %}
-          </select>
-        </label>
-        <label>Why is the category changing? (required)
-          <input type="text" name="reason" maxlength="500" required />
-        </label>
-        <p class="note">This does not move the ticket: use Re-assign or Escalate for that.</p>
-        <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-triage") }}</div>
-      </form></dd>
-      {% else %}
-      <dd class="tp-val"><span>{{ category_path or "Not set" }}</span>{% if editable.category %}{{ pencil("box-triage", "category", "category") }}{% endif %}</dd>
-      {% endif %}
-
-      {% if editing == "priority" %}
-      <dt>Impact and urgency</dt>
-      <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/priority" hx-post="/tickets/{{ ticket.number }}/priority" hx-target="main" hx-swap="innerHTML" data-doing="editing the priority">
-        <label>Impact
-          <select name="impact">
-            {% for value, label in impact_options %}<option value="{{ value }}" {{ "selected" if ticket.impact == value else "" }}>{{ label }}</option>{% endfor %}
-          </select>
-        </label>
-        <label>Urgency
-          <select name="urgency">
-            {% for value, label in urgency_options %}<option value="{{ value }}" {{ "selected" if ticket.urgency == value else "" }}>{{ label }}</option>{% endfor %}
-          </select>
-        </label>
-        <label>Why is the priority changing? (required)
-          <input type="text" name="reason" maxlength="500" required />
-        </label>
-        <p class="note">The priority follows from these two, and the SLA deadlines are worked out again.</p>
-        <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-triage") }}</div>
-      </form></dd>
-      {% else %}
-      <dt>Impact</dt>
-      <dd class="tp-val"><span>{{ (impact_options|selectattr(0, "equalto", ticket.impact)|first)[1] if ticket.impact else "Not set" }}</span>{% if editable.priority %}{{ pencil("box-triage", "priority", "impact") }}{% endif %}</dd>
-      <dt>Urgency</dt>
-      <dd class="tp-val"><span>{{ (urgency_options|selectattr(0, "equalto", ticket.urgency)|first)[1] if ticket.urgency else "Not set" }}</span>{% if editable.priority %}{{ pencil("box-triage", "priority", "urgency") }}{% endif %}</dd>
-      {% endif %}
-      <dt>Priority</dt>
-      <dd><span class="chip {{ 't-red' if ticket.priority == 'p1' else ('t-amber' if ticket.priority == 'p2' else 't-gray') }}">{{ ticket.priority.upper() if ticket.priority else "Not set" }}</span> <span class="muted small">from impact and urgency</span></dd>
-      {% if request_info %}<dt>Request</dt><dd>{{ request_info[0].name }}{% if request_info[1] %} (approval group: {{ request_info[1].name }}){% endif %}</dd>{% endif %}
-    </dl>
-    {% endif %}
-  </section>
-
-  {# 3. Service level: the clocks, Due and Required by, the status, and the hold. #}
-  <section class="card tp-card tp-box" id="box-sla" aria-labelledby="sla-heading">
-    <h2 id="sla-heading">Service level</h2>
-    {% if sla_rows or acknowledged %}
-    <ul class="tp-rows">
-      {% for row in sla_rows %}<li><span>{{ row.label }}</span><span class="chip t-{{ row.tone }}">{{ row.text }}</span></li>{% endfor %}
-      {% if acknowledged %}<li><span>Acknowledged</span><span class="chip t-blue">{{ acknowledged.short }}</span></li>{% endif %}
-    </ul>
-    {% if acknowledged %}<p class="note">{{ acknowledged.line }}</p>{% endif %}
-    {% else %}
-    <p class="muted">{{ sla_chip.text }}.</p>
-    {% endif %}
-    {% if sla.state != "none" %}
-    <p class="sla sla-{{ sla.state }}">SLA: {{ sla.text }}{% if sla.due %} (due {{ sla.due|local_time }}){% endif %}</p>
-    {% endif %}
-    <dl class="dl tp-dl">
-      <dt>Status</dt>
-      {% if editing == "status" %}
-      <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/status" hx-post="/tickets/{{ ticket.number }}/status" hx-target="main" hx-swap="innerHTML" data-doing="changing the status">
-        <div class="tp-status-buttons">
-          {% for s in statuses %}
-          {% if s.value == "resolved" %}<button type="button" disabled class="button-active">resolved</button>
-          {% elif s.value == "closed" and can_close %}<button type="button" disabled class="button-outline" title="Use Close in the ticket actions: it needs notes and emails the requester">closed</button>{% else %}
-          <button type="submit" name="status" value="{{ s.value }}" class="{{ 'button-active' if ticket.status == s else 'button-outline' }}">{{ s|status_label }}</button>{% endif %}
-          {% endfor %}
-        </div>
-        <label>Scheduled needs a date: Due
-          <input type="date" name="due_on" value="{{ ticket.due_on.isoformat() if ticket.due_on else "" }}" /></label>
-        <label>Why the date is being moved (only if you change it)
-          <input type="text" name="due_reason" maxlength="500" /></label>
-        <p class="note">Resolve is an action above: it takes notes and emails the requester.</p>
-        <div class="tp-edit-actions">{{ cancel_edit("box-sla") }}</div>
-      </form></dd>
-      {% else %}
-      <dd class="tp-val"><span class="chip t-{{ ticket.status|status_tone }}">{{ ticket.status|status_label }}</span>{% if editable.status %}{{ pencil("box-sla", "status", "status") }}{% endif %}</dd>
-      {% endif %}
-
-      {% if ticket.required_by or can_set_required_by %}
-      <dt>Required by</dt>
-      {% if editing == "required_by" %}
-      <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/required-by" hx-post="/tickets/{{ ticket.number }}/required-by" hx-target="main" hx-swap="innerHTML" data-doing="setting Required by">
-        <label>Required by ({{ "recorded only: a backdated ticket has no SLA, so a past date is allowed" if ticket.is_backdated else "Due follows it unless you have set Due by hand; not in the past, UTC" }}; blank to remove)
-          <input type="date" name="required_by" value="{{ ticket.required_by.isoformat() if ticket.required_by else "" }}" /></label>
-        <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-sla") }}</div>
-      </form></dd>
-      {% else %}
-      <dd class="tp-val"><span>{{ ticket.required_by.isoformat() if ticket.required_by else "Not set" }}</span>{% if editable.required_by %}{{ pencil("box-sla", "required_by", "Required by") }}{% endif %}</dd>
-      {% endif %}
-      {% endif %}
-
-      {% if ticket.due_on or can_set_due %}
-      <dt>Due</dt>
-      {% if editing == "due" %}
-      <dd><form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/due" hx-post="/tickets/{{ ticket.number }}/due" hx-target="main" hx-swap="innerHTML" data-doing="setting the Due date">
-        <label>Due (the SLA target is the end of this day in {{ requester_zone }}; never after Required by; blank puts it back to the default)
-          <input type="date" name="due_on" value="{{ ticket.due_on.isoformat() if ticket.due_on else "" }}" /></label>
-        <label>Why Due is being moved (required when it changes)
-          <input type="text" name="due_reason" maxlength="500" /></label>
-        <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-sla") }}</div>
-      </form></dd>
-      {% else %}
-      <dd class="tp-val"><span>{{ ticket.due_on.isoformat() ~ ", end of day" if ticket.due_on else "Not set" }}</span>{% if editable.due %}{{ pencil("box-sla", "due", "Due date") }}{% endif %}</dd>
-      {% endif %}
-      {% endif %}
-      {% if ticket.resolved_at %}<dt>Resolved</dt><dd>{{ ticket.resolved_at|local_time }}</dd>{% endif %}
-    </dl>
-    {% if ticket.due_on %}<p class="note">The SLA target is the end of the Due day in {{ requester_zone }}.</p>{% endif %}
-
-    {% if can_work and ticket.msp_hold %}
-    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/msp-hold/release" hx-post="/tickets/{{ ticket.number }}/msp-hold/release" hx-target="main" hx-swap="innerHTML">
-      <p class="note"><b>On hold:</b> kept out of the automatic MSP handoff until someone releases it.</p>
-      {% if can_release_hold %}<button type="submit" class="btn">Release the hold</button>{% endif %}
-    </form>
-    {% elif can_hold %}
-    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/msp-hold" hx-post="/tickets/{{ ticket.number }}/msp-hold" hx-target="main" hx-swap="innerHTML">
-      <p class="note">Hold keeps this ticket out of the automatic MSP handoff. It lasts until you or someone else releases it.</p>
-      <button type="submit" class="btn">Hold (keep out of the MSP handoff)</button>
-    </form>
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/service_level.html" %}
 
   {% if answers or can_edit_answers %}
-  <section class="card tp-card tp-box" id="box-request" aria-labelledby="request-heading">
-    <h2 id="request-heading">Request details</h2>
-    {% if answers %}
-    <dl class="dl tp-dl">
-      {% for a in answers %}<dt>{{ a.label }}</dt><dd>{{ a.display }}</dd>{% endfor %}
-    </dl>
-    {% endif %}
-    {% if answers_changed_at %}<p class="note">Answers were changed on {{ answers_changed_at|local_time }} after they were first given.{% if answers_changed_after_subrequests %} Sub-requests were already made from the earlier answers; nothing was added or removed for the change, so check them.{% endif %}</p>{% endif %}
-    {% if pending_subrequests %}<p class="note">Once this request is approved these sub-requests will be made: {{ pending_subrequests|join("; ") }}.</p>{% endif %}
-    {% if can_edit_answers and not can_triage and edit_questions %}
-    <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/answers" hx-post="/tickets/{{ ticket.number }}/answers" hx-target="main" hx-swap="innerHTML">
-      {% with div_id = "edit-answers", rows = edit_questions, oob = false %}{% include "_request_questions.html" %}{% endwith %}
-      <button type="submit" class="btn">Save answers</button>
-    </form>
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/request_details.html" %}
   {% endif %}
 
-  {# 4. Followers (with Add follower), then Linked. #}
-  <section class="card tp-card tp-box" id="box-followers" aria-labelledby="followers-heading">
-    <h2 id="followers-heading">Followers</h2>
-    <p class="note">Copied on every email to the requester. External followers also see the ticket in the portal and can reply there. Internal followers are agents, such as whoever escalated the ticket; they are copied while they follow, but following gives them no access to the ticket.</p>
-    <ul class="tp-rows">
-      {% for follower in followers %}
-      <li>
-        <span>{{ follower.email }}{% if follower.is_internal %} <i>(internal)</i>{% endif %}</span>
-        {% if can_edit_followers %}
-        <form hx-post="/tickets/{{ ticket.number }}/followers/{{ follower.id }}/remove" hx-target="main" hx-swap="innerHTML" class="inline-form">
-          <button type="submit" class="btn">Remove</button>
-        </form>
-        {% endif %}
-      </li>
-      {% else %}
-      <li>No followers.</li>
-      {% endfor %}
-    </ul>
-    {% if can_edit_followers %}
-    <form class="tp-form tp-inline-add" hx-post="/tickets/{{ ticket.number }}/followers" hx-target="main" hx-swap="innerHTML">
-      <input type="email" name="email" placeholder="person@example.org" aria-label="Follower's email address" required />
-      <button type="submit" class="btn">Add follower</button>
-    </form>
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/followers.html" %}
+
+  {% if merged_in %}
+  {% include "_tp_boxes/merged_in.html" %}
+  {% endif %}
 
   {% if parent or has_hidden_parent or linked or hidden_linked_count or related or original or has_hidden_original or sub_tickets or hidden_sub_count %}
-  <section class="card tp-card tp-box" id="box-linked" aria-labelledby="linked-heading">
-    <h2 id="linked-heading">Linked tickets</h2>
-    {% if parent %}
-    <div>Linked to <a href="/tickets/{{ parent.number }}">{{ parent.reference }}</a> {{ parent.subject }}
-      {% if can_work %}
-      <form hx-post="/tickets/{{ ticket.number }}/unlink" hx-target="main" hx-swap="innerHTML" class="inline-form"><button type="submit" class="btn">Unlink</button></form>
-      {% endif %}
-    </div>
-    {% elif has_hidden_parent %}
-    <p class="note">Linked to a ticket you cannot open.</p>
-    {% if can_work %}
-    <form hx-post="/tickets/{{ ticket.number }}/unlink" hx-target="main" hx-swap="innerHTML"><button type="submit" class="btn">Unlink</button></form>
-    {% endif %}
-    {% endif %}
-    {% if linked or hidden_linked_count %}
-    <ul class="tp-list">
-      {% for t in linked %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} <span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span></li>{% endfor %}
-    </ul>
-    {% if linked and can_work %}<p><a href="/bulk-resolve?parent={{ ticket.number }}">Resolve this ticket and its linked tickets together</a></p>{% endif %}
-    {% if more_linked_count %}<p class="note">Showing the first {{ linked|length }}; {{ more_linked_count }} more you can open are not listed.</p>{% endif %}
-    {% if hidden_linked_count %}<p class="note">{{ hidden_linked_count }} more linked ticket{{ "s" if hidden_linked_count != 1 else "" }} you cannot open.</p>{% endif %}
-    {% endif %}
-
-    {% if related %}
-    <h3 class="tp-sub">Related tickets</h3>
-    <ul class="tp-list">
-      {% for t, which in related %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} <span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span> <span class="note">({{ "this ticket follows on from it" if which == "earlier" else "opened after this one was closed" }})</span></li>{% endfor %}
-    </ul>
-    {% endif %}
-
-    {% if original or has_hidden_original or sub_tickets or hidden_sub_count %}
-    <h3 class="tp-sub">Sub-tickets</h3>
-    {% if original %}
-    <p>Split from <a href="/tickets/{{ original.number }}">{{ original.reference }}</a> {{ original.subject }}</p>
-    {% elif has_hidden_original %}
-    <p class="note">Split from a ticket you cannot open.</p>
-    {% endif %}
-    {% if sub_tickets or hidden_sub_count %}
-    <ul class="tp-list">
-      {% for t in sub_tickets %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} <span class="chip t-{{ t.status|status_tone }}">{{ t.status|status_label }}</span></li>{% endfor %}
-    </ul>
-    {% if more_sub_count %}<p class="note">Showing the first {{ sub_tickets|length }}; {{ more_sub_count }} more you can open are not listed.</p>{% endif %}
-    {% if hidden_sub_count %}<p class="note">{{ hidden_sub_count }} more sub-ticket{{ "s" if hidden_sub_count != 1 else "" }} you cannot open.</p>{% endif %}
-    {% endif %}
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/linked.html" %}
   {% endif %}
 
-  {# 5. Attachments: every file on the ticket, newest first. View shows a picture in the browser (anything else downloads);
-     Rename changes only the shown name and records it; nothing is ever deleted here. #}
-  <section class="card tp-card tp-box" id="box-files" aria-labelledby="files-heading">
-    <h2 id="files-heading">Attachments</h2>
-    {% if files %}
-    <ul class="tp-filelist">
-      {% for f in files %}
-      <li>
-        {% if editing == "file-" ~ f.attachment.id %}
-        <form class="tp-form tp-edit" method="post" action="/tickets/{{ ticket.number }}/attachments/{{ f.attachment.id }}/rename" hx-post="/tickets/{{ ticket.number }}/attachments/{{ f.attachment.id }}/rename" hx-target="main" hx-swap="innerHTML" data-doing="renaming a file">
-          <label>Shown name
-            <input type="text" name="name" value="{{ f.name }}" maxlength="200" required />
-          </label>
-          <p class="note">Only the name shown here changes. It arrived as {{ f.attachment.filename }}, and that is kept.</p>
-          <div class="tp-edit-actions"><button type="submit" class="btn btn-primary">Save</button>{{ cancel_edit("box-files") }}</div>
-        </form>
-        {% else %}
-        <span class="tp-fname">{{ f.name }} <span class="muted small">({{ f.attachment.size|file_size }})</span></span>
-        {% if f.attachment.display_name %}<span class="muted small">Arrived as {{ f.attachment.filename }}</span>{% endif %}
-        <span class="muted small">Added by {{ f.who }} &middot; {{ f.attachment.created_at|local_time }}</span>
-        <span class="tp-factions">
-          <a href="/attachments/{{ f.attachment.id }}" target="_blank" rel="noopener">View</a>
-          <a href="/attachments/{{ f.attachment.id }}?download=1">Download</a>
-          {% if can_work %}{{ pencil("box-files", "file-" ~ f.attachment.id, "the name of " ~ f.name) }}{% endif %}
-        </span>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="muted">No files on this ticket.</p>
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/attachments.html" %}
 
   {% if approvals %}
-  <section class="card tp-card" aria-labelledby="approvals-heading">
-    <h2 id="approvals-heading">Approvals: {{ approval_status }}{% if approval_rule %} ({{ approval_rule }}){% endif %}</h2>
-    <div class="table-box">
-    <table class="table tp-approvals">
-      <thead><tr><th scope="col">Voter</th><th scope="col">Answer</th><th scope="col">Comment</th><th scope="col">When</th></tr></thead>
-      <tbody>
-        {% for approval, approver in approvals %}
-        <tr>
-          <td>{{ approver.display_name or approver.email }}</td>
-          <td>{{ approval.decision.replace("_", " ") }}</td>
-          <td>{{ approval.comment }}</td>
-          <td>{{ approval.decided_at|local_time if approval.decided_at else "" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-    {% if can_waive %}
-    <form hx-post="/tickets/{{ ticket.number }}/approval/waive" hx-target="main" hx-swap="innerHTML">
-      <p class="note">Super admin: let this request through without waiting for the remaining voters.</p>
-      <button type="submit" class="btn">Waive approval</button>
-    </form>
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/approvals.html" %}
   {% endif %}
 
   {% if ticket.status.value == "with_msp" or ticket.msp_ticket_number or msp_pending %}
-  <section class="card tp-card" aria-labelledby="msp-heading">
-    <h2 id="msp-heading">MSP</h2>
-    {% if ticket.status.value == "with_msp" %}<p>With the MSP.</p>{% endif %}
-    {% if ticket.msp_ticket_number %}<p>With MSP as MSP ticket #{{ ticket.msp_ticket_number }}</p>{% endif %}
-    {% if can_work and msp_pending %}
-    <div class="msp-pending">
-      <h3>The MSP replied without copying the user</h3>
-      <p class="note">Check what they wrote in the timeline, then pass it on to {{ ticket.requester_email }} or leave it with the agents. In business hours nothing is forwarded until you do; out of hours it is forwarded automatically.</p>
-      {% for m in msp_pending %}
-      <div>
-        <pre class="message-body">{{ m.body }}</pre>
-        <form hx-post="/tickets/{{ ticket.number }}/msp-forward/{{ m.id }}/preview" hx-target="#msp-forward-preview-{{ m.id }}" hx-swap="innerHTML" style="display:inline">
-          <button type="submit" class="btn">Preview the forward</button>
-        </form>
-        <form hx-post="/tickets/{{ ticket.number }}/msp-forward/{{ m.id }}/dismiss" hx-target="main" hx-swap="innerHTML" style="display:inline">
-          <button type="submit" class="btn">Do not forward</button>
-        </form>
-        <div id="msp-forward-preview-{{ m.id }}"></div>
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </section>
+  {% include "_tp_boxes/msp.html" %}
   {% endif %}
 </aside>
 </div>

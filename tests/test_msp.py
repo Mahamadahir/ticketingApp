@@ -18,9 +18,10 @@ from app.models import (
     TicketEvent,
     TicketFollower,
     TicketStatus,
+    TicketType,
     UserRole,
 )
-from app.msp import hand_off_due_tickets, handoff_window
+from app.msp import _due_before, _handoff_candidates, hand_off_due_tickets, handoff_window
 from app.settings_store import MSP_ADDRESS, MSP_BANK_HOLIDAYS, MSP_HANDOFF_HOUR, set_setting
 from app.time_zones import next_business_morning, parse_dates
 from tests.conftest import create_team, login_as, set_role
@@ -459,6 +460,38 @@ def test_the_job_sends_what_is_due_before_the_next_morning(db_session, mail_on):
     assert db_session.exec(select(TicketEscalator)).all() == []
     assert any(e.actor_email == "system" for e in events(db_session, due, "sent_to_msp"))
     assert db_session.exec(select(AuditLog).where(AuditLog.action == "sent_to_msp", AuditLog.entity_id == due.id, AuditLog.actor_email == "system")).first()
+
+
+def test_a_problems_review_date_never_makes_it_due_for_the_handoff(db_session, mail_on):
+    set_msp(db_session)
+    team = included_team(db_session)
+    review = at_risk(db_session, team, type=TicketType.PROBLEM)  # review due before the morning: IT's own check
+    first_response = triaged(db_session, team, type=TicketType.PROBLEM, first_response_due_at=START + timedelta(hours=1))
+    incident = at_risk(db_session, team)
+    tickets = [review, first_response, incident]
+    end = THURSDAY_MORNING
+    # The Python rule and the SQL selection agree.
+    assert [_due_before(db_session.get(Ticket, t.id), end) for t in tickets] == [False, True, True]
+    assert _handoff_candidates(db_session, START, end) == [first_response.id, incident.id]
+
+    assert hand_off_due_tickets(db_session, NOW) == 2
+    db_session.commit()
+    assert db_session.get(Ticket, review.id).status == TicketStatus.OPEN
+    assert db_session.get(Ticket, first_response.id).status == TicketStatus.WITH_MSP
+
+
+def test_the_email_says_next_review_for_a_problem_and_resolution_by_for_an_incident(client, db_session, mail_on):
+    set_msp(db_session)
+    team = create_team(db_session, "Support")
+    agent_in(client, db_session, member_of=[team])
+    due = datetime(2026, 12, 12, 23, 59, 59, tzinfo=UTC)
+    problem = triaged(db_session, team, type=TicketType.PROBLEM, priority="p2", next_review_on=date(2026, 12, 12), resolution_due_at=due)
+    incident = triaged(db_session, team, priority="p2", resolution_due_at=due)
+    for ticket in (problem, incident):
+        assert send(client, ticket).status_code == 200
+    mails = {m.ticket_id: m.body for m in msp_mail(db_session)}
+    assert "next review Saturday 12 December" in mails[problem.id] and "resolution by" not in mails[problem.id]
+    assert "resolution by" in mails[incident.id] and "next review" not in mails[incident.id]
 
 
 def test_a_second_or_late_run_does_nothing_more(db_session, mail_on):

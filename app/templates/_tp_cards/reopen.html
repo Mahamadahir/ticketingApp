@@ -1,0 +1,6 @@
+  <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/reopen" hx-post="/tickets/{{ ticket.number }}/reopen" hx-target="main" hx-swap="innerHTML">
+    <label>Why is it being reopened?
+      <textarea name="reason" rows="2" maxlength="{{ max_reason_length }}" required>{{ card_values.get('reason', '') }}</textarea>
+    </label>
+    <button type="submit" class="btn btn-primary">Reopen ticket</button>
+  </form>

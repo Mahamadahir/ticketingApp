@@ -3,6 +3,9 @@ endpoint; tickets, replies, files and agent replies go through the real code. Th
 test_teams_bot.py, and the file download is replaced where a test needs a file. Nothing here touches the network."""
 
 import json
+import re
+import time
+import types
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -19,7 +22,7 @@ from app.models import (
 )
 from app.never_follow import add_listed
 from app.raising import source_label
-from app.settings_store import INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, set_setting
+from app.settings_store import AUTO_CLOSE_AFTER_DAYS, AUTO_CLOSE_ENABLED, INBOUND_MAX_ATTACHMENTS, TEAMS_MAX_PER_PERSON_HOUR, TEAMS_OFFER_RESOLVED_DAYS, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, set_setting
 from app.storage import LocalStorage
 from app.thanks_rules import add_rule
 from tests.test_teams_bot import APP_ID, SERVICE, TENANT, activity, bot, connector, make_user, metadata, post, public, token  # noqa: F401  (fixtures)
@@ -144,7 +147,7 @@ def test_a_message_raises_a_teams_ticket_in_new_and_the_bot_acknowledges_it(publ
     assert first.body == "Printer on 3 is jammed  \nIt prints grey lines and then stops.\nThanks"
     assert (first.direction, first.sender, first.author_user_id) == (MessageDirection.INBOUND, "ann@example.com", ann.id)
     assert source_label(db_session, ticket) == "Raised in Teams by Ann Able"
-    assert last_text(connector) == f"Your issue has been logged as {ticket.reference} with IT. We'll be in touch."
+    assert last_text(connector) == f"This issue has been logged as {ticket.reference} with IT. We'll be in touch."
     audit = db_session.exec(select(AuditLog).where(AuditLog.action == "created_by_teams")).one()
     assert audit.entity_id == ticket.id
     assert db_session.exec(select(TeamsIntake)).one().outcome == "ticket_created"
@@ -405,6 +408,105 @@ def test_a_closed_ticket_is_not_added_to_the_next_message_raises_a_new_one(publi
     assert len(tickets(db_session)) == 2 and len(messages_of(db_session, ticket)) == 1
 
 
+def resolved_days_ago(public, db_session, days):
+    ticket = resolved_ticket(public, db_session)
+    ticket.resolved_at = datetime.now(timezone.utc) - timedelta(days=days)
+    db_session.add(ticket)
+    db_session.commit()
+    return ticket
+
+
+def test_a_request_resolved_inside_the_window_is_offered(public, connector, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 1)
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector)) and len(tickets(db_session)) == 1
+
+
+def test_a_request_resolved_outside_the_window_is_not_offered_and_a_new_one_is_raised(public, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 3)
+
+    say(public, "Different problem")
+
+    assert len(tickets(db_session)) == 2 and len(messages_of(db_session, ticket)) == 1
+    assert tickets(db_session)[0].status == TicketStatus.RESOLVED
+
+
+def test_at_0_no_resolved_request_is_offered(public, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "0")
+    db_session.commit()
+    resolved_days_ago(public, db_session, 0)
+
+    say(public, "Another problem")
+
+    assert len(tickets(db_session)) == 2
+
+
+def test_the_window_is_capped_by_auto_close_days(public, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "30")
+    set_setting(db_session, AUTO_CLOSE_AFTER_DAYS, "5")
+    set_setting(db_session, AUTO_CLOSE_ENABLED, "on")
+    db_session.commit()
+    resolved_days_ago(public, db_session, 6)
+
+    say(public, "Another problem")
+
+    assert len(tickets(db_session)) == 2
+
+
+def test_with_auto_close_off_the_window_is_not_capped_by_its_days(public, connector, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "30")
+    set_setting(db_session, AUTO_CLOSE_AFTER_DAYS, "5")
+    set_setting(db_session, AUTO_CLOSE_ENABLED, "off")
+    db_session.commit()
+    ticket = resolved_days_ago(public, db_session, 6)
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector))
+
+
+def test_a_resolved_request_with_no_resolved_time_falls_back_to_when_it_last_changed(public, connector, db_session, ann):
+    ticket = resolved_ticket(public, db_session)
+    ticket.resolved_at = None
+    db_session.add(ticket)
+    db_session.commit()
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector))
+
+
+def test_a_window_above_the_default_offers_older_requests(public, connector, db_session, ann):
+    set_setting(db_session, TEAMS_OFFER_RESOLVED_DAYS, "5")
+    db_session.commit()
+    ticket = resolved_days_ago(public, db_session, 4)
+
+    say(public, "It is jammed again")
+
+    assert f"Add to {ticket.reference}" in card_buttons(card_of(connector))
+
+
+def test_a_message_naming_a_resolved_request_outside_the_window_still_goes_to_it(public, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 5)
+
+    say(public, f"{ticket.reference}: it is jammed again")
+
+    assert len(tickets(db_session)) == 1 and len(messages_of(db_session, ticket)) == 2
+
+
+def test_a_thank_you_outside_the_window_is_not_added_to_the_old_request(public, db_session, ann):
+    ticket = resolved_days_ago(public, db_session, 3)
+    add_rule(db_session, "equals", "thanks", 10, "admin@example.com")
+    db_session.commit()
+
+    say(public, "Thanks!")
+
+    # Nothing is open or recent, so it is a message like any other from a person with no request (as an email with no thread).
+    assert len(messages_of(db_session, ticket)) == 1 and len(tickets(db_session)) == 2
+
+
 # ---- Agent replies go to Teams as well as by email -------------------------------------------------------
 
 
@@ -432,6 +534,138 @@ def triaged(db_session, ticket):
     return ticket
 
 
+def reply_text(public, db_session, body, status=None, subject="Printer is jammed"):
+    """The text a reply with this body sends to the requester in Teams, and its delivery."""
+    say(public, subject)
+    ticket = triaged(db_session, tickets(db_session)[0])
+    if status is not None:
+        ticket.status = status
+        db_session.add(ticket)
+        db_session.commit()
+    messages.email_requester(db_session, ticket, an_agent(db_session), body)
+    db_session.commit()
+    sent = Sent()
+    assert sent.deliver(db_session) == (1, 0)
+    return sent.direct[0], ticket
+
+
+def test_a_reply_is_a_markdown_message_with_a_bold_header_and_no_email_subject_or_raw_address(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Please power it off and on")
+    assert delivery.markdown is True
+    assert delivery.text.startswith(f"**{ticket.reference} · Printer is jammed**\n\nPlease power it off and on")
+    assert f"[{ticket.reference}]" not in delivery.text and "portal: https" not in delivery.text
+    assert delivery.text.endswith(f"[Open in the portal](https://tickets.example.org/portal/{ticket.number})")
+
+
+def test_the_reply_goes_out_with_text_format_markdown_and_other_texts_stay_plain(connector):
+    bot_connector.send_text(bot_connector.ConversationRef(SERVICE, "a:conv-1"), "**x**", markdown=True)
+    assert connector.body()["textFormat"] == "markdown"
+    bot_connector.send_text(bot_connector.ConversationRef(SERVICE, "a:conv-1"), "**x**")
+    assert connector.body()["textFormat"] == "plain"
+    assert teams.BotDelivery("s", "c", text="x").markdown is False
+
+
+def test_markdown_in_the_agents_words_and_subject_shows_as_typed(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "Try *this* or [click](https://evil.example) or # not a heading", subject="Fix [x](https://evil.example)")
+    assert "Try \\*this\\* or \\[click\\]\\(https://evil\\.example\\) or \\# not a heading" in delivery.text
+    assert "\\[x\\]\\(https://evil\\.example\\)**" in delivery.text.split("\n")[0]
+    assert "[click](" not in delivery.text and "[x](" not in delivery.text
+
+
+def test_line_breaks_in_the_agents_words_are_kept_as_hard_breaks(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "Line one\nLine two\n\nNew paragraph\nlast")
+    assert "Line one  \nLine two\n\nNew paragraph  \nlast" in delivery.text
+
+
+def test_a_long_reply_is_not_cut_short(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "word " * 300)
+    assert delivery.text.count("word") == 300
+
+
+def test_nothing_is_added_to_the_agents_words_no_greeting_or_signature(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Just this")
+    assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nJust this\n\n[Open in the portal](https://tickets.example.org/portal/{ticket.number})"
+
+
+def test_an_address_the_agent_types_is_a_link_with_the_address_as_its_text(public, db_session, ann, dev_mail):
+    url = "https://vardags.sharepoint.com/sites/IT/Shared%20Documents/vpn_guide.pdf"
+    delivery, _ = reply_text(public, db_session, f"Follow {url} please")
+    assert f"Follow [{url.replace('_', chr(92) + '_').replace('.', chr(92) + '.')}]({url}) please" in delivery.text
+    assert "_guide" in delivery.text and "%20" in delivery.text
+
+
+def test_punctuation_after_an_address_stays_outside_the_link(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "Try https://x.example/a. Or (see https://x.example/page). Or https://x.example/w_(1)!")
+    assert "[https://x\\.example/a](https://x.example/a)\\." in delivery.text
+    assert "(https://x.example/page)" in delivery.text and "[https://x\\.example/page](https://x.example/page)\\)\\." in delivery.text
+    assert "](https://x.example/w_%281%29)" in delivery.text
+
+
+def test_markdown_link_syntax_and_other_schemes_the_agent_types_stay_plain(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "[click](https://evil.example) javascript:alert(1) mailto:a@b.c ftp://x.example")
+    assert "](https://evil.example)" not in delivery.text.replace("\\]\\(", "")
+    assert "javascript:alert\\(1\\)" in delivery.text and "mailto:a@b\\.c" in delivery.text
+    assert "](javascript" not in delivery.text and "](mailto" not in delivery.text and "](ftp" not in delivery.text
+
+
+def test_an_address_typed_as_its_own_link_text_and_odd_endings_link_cleanly(public, db_session, ann, dev_mail):
+    delivery, _ = reply_text(public, db_session, "https://x.example/first [https://x.example/b](https://x.example/b) [see https://x.example/c] {https://x.example/d} https://x.example/e\\f")
+    body = delivery.text.split("\n\n")[1]
+    assert body.startswith("[https://x\\.example/first](https://x.example/first) ")
+    assert "](https://x.example/b)" in body and "](https://x.example/b]" not in body and "%28" not in body
+    assert "(https://x.example/c)" in body and "(https://x.example/d)" in body
+    assert "(https://x.example/e%5Cf)" in body
+
+
+def test_the_feedback_link_and_a_typed_address_both_work_in_one_reply(public, db_session, ann, dev_mail):
+    from app.action_links import FEEDBACK_MARKER
+
+    delivery, _ = reply_text(
+        public, db_session, f"Guide: https://x.example/g\nRate it {FEEDBACK_MARKER}", status=TicketStatus.RESOLVED,
+    )
+    assert "[https://x\\.example/g](https://x.example/g)" in delivery.text
+    assert re.search(r"Rate it \[Give feedback\]\(https://tickets\.example\.org/feedback/[\w-]+\)", delivery.text)
+
+
+def test_the_feedback_and_reopen_links_stay_working_links(public, db_session, ann, dev_mail):
+    from app.action_links import FEEDBACK_MARKER, REOPEN_MARKER
+
+    delivery, _ = reply_text(
+        public, db_session, f"Fixed. Rate it {FEEDBACK_MARKER}\nOr {REOPEN_MARKER}", status=TicketStatus.RESOLVED,
+    )
+    assert re.search(r"Rate it \[Give feedback\]\(https://tickets\.example\.org/feedback/[\w-]+\)", delivery.text)
+    assert re.search(r"Or \[Reopen this request\]\(https://tickets\.example\.org/reopen/[\w-]+\)", delivery.text)
+    assert "(your personal" not in delivery.text
+
+
+def test_files_are_named_escaped_and_linked_and_more_than_the_limit_are_counted(public, db_session, ann, dev_mail, tmp_path, monkeypatch):
+    from app.attachments import NewFile
+    from app.main import app as web_app
+    from app.storage import get_storage
+
+    storage = LocalStorage(tmp_path)
+    web_app.dependency_overrides[get_storage] = lambda: storage
+    try:
+        say(public, "Printer is jammed")
+        ticket = triaged(db_session, tickets(db_session)[0])
+        files = [NewFile(f"a_{i}.pdf", b"%PDF-1.4 " + str(i).encode()) for i in range(7)]
+        messages.email_requester(db_session, ticket, an_agent(db_session), "See files", files=files, storage=storage)
+        db_session.commit()
+    finally:
+        web_app.dependency_overrides.pop(get_storage, None)
+    sent = Sent()
+    sent.deliver(db_session)
+    text = sent.direct[0].text
+    assert "Files: a\\_0\\.pdf, a\\_1\\.pdf, a\\_2\\.pdf, a\\_3\\.pdf, a\\_4\\.pdf and 2 more. [Open them in the portal](" in text
+    assert "a\\_5" not in text and "Open in the portal" not in text
+
+
+def test_with_no_web_address_there_is_no_portal_line(public, db_session, ann, dev_mail, monkeypatch):
+    monkeypatch.setattr(settings, "public_base_url", "")
+    delivery, ticket = reply_text(public, db_session, "Words")
+    assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nWords"
+
+
 def test_an_agents_email_to_a_teams_requester_goes_to_teams_and_by_email_and_is_the_first_response(public, db_session, ann, dev_mail):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
@@ -447,12 +681,13 @@ def test_an_agents_email_to_a_teams_requester_goes_to_teams_and_by_email_and_is_
     assert sent.deliver(db_session) == (1, 0)
     [delivery] = sent.direct
     assert (delivery.service_url, delivery.conversation_id, delivery.card) == (SERVICE, "a:conv-1", None)
-    assert delivery.text == f"[{ticket.reference}] Printer is jammed\n\nPlease power it off and on\n\nOpen in the portal: https://tickets.example.org/portal/{ticket.number}"
+    assert delivery.markdown is True
+    assert delivery.text == f"**{ticket.reference} · Printer is jammed**\n\nPlease power it off and on\n\n[Open in the portal](https://tickets.example.org/portal/{ticket.number})"
     assert db_session.get(Ticket, ticket.id).first_responded_at is not None
     assert db_session.exec(select(TeamsPost)).one().sent_at is not None
 
 
-def test_the_text_is_sent_as_a_plain_message_into_the_persons_chat(public, connector, db_session, ann, dev_mail):
+def test_the_reply_is_sent_as_an_escaped_markdown_message_into_the_persons_chat(public, connector, db_session, ann, dev_mail):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
     messages.email_requester(db_session, ticket, an_agent(db_session), "See *this* [link](https://x.example)")
@@ -464,7 +699,7 @@ def test_the_text_is_sent_as_a_plain_message_into_the_persons_chat(public, conne
     request = connector.requests[0]
     assert str(request.url) == "https://smba.example.net/emea/v3/conversations/a%3Aconv-1/activities"
     body = json.loads(request.content)
-    assert body["textFormat"] == "plain" and "See *this* [link](https://x.example)" in body["text"]
+    assert body["textFormat"] == "markdown" and "See \\*this\\* \\[link\\]\\(https://x\\.example\\)" in body["text"]
 
 
 def test_with_mail_off_the_teams_message_still_goes(public, db_session, ann):
@@ -535,6 +770,113 @@ def test_a_message_is_never_sent_to_teams_twice(public, db_session, ann):
     db_session.rollback()
 
 
+# ---- A reply that keeps failing goes by email after the setting (#496) -------------------------------------
+
+T0 = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+
+
+def failing(status):
+    request = httpx.Request("POST", SERVICE + "v3/conversations/x/activities")
+
+    def send(delivery):
+        raise httpx.HTTPStatusError("boom", request=request, response=httpx.Response(status, request=request))
+
+    return send
+
+
+def run_until_fallback(db_session, status=503, limit=200):
+    """Runs the sender every minute from T0 on a fixed clock while Teams fails. Returns the minutes (after T0) at which it
+    tried, and the post."""
+    tries = []
+    for minute in range(limit):
+        now = T0 + timedelta(minutes=minute)
+        sent, failed = teams.deliver_pending(db_session, send=lambda p: pytest.fail("channel"), bot_send=failing(status), now=now)
+        db_session.commit()
+        if sent or failed:
+            tries.append(minute)
+    return tries, db_session.exec(select(TeamsPost)).one()
+
+
+def a_reply_to_a_teams_requester(public, db_session, setting=None):
+    say(public, "Printer is jammed")
+    ticket = triaged(db_session, tickets(db_session)[0])
+    if setting is not None:
+        set_setting(db_session, TEAMS_REPLY_EMAIL_FALLBACK_MINUTES, setting)
+    sent_message = messages.email_requester(db_session, ticket, an_agent(db_session), "Please power it off and on")
+    db_session.commit()
+    return sent_message
+
+
+def test_a_failing_reply_is_retried_after_1_2_4_and_8_minutes_then_goes_by_email(public, db_session, ann, dev_mail):
+    sent_message = a_reply_to_a_teams_requester(public, db_session)
+    assert db_session.exec(select(OutboundEmail)).all() == []
+
+    tries, post_row = run_until_fallback(db_session)
+
+    assert tries == [0, 1, 3, 7, 15]  # the first try, then retries after 1, 2, 4 and 8 minutes
+    assert post_row.attempts == teams.MAX_ATTEMPTS and post_row.sent_at is None and post_row.last_error == "Teams answered 503"
+    [email] = db_session.exec(select(OutboundEmail)).all()
+    assert email.message_id == sent_message.id  # queued at the fifth failure, with no wait for a sixth
+
+
+def test_with_the_setting_at_60_the_retries_go_on_longer(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session, "60")
+    tries, _ = run_until_fallback(db_session)
+    assert tries == [0, 1, 3, 7, 15, 31]  # a wait of 32 more would end at 63, past 60
+    assert len(db_session.exec(select(OutboundEmail)).all()) == 1
+
+
+def test_with_the_setting_at_1_it_falls_back_after_the_first_retry(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session, "1")
+    tries, _ = run_until_fallback(db_session)
+    assert tries == [0, 1]
+    assert len(db_session.exec(select(OutboundEmail)).all()) == 1
+
+
+def test_a_reply_that_fails_once_then_works_is_sent_and_no_email_follows(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session)
+    assert teams.deliver_pending(db_session, bot_send=failing(503), now=T0) == (0, 1)
+    db_session.commit()
+    sent = []
+    assert teams.deliver_pending(db_session, bot_send=sent.append, now=T0 + timedelta(minutes=1)) == (1, 0)
+    db_session.commit()
+    assert len(sent) == 1 and db_session.exec(select(OutboundEmail)).all() == []
+
+
+def test_a_permanent_error_on_a_reply_still_goes_by_email_at_once(public, db_session, ann, dev_mail):
+    a_reply_to_a_teams_requester(public, db_session)
+    assert teams.deliver_pending(db_session, bot_send=failing(400), now=T0) == (0, 1)
+    db_session.commit()
+    assert db_session.exec(select(TeamsPost)).one().attempts == teams.MAX_ATTEMPTS
+    assert len(db_session.exec(select(OutboundEmail)).all()) == 1
+
+
+@pytest.mark.parametrize("kind", ["new_ticket", "notification"])
+def test_other_teams_posts_keep_the_slower_schedule(kind):
+    """No email to fall back to: the retries come after 2, 4, 8, 16, 32 and 60 minutes, whatever the setting says."""
+    row = TeamsPost(kind=kind)
+    error = httpx.HTTPStatusError("boom", request=httpx.Request("POST", "https://x.example"), response=httpx.Response(503))
+    waits = []
+    for _ in range(6):
+        teams.record_failure(row, error, T0, 15)
+        waits.append(row.next_attempt_at - T0)
+    assert waits == [timedelta(minutes=m) for m in (2, 4, 8, 16, 32, 60)]
+    assert row.attempts == 6 < teams.MAX_ATTEMPTS
+
+
+def test_max_attempts_covers_the_largest_setting():
+    """The reply schedule stops by its own rule; MAX_ATTEMPTS is only the backstop and must not cut the largest setting short."""
+    from app.settings_store import MAX_TEAMS_REPLY_FALLBACK_MINUTES
+
+    assert not teams.reply_falls_back(teams.MAX_ATTEMPTS - 1, MAX_TEAMS_REPLY_FALLBACK_MINUTES - 113)  # 127 minutes is allowed at 240
+    assert teams.reply_falls_back(teams.MAX_ATTEMPTS, MAX_TEAMS_REPLY_FALLBACK_MINUTES)
+
+
+def test_the_reply_schedule_at_the_default_15_minutes():
+    assert [teams.reply_falls_back(n, 15) for n in range(1, 6)] == [False, False, False, False, True]
+    assert [teams.reply_backoff_minutes(n) for n in range(1, 5)] == [1, 2, 4, 8]
+
+
 # ---- Files -----------------------------------------------------------------------------------------------
 
 
@@ -547,8 +889,8 @@ def downloads(monkeypatch):
     served = {}
     calls = []
 
-    def fetch(url, max_bytes, *, service_url=None, with_token=False):
-        calls.append((url, with_token))
+    def fetch(url, max_bytes, *, service_url=None, with_token=False, file_token=False, tenant_id=""):
+        calls.append((url, with_token, file_token, tenant_id))
         item = served[url]
         if isinstance(item, Exception):
             raise item
@@ -568,7 +910,8 @@ def test_a_file_is_stored_on_the_ticket_through_the_attachment_rules(public, db_
     assert (stored.ticket_id, stored.filename, stored.content_type, stored.size) == (ticket.id, "report.pdf", "application/pdf", len(PDF))
     assert stored.message_id == messages_of(db_session, ticket)[0].id
     assert LocalStorage(tmp_path).read(stored.blob_key) == PDF
-    assert downloads.calls == [("https://files.example.net/d/1", False)]  # the bot's token is not sent to a download address
+    # the bot's own file token (not its Bot Connector token) is asked for, for the tenant of the activity when the file gives none
+    assert downloads.calls == [("https://files.example.net/d/1", False, True, TENANT)]
 
 
 def test_a_file_sent_alone_makes_a_ticket_named_after_it(public, db_session, ann, downloads):
@@ -588,7 +931,7 @@ def test_a_file_over_the_size_limit_is_noted_not_kept_and_the_person_is_told(pub
     event = db_session.exec(select(TicketEvent).where(TicketEvent.event_type == "attachment_skipped")).one()
     assert (event.ticket_id, event.to_value) == (ticket.id, "report.pdf") and "MB limit" in event.detail
     assert "Not kept: report.pdf (larger than the" in last_text(connector)
-    assert last_text(connector).startswith("Your issue has been logged as")  # the ticket was still made
+    assert last_text(connector).startswith("This issue has been logged as")  # the ticket was still made
 
 
 def test_a_file_the_rules_refuse_is_noted_and_the_message_still_counts(public, db_session, ann, downloads):
@@ -622,7 +965,7 @@ def test_a_pasted_picture_is_fetched_with_the_bot_token_only_from_the_service_ad
     picture = f"{SERVICE}v3/attachments/abc/views/original"
     downloads.served[picture] = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
     say(public, "Screenshot", attachments=[{"contentType": "image/png", "name": "image.png", "contentUrl": picture}])
-    assert downloads.calls == [(picture, True)]
+    assert downloads.calls == [(picture, True, False, "")]
 
 
 # ---- The same rules as email -----------------------------------------------------------------------------
@@ -997,3 +1340,112 @@ def test_no_database_transaction_is_held_open_while_files_download(public, db_se
     monkeypatch.setattr(bot_connector, "fetch_file", watching)
     say(public, "See the report", attachments=[file_info()])
     assert idle == [0] and len(db_session.exec(select(Attachment)).all()) == 1
+
+
+def test_indented_lines_do_not_become_a_code_block(public, db_session, ann, dev_mail):
+    delivery, ticket = reply_text(public, db_session, "Steps:\n    one\n\ttwo")
+    assert "Steps:  \none  \ntwo" in delivery.text  # no leading spaces: four of them would make a code block
+    assert teams.markdown_lines("a\n  b") == "a  \nb"
+
+def test_a_file_download_is_fetched_with_the_tenant_given_with_the_file(public, db_session, ann, downloads):
+    downloads.served["https://files.example.net/d/1"] = PDF
+    item = file_info()
+    item["content"]["tenantId"] = "99999999-9999-9999-9999-999999999999"
+    say(public, "See the report", attachments=[item])
+    assert downloads.calls == [("https://files.example.net/d/1", False, True, "99999999-9999-9999-9999-999999999999")]
+
+
+def test_a_pasted_picture_is_fetched_with_the_bot_connector_token_not_a_file_token(public, db_session, ann, downloads):
+    downloads.served["https://smba.example.net/v3/attachments/1"] = PDF
+    say(public, "Screenshot", attachments=[{"contentType": "image/png", "name": "s.png", "contentUrl": "https://smba.example.net/v3/attachments/1"}])
+    assert downloads.calls == [("https://smba.example.net/v3/attachments/1", True, False, "")]
+
+
+def test_too_many_files_are_refused_before_any_is_fetched_over_the_limit(public, connector, db_session, ann, downloads, monkeypatch):
+    monkeypatch.setattr(teams_intake, "count_setting", lambda session, setting: 1)
+    downloads.served["https://files.example.net/d/1"] = PDF
+    say(public, "Two files", attachments=[file_info(), file_info("b.pdf", "https://files.example.net/d/2")])
+    assert [call[0] for call in downloads.calls] == ["https://files.example.net/d/1"]
+    assert "Not kept: b.pdf (more than 1 files" in last_text(connector)
+
+
+class FakeCredential:
+    scopes = []
+
+    def __init__(self, client_id=None):
+        self.client_id = client_id
+
+    def get_token(self, scope):
+        FakeCredential.scopes.append(scope)
+        return types.SimpleNamespace(token="file-tok", expires_on=time.time() + 3600)
+
+
+@pytest.fixture
+def file_identity(monkeypatch):
+    import azure.identity
+
+    FakeCredential.scopes = []
+    monkeypatch.setattr(azure.identity, "ManagedIdentityCredential", FakeCredential)
+    monkeypatch.setattr(settings, "teams_bot_client_secret", "")
+    monkeypatch.setattr(settings, "teams_bot_tenant_id", TENANT)
+    monkeypatch.setattr(settings, "teams_bot_app_id", "11111111-1111-1111-1111-111111111111")
+    bot_connector.FILE_TOKENS.reset()
+    yield
+    bot_connector.FILE_TOKENS.reset()
+
+
+SHARE = "https://contoso-my.example.net/personal/ann/_layouts/15/download.aspx?UniqueId=1&tempauth=abc"
+
+
+def test_fetch_file_sends_the_file_token_for_the_file_host(monkeypatch, file_identity):
+    seen = []
+    fake_files(monkeypatch, lambda request: (seen.append(request), httpx.Response(200, content=b"x"))[1])
+    bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT)
+    bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT)
+    assert seen[0].headers["Authorization"] == "Bearer file-tok"
+    assert FakeCredential.scopes == ["https://contoso-my.example.net/.default"]  # one per host, kept until it nears expiry
+    assert str(seen[0].url) == SHARE  # the address exactly as received
+
+
+def test_fetch_file_without_a_file_token_uses_tempauth_until_it_goes(monkeypatch, file_identity):
+    seen = []
+    monkeypatch.setattr(settings, "teams_bot_client_secret", "a-secret")  # a client secret cannot get a file token
+    fake_files(monkeypatch, lambda request: (seen.append(request), httpx.Response(200, content=b"x"))[1])
+    assert bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT) == b"x"
+    assert "Authorization" not in seen[0].headers
+    with pytest.raises(FileRefused, match="client secret"):  # no tempauth (from 1 March 2027): the file is not kept, and says why
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert len(seen) == 1
+
+
+def test_fetch_file_has_no_file_token_for_a_file_in_another_tenant(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="another tenant"):
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id="99999999-9999-9999-9999-999999999999")
+
+
+def test_the_file_token_never_goes_to_a_host_that_is_not_a_microsoft_file_host(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="Microsoft file host"):
+        bot_connector.fetch_file("https://files.example.org/f", 10, file_token=True, tenant_id=TENANT)
+    assert FakeCredential.scopes == []
+
+
+def test_fetch_file_uses_tempauth_when_the_file_token_is_refused(monkeypatch, file_identity):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(403) if "Authorization" in request.headers else httpx.Response(200, content=b"x")
+
+    fake_files(monkeypatch, handler)
+    assert bot_connector.fetch_file(SHARE, 10, file_token=True, tenant_id=TENANT) == b"x"
+    assert len(seen) == 2 and "Authorization" not in seen[1].headers
+    seen.clear()
+    with pytest.raises(httpx.HTTPStatusError):  # no tempauth on the address: the refusal stands
+        bot_connector.fetch_file("https://contoso-my.example.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert len(seen) == 1
+
+
+def test_a_look_alike_host_is_not_a_file_host(monkeypatch, file_identity):
+    with pytest.raises(FileRefused, match="Microsoft file host"):
+        bot_connector.fetch_file("https://evilexample.net/f", 10, file_token=True, tenant_id=TENANT)
+    assert FakeCredential.scopes == []

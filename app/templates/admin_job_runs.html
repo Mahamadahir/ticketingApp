@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Admin: Job runs{% endblock %}
+{% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
+{% from "_list_macros.html" import filter_bar, results, clear_slot %}
+{# #341: every recorded run of a scheduled job, newest first. The filter bar and table are the Audit log's. The "What it did" sentence is
+   built from a fixed wording per job and count key (app/job_runs.py), so it never names a person; ticket references link to the ticket. #}
+{{ page_head("Job runs", "Each time a scheduled job ran, what it did and how long it took.") }}
+{% call page_help("How job runs work") %}
+  <p>Kept for the number of days set under Settings. Times are in your time zone; the From and To dates are UTC days.</p>
+{% endcall %}
+
+{% call filter_bar("/admin/job-runs", results_id, "Filter the job runs", id="job-runs-filters") %}
+  <label class="field">Job
+    <select name="job">
+      <option value="">All jobs</option>
+      {% for name in jobs %}
+      <option value="{{ name }}" {{ "selected" if job == name else "" }}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">Outcome
+    <select name="outcome">
+      <option value="">Any outcome</option>
+      {% for key, label in outcomes.items() %}
+      <option value="{{ key }}" {{ "selected" if outcome == key else "" }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="field">From <input type="date" name="date_from" value="{{ date_from }}" /></label>
+  <label class="field">To <input type="date" name="date_to" value="{{ date_to }}" /></label>
+  <label class="field-check"><input type="checkbox" name="run_now_only" value="true" {{ "checked" if run_now_only else "" }} /> Run now only</label>
+  {{ clear_slot("job-runs-clear", filtered, "/admin/job-runs") }}
+{% endcall %}
+
+{% call results(results_id) %}{% include "_job_runs_results.html" %}{% endcall %}
+{% endblock %}

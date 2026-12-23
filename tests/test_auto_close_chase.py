@@ -305,7 +305,7 @@ def test_only_awaiting_user_is_ever_chased(db_session, dev_mail, status):
         if status == TicketStatus.CLOSED:
             ticket.resolution_notes = "Closed by hand"  # closing directly needs notes (#122)
         if status == TicketStatus.SCHEDULED:
-            ticket.due_on = datetime.now(timezone.utc).date() + timedelta(days=3)  # Scheduled needs a date
+            ticket.scheduled_for = datetime.now(timezone.utc).date() + timedelta(days=3)  # Scheduled needs a date (an incident's Scheduled-for date, #372)
         move(db_session, ticket, status)
     configure(db_session, close=False)
     chase_job(db_session, 60)

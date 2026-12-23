@@ -211,8 +211,8 @@ keep them current (details: `docs/build-plan.md`, "Dependency lock").
 - `RUN_MIGRATIONS=false` makes the entrypoint skip `alembic upgrade head`, so
   replicas do not race; the migrate job runs it instead. Done.
 - uvicorn proxy headers: uvicorn trusts `X-Forwarded-*` from the addresses in
-  `FORWARDED_ALLOW_IPS`, which the Bicep sets to the Container Apps subnet (where
-  the ingress proxies run), not `*`. With `*` uvicorn takes the leftmost
+  `FORWARDED_ALLOW_IPS`, which the Bicep sets to the Container Apps subnet plus the
+  platform's reserved 100.100.x.x ranges (where the Envoy ingress connects from), not `*`. With `*` uvicorn takes the leftmost
   `X-Forwarded-For` entry as the client address, and a client can forge that.
   No code change needed. Verify on staging: the HTTPS-only cookie works, and a
   request with a forged `X-Forwarded-For` is recorded with the real address.
@@ -302,7 +302,7 @@ under Admin > Audit log with the existing filters plus date range and result:
   reporting in phase 7. Still to add: outage-mode changes and unlock events (when
   those exist), and a retention decision. It lives on a separate page from the audit log, with filters for
   event type, person, date range and problems only. Staging check: the IP is only
-  trustworthy once `FORWARDED_ALLOW_IPS` is the ingress subnet.
+  trustworthy once `FORWARDED_ALLOW_IPS` covers the ingress addresses.
 
 Fixes, first:
 
@@ -502,7 +502,7 @@ see the build plan's decisions log). Emailing the requester leaves it as it is, 
 Awaiting user and chase emails are sent from it, so the status must be right
 without anyone remembering to set it by hand.
 - **Agent emails the user or adds a note.** *Changed 14 Oct 2026* (was: always moves to
-  Awaiting user with no choice). The Email user and Add note forms end with a **Status**
+  Awaiting user with no choice). The Reply to user and Add note forms end with a **Status**
   dropdown. For an email on an Open or In progress ticket it defaults to **Awaiting user**, so
   the usual case is still one click, but the agent can pick any other status (for example In
   progress for "we're looking into it", which keeps the SLA clock running and stops the chase
@@ -608,6 +608,56 @@ from Teams (and mail through Graph in phase 3) each of those paths must call
 built: breach notifications and Teams alerts (phase 3 and later), business hours,
 and SLA figures in reports (phase 7).
 
+*Targets by type (#420, tracker #419; owner decisions 2 and 3 Dec 2026).* Where a ticket's targets come from depends on its
+type, decided in one place (`app/sla.py` `targets_for`); the clock, the pauses, the reopen restart, the stored deadlines and
+the Due date are shared by every type. An **incident** takes them from the priority; a **problem** takes its first response from the priority and has no
+resolution target (see "Problems: a Next review date" below). A **major incident is always P1**: making a ticket one (triage, the Type
+pencil, raising for someone) sets High impact, High urgency and P1 with a priority event (at triage the triaged event
+carries it), the priority pencil and the impact and urgency boxes are not offered, the server refuses a change ("A major
+incident is always P1") and the triage form hides Impact and Urgency. Retyping it away keeps High/High and unlocks them. A
+**service request** takes its targets from its kind of request, not from its priority: first response from the kind's
+`first_response_minutes`, else the setting `sr_first_response_minutes` (placeholder 480); resolution from the Due date when
+it is the target, else the start (or the latest reopen) plus the kind's `fulfilment_days`, else the setting
+`sr_fulfilment_days` (placeholder 5), 24/7 and plus the time paused. A service request with no kind of request is an
+"Other request" and uses the settings; a blank setting means not tracked. Admin > Request types edits the two fields (blank
+uses the setting), in a Service level section beside the Due and Queue lead time boxes. Changing a kind's values never touches
+open tickets; a ticket's deadlines are worked out again when it is triaged, its kind of request, Due date or type changes, or a
+pause ends.
+
+*Service requests have no impact, urgency or priority (#423, tracker #419; owner decision 2 Dec 2026, no P5: a service
+request is not less important than a P4 incident, and the queue already sorts by time to breach, priority only breaks ties).*
+Urgency is said with the Due date. The triage form, the raise form for someone else and the Type pencil draw Impact and Urgency
+only for a type that has a priority (`ticket_types.takes_priority`: not a service request; a major incident is P1 and does not
+ask); `triage_ticket` takes them as optional, ignores them for a service request and refuses any other type without them
+("Choose the impact and urgency"). The Triage box of a service request shows Type, Category and Kind of request, with no
+priority pencil, and the header's priority chip is not shown. Retyping a service request to an incident or a problem asks for
+impact and urgency in the same form (refused without them; a major incident needs none); retyping to a service request clears
+them, with a `priority_changed` event, and works the deadlines out again from the kind of request. A request type's defaults are
+team and category only (self-triage needs those two, and so does a mailbox action type); the default impact and urgency columns,
+and a sub-request template's impact and urgency, are dropped. The queue shows a dash in the Priority column for a service
+request and sorts it after every priority; the SLA, times and backlog reports list service requests on their own line
+("Service requests") and say that figures by priority cover incidents, major incidents and problems. A migration cleared the
+impact, urgency and priority of open service requests (an event each; stored deadlines unchanged) and left resolved and closed
+ones as they were.
+
+*Problems: a Next review date (#424, tracker #419; owner decisions 2 and 3 Dec 2026).* A problem is an investigation, so
+no one can promise when the cause is found; what goes wrong is problems being forgotten. A problem therefore keeps impact x
+urgency -> priority (queue order) and its first-response target, and has **no resolution target**: it has a **Next review**
+date (`Ticket.next_review_on`) that the agent chooses at each review, and its resolution deadline (`resolution_due_at`) is the
+end of that day in the default time zone (`default_time_zone`), so the queue sort and the stored deadline work as for a Due
+date. The date is set when a ticket becomes a problem (triage or retype) to today + the setting `problem_review_days`
+(placeholder 14); retyping away clears it (an event) and the new type's own targets apply. **Record a review**
+(`app/problem_reviews.py`, an action chip and card on the ticket page for agents who work an open, triaged problem) takes a
+required internal note and the next date, prefilled with today + `problem_review_days` and changeable, after today and at most
+`problem_review_max_days` (placeholder 90) ahead; it saves the note, a `problem_reviewed` event (from and to dates) and an audit
+entry, and works the deadline out again. A pause (Awaiting user, Scheduled) does not move the date, as for a Due date: the
+chip says Paused and the date stays. The queue chip reads "Review in 3d", "Review due today" (amber from one day before, the
+same rule as a Due date's, `sla.REVIEW_LEAD_DAYS`) or "Review overdue 2d" (red); the Service level box shows the Next review
+and the last review (who, when). A reopened problem whose date has passed gets a new one. Reports: the SLA compliance report
+leaves problems out of its resolution figures ("Left out: problems (measured by review dates)"; their first response still
+counts); the Incidents per Problem report adds Next review and Review overdue for each open problem and a count of overdue
+reviews. The migration gives every open problem a review 14 days out, with an event, and its deadline from it.
+
 **Priority queue.** Agents' queue sorts by time to breach, then priority,
 with a countdown that turns amber when at risk and red when breached.
 Untriaged tickets pin to the top.
@@ -616,7 +666,7 @@ Untriaged tickets pin to the top.
 `agents_only` now, `portal_only` later. The portal and outbound mail read
 through a single function that returns only public entries, with tests that
 agent-only notes never reach either. In the agent screen a public message is
-sent with an **Email user** button (not "Reply"), which is unavailable until the
+sent with a **Reply to user** button (named Email user until 15 Dec 2026, #530), which is unavailable until the
 ticket is triaged, and an **Add note** button records an internal note at any
 time. When the requester replies by email (including to the automatic "your
 ticket is open" message) the reply is added to the ticket as an inbound message
@@ -628,7 +678,9 @@ notes and events (created, triaged, assigned, re-assigned, unassigned, category
 or priority changed, status changed, escalated, split, linked), each with who
 and when. Today events sit in a separate History table.
 
-*Channel and files (9 Nov 2026, #201):* every message records its channel (email, portal, teams, agent for what is typed in the console, system for an automatic notice); an agent's reply records where it went, and the timeline's kind chip says so ("Teams message from requester", "Email to requester"). Agents attach files to an Email user message (held with the preview, limited by the stored-file rules, the inbound count and one email's size) and to an internal note (agents only). A Teams reply carries a line pointing to the portal instead of the file. Details in `docs/build-plan.md`, decisions of 9 Nov 2026.
+*Channel and files (9 Nov 2026, #201):* every message records its channel (email, portal, teams, agent for what is typed in the console, system for an automatic notice); an agent's reply records where it went, and the timeline's kind chip says so ("Teams message from requester", "Email to requester"). Agents attach files to a Reply to user message (held with the preview, limited by the stored-file rules, the inbound count and one email's size) and to an internal note (agents only). A Teams reply carries a line pointing to the portal instead of the file. Details in `docs/build-plan.md`, decisions of 9 Nov 2026.
+
+**Changing the end user (#279).** An agent who works a ticket can change who it is for (`app/requester_change.py`): the new person is chosen from the directory (a chevron by the End user's name opens a picker) or an outside address is typed in, the old one is offered as a follower (ticked by default), the change is a ticket event and an audit entry, the new requester is emailed only when ticked (editable template `requester_changed`), and a request waiting for approval cannot be given to one of its approvers. What the new requester sees is whatever any requester sees. The choices are in the decisions log of `docs/build-plan.md`.
 
 **Followers.** Requesters and agents can add followers by email. Followers
 are CC'd on public messages and see the ticket under "Following" in the
@@ -750,6 +802,16 @@ the mail in phase 3). The original's own SLA clock is untouched by its derived s
 the usual pause while it is Awaiting user. A part's agents see the original's public messages even
 if they cannot open the original, because it is the requester's one conversation.
 
+**Merging duplicates (#381, 30 Nov 2026).** An agent merges two or more tickets that are the same issue, from the queue (tick them, Merge
+selected tickets, choose the survivor, check the preview, Confirm) or from a ticket (Merge into... and a number), also before triage. The survivor
+gains the others' messages (moved, tagged "From INC-8", in true time order), files and followers; the merged tickets close as "Merged into INC-8",
+read-only, their numbers and links still working and replies to them going to the survivor; their requesters become followers of the survivor
+(a tick on the merge page) and are emailed once (setting `merge_email_enabled`, template `merge_notice`). Refused: into itself, a finished
+ticket, a Major incident or Problem with linked tickets, a ticket in a split (except that a plain ticket may be merged into a part, which
+is then the one kept), a ticket at the MSP or waiting for approval, a ticket the agent
+cannot work. A merged ticket counts as neither met nor breached in the SLA reports. No unmerge. Rules: `app/merging.py`; decisions in
+`docs/build-plan.md`.
+
 **Status of the original while it has sub-tickets.** It is derived, so agents do
 not set it by hand: if every sub-ticket has the same status, the original takes
 it; if exactly one sub-ticket is still unfinished, the original takes that one's
@@ -809,17 +871,17 @@ on/off switch (off hides it from the form; tickets keep it). The raise form (`/p
 ticket a Service Request (`SR-`) and records `request_type_id` and a `request_type` event. Agents
 raising for someone else can pick one too. The agent page shows the request and its approvers; the
 requester sees the request name only. Sub-tickets from a split do not inherit the request type.
-*Request type defaults (#133, built 4 Nov 2026):* a request type can carry a default team, category, impact and urgency
-(Admin > Request types, checked like triage: an active category that belongs to the team). A request raised in the portal for
-a type with all four set triages itself at creation, through the real triage function with the system as the actor: it becomes
-a Service Request in that category and team with that priority, the SLA starts, and approvals start as for an agent's triage
+*Request type defaults (#133, built 4 Nov 2026; impact and urgency removed in #423):* a request type can carry a default team and
+category (Admin > Request types, checked like triage: an active category that belongs to the team). A request raised in the portal for
+a type with both set triages itself at creation, through the real triage function with the system as the actor: it becomes
+a Service Request in that category and team (no priority), the SLA starts from its kind of request, and approvals start as for an agent's triage
 (Awaiting approval with an approval group, otherwise Open and unassigned in the team queue). A type with incomplete defaults,
 and every email- or Teams-raised ticket, still goes to New for an agent. The triaged event says "triaged automatically from
-request type X" and the audit log has an entry. When an agent picks a kind of request on the triage form its defaults are
+request type X" and the audit log has an entry. When an agent picks a kind of request on the triage form its default category is
 prefilled and can be changed.
 *Form questions (#118 part 1, built 4 Nov 2026):* an admin can add questions to a request type (short text, pick list, yes/no, date; each optionally required, in an order they set, switched off rather than deleted once answered). The requester answers them on the portal raise form and the required ones must be filled in; for an email or Teams request an agent fills them in on the triage form when picking the kind of request, and triage will not complete while a required one is missing. A portal request self-triages only when its required answers are present. Answers show on the ticket for agents and in the portal for the requester; agents who work the ticket can change them (a ticket event and an audit entry), which marks the ticket's answers as changed without changing anything else. Sub-request templates that use the answers are part 2 (#118).
 
-*Sub-request templates (#118 part 2, built 4 Nov 2026):* a request type can carry templates that make sub-requests automatically (New starter: laptop, phone, account). Each template names the team and category, optionally a kind of request, impact, urgency and an agent (or the parent's assignee), a subject using the answers (`Laptop for {Name}`) and how many days before the parent's Required by it is due. A template can have conditions on the form answers, in groups (every condition in a group, and any group; none means always) using equals, not equals, is one of and is answered. They are made through the splitting machinery, so the derived status, the shared thread and "resolve the original when every part is done" are unchanged: once approval passes, or at triage when the type needs no approval (an automatic portal triage makes everything the rules produce; an agent sees the list ticked and can untick or add to it). The parent's approval covers them unless the sub-request's own kind of request is set to need its own. One admin setting caps the sub-tickets on a ticket, whether split by hand or made automatically. Changing the answers later changes nothing; agents are shown a note.
+*Sub-request templates (#118 part 2, built 4 Nov 2026):* a request type can carry templates that make sub-requests automatically (New starter: laptop, phone, account). Each template names the team and category, optionally a kind of request and an agent (or the parent's assignee), a subject using the answers (`Laptop for {Name}`) and how many days before the parent's Required by it is due. A template can have conditions on the form answers, in groups (every condition in a group, and any group; none means always) using equals, not equals, is one of and is answered. They are made through the splitting machinery, so the derived status, the shared thread and "resolve the original when every part is done" are unchanged: once approval passes, or at triage when the type needs no approval (an automatic portal triage makes everything the rules produce; an agent sees the list ticked and can untick or add to it). The parent's approval covers them unless the sub-request's own kind of request is set to need its own. One admin setting caps the sub-tickets on a ticket, whether split by hand or made automatically. Changing the answers later changes nothing; agents are shown a note.
 *Built in 1H-ii (14 Oct 2026, decisions confirmed that day):*
 - **A new status, Awaiting approval.** Reached only through triage; it is the one place the plan's
   status list grew. While in it the ticket cannot be moved by hand by anyone (no status buttons;
@@ -847,6 +909,7 @@ prefilled and can be changed.
   days). The email that carries it comes with phase 3; the link, its page and the token are built.
   It is internet-facing, so it belongs with the public routers when `APP_ROLE` splits them.
 - **A super admin can waive** a pending approval (an approver has left); agents cannot.
+- **Approval groups pause the SLA (#421, owner decision 3 Dec 2026, tracker #419).** Each group has a **Waiting for this group pauses the SLA** switch (`ApprovalGroup.pauses_sla`, on by default; turn it off for groups of IT staff), copied onto each approval when its round starts (`TicketApproval.pauses_sla`), so editing the group never changes a request already waiting. Awaiting approval stops the SLA clock when the pending approval has it on (`ticket_types.pauses_sla_for`; with no round yet, the group's own switch); the end of the wait pushes both deadlines out like Awaiting user, and Awaiting approval into Awaiting user is one pause. An IT manager's informal sign-off for an agent's own work is not this status. The chip and Service level box read "Paused · awaiting approval"; the reports leave the time out of resolution times.
 - **Approval groups (decided 21 and 22 Oct 2026; built in 4C-1).** Approvals go to **approval groups** (Admin > Approval groups:
   create, rename, add and remove members by email, all audited). A request type points at one group and carries one percentage a
   super admin sets: **pass %** (1 to 100; there is no fail %). The voters are the group's members when the approval starts, minus the requester, and
@@ -953,7 +1016,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   attachments kept per mail (20) and Cc followers made per mail (10) sit next to the automatic email cap under Admin > Settings; the
   Bicep no longer passes them. Mail set aside as `ignored_flood` is shown on Admin > Mail intake. They are counts of 1 to 1000
   (no "off" for the per-sender limit).
-- **Acknowledgement and queue** (decided 22 Oct 2026; acknowledgement built as 4B-3). A ticket that arrives by email from a person gets one automatic receipt: "Your issue has been logged as INC-1042 with IT. We'll be in touch." (admin-editable template `acknowledgement`). It is content-free: the reference and that line only, no queue position (positions mislead because a higher priority jumps the queue) and no priority or target time (an emailed ticket has none until triage). It is a deliberate exception to "requester email is hidden until triaged", it counts toward the per-ticket cap on automatic emails, and it is never sent for automatic mail, bounces, our own mail, a flood or a never-follow address. *Open idea:* an
+- **Acknowledgement and queue** (decided 22 Oct 2026; acknowledgement built as 4B-3). A ticket that arrives by email from a person gets one automatic receipt: "This issue has been logged as INC-1042 with IT. We'll be in touch." (admin-editable template `acknowledgement`). It is content-free: the reference and that line only, no queue position (positions mislead because a higher priority jumps the queue) and no priority or target time (an emailed ticket has none until triage). It is a deliberate exception to "requester email is hidden until triaged", it counts toward the per-ticket cap on automatic emails, and it is never sent for automatic mail, bounces, our own mail, a flood or a never-follow address. *Open idea:* an
   indication of how busy the team is. The agent-side priority queue (P1 to P4, SLA deadline) is unchanged. *Planned, not built, design
   to be agreed:* service requests get an optional **"Required by"** date on the request form, feeding queue order and the SLA target.
 - *Outbound mail, built in 3D (20 Oct 2026):* `app/outbox.py` queues an `OutboundEmail` row in the same
@@ -1042,7 +1105,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
   automatically; an agent can still send them by hand.
 - At 18:00 daily, every ticket due to breach before the next business
   morning (08:00, Monday to Friday, UK bank holidays excluded) goes to the
-  MSP, unless the assigned agent has put it on hold. A hold lasts until the
+  MSP (a problem's Next review date is IT's own check and never counts, only its first response; the email says "next review <day>"), unless the assigned agent has put it on hold. A hold lasts until the
   agent releases it. *Built (5E, #151):* UK bank holidays come from gov.uk (job `bank-holidays`, every six hours, cached in the database, region an admin setting; the typed list stays for extra closure days), and the assignee gets a bell entry (in app and Teams) `msp_handoff_warn_minutes` before the handoff for each ticket that would go (Hold cancels) and another when the job sends it. *Built (5A):* the hour (18), the business morning (8) and the bank holidays are admin settings and
   the time is in the organisation time zone. The job (`msp-handoff` in the recurring jobs table, every 5 minutes) works
   from the tickets: open (Open or In progress, triaged), in an included team, not held, not a split
@@ -1181,7 +1244,7 @@ A template is plain text with `{placeholders}` from a fixed list per email; the 
 - *Teams bot, foundation (8A, built 9 Nov 2026):* the public app's `POST /api/teams/messages` (`TEAMS_BOT_ENABLED`, off by default) receives Bot Connector activities after `app/teams_bot_auth.py` has checked the token as the Bot Framework documents (signing keys from the OpenID metadata at login.botframework.com, issuer, audience = the bot's application id, expiry, the `serviceUrl` claim, the `msteams` endorsement) and the activity's tenant is ours; there is no Bot Framework SDK, only a small httpx client (`app/bot_connector.py`). `app/teams_bot.py` dispatches by activity type to registered handlers (8B direct messages to people, 8C approval buttons as `invoke` activities, 8D intake add handlers there); `app/teams_conversations.py` keeps one conversation per person keyed by Entra object id. The Azure Bot (F0, single tenant, Teams channel) is in Bicep (`infra/modules/teams-bot.bicep`), registered either as a user-assigned managed identity (default, no secret) or as an app registration with its secret in Key Vault; the Teams app package is built by `teams-app/build_package.py`. See `docs/build-plan.md` (status and decisions, 9 Nov 2026).
 - *Teams direct messages (8B, built 9 Nov 2026, #185):* the Teams copy of a notification goes to the person as a direct message from the bot, through the same outbox, when the bot is on and they have installed the app; otherwise to the channel as an @mention when that is switched on; otherwise it is dropped (a default for the owner to confirm, in one function, `teams.route_for`). The unread delay, the person's own choices, the access check at send time, plain-text escaping and the outbox backoff are the same for both routes. The card says what happened and who did it, with an Open ticket button, and is built only in `app/bot_cards.py` (the approval buttons of 8C extend it). Inactive and anonymised people are never messaged. My settings calls the choice "Teams (direct message)" while the bot is on.
 - *Teams approvals (8C, built 9 Nov 2026, #186):* the "waiting for your approval" notification and its reminders reach an approver as a bot direct message (Teams on by default for that event, switchable in My settings) with a card showing the request type, who asked, the answers they gave and the vote needed, a comment box, Approve, Decline and a portal link. A press is an `invoke` (`adaptiveCard/action`, `Action.Execute`) on the 8A endpoint: the voter is the Entra object id of the validated activity matched through `app/identity.py` and never anything on the card; the vote goes through `approvals.record_decision` so every existing rule holds, is audited "via Teams", and the card is replaced in the response by who decided and the outcome (a stale or repeated press changes nothing and says why). See `docs/build-plan.md` for the decisions.
-- *Teams intake (8D, built 9 Nov 2026, #187):* a person who messages the bot in their personal chat raises a ticket (`source=teams`, created through `ticket_service.create_ticket` in New for triage like email, first line as the subject, the whole message as the first public message, the standard acknowledgement text as the bot's answer) or, while they have an open ticket raised in Teams, adds to it; with several open a card asks which or "a new request", and `new:` always raises a new ticket. A person with no account yet is found from the chat (the address) and matched or created as at sign-in. Files sent to the bot are stored with email's size, count and type limits; nothing is sent back as a file. An agent's "Email user" (and an automatic notice) on a Teams-raised ticket also reaches the requester in their chat, from `requester_visible_messages` only, and the email still goes. The rules mail and Teams share (never-follow, the thanks and reopen rules, cleaning, files, the hourly cap per person) are one code path (`app/intake.py`). A team's own Teams channel as an inbox is not part of this. See `docs/build-plan.md` for the decisions.
+- *Teams intake (8D, built 9 Nov 2026, #187):* a person who messages the bot in their personal chat raises a ticket (`source=teams`, created through `ticket_service.create_ticket` in New for triage like email, first line as the subject, the whole message as the first public message, the standard acknowledgement text as the bot's answer) or, while they have an open ticket raised in Teams, adds to it; with several open a card asks which or "a new request", and `new:` always raises a new ticket. A person with no account yet is found from the chat (the address) and matched or created as at sign-in. Files sent to the bot are stored with email's size, count and type limits; nothing is sent back as a file. An agent's "Reply to user" (and an automatic notice) on a Teams-raised ticket also reaches the requester in their chat, from `requester_visible_messages` only, and the email still goes. The rules mail and Teams share (never-follow, the thanks and reopen rules, cleaning, files, the hourly cap per person) are one code path (`app/intake.py`). A team's own Teams channel as an inbox is not part of this. See `docs/build-plan.md` for the decisions.
 - *Teams follow-ups (8F, built 9 Nov 2026, #193):* the owner's answers on the bot. Replies to a requester follow the channel they last used (email, portal or Teams, one rule in `app/reply_channel.py`); a person who writes in Teams gets replies there, or there and by email if they choose, and by email whenever Teams cannot be reached. The bot considers every open ticket the person requested, whatever its source, adds a message to the one open ticket with a "Not this one?" way out, asks with a paged card when there are several, takes a leading ticket reference, and holds files sent with a question until it is answered (or drops them after a day). A Teams copy waits while the person is active in the web app; a bot message Teams refuses because the app was removed falls back to the channel mention. The Teams app's privacy and terms pages are served by the app. People who install the app are matched to their account by address. See `docs/build-plan.md` for the decisions.
 - The requester hears that their ticket was picked up through the channel
   it was raised from, unless their settings say otherwise. Users and agents
@@ -1442,7 +1505,7 @@ A ticket status **Scheduled** for work planned for a day. Decided by the owner:
 
 1. **Scheduled never pauses the SLA clock.** Only Awaiting user pauses it. Moving from Awaiting user to Scheduled ends the pause.
 2. **Setting Scheduled requires a date: the Due date,** filled in when the ticket already has one. Every way of setting it asks
-   for it: the status buttons (and reopening to Scheduled by hand), and the status dropdown on Email user and Add note (and its
+   for it: the status buttons (and reopening to Scheduled by hand), and the status dropdown on Reply to user and Add note (and its
    preview, which carries the date to the send). Typing a different date moves Due and needs a reason like any move; a date already
    in the past is refused. `set_status` itself refuses Scheduled on a ticket without a Due date, except for a split original whose
    status follows its parts. Only agents set Scheduled; the system never does.
@@ -1455,6 +1518,15 @@ A ticket status **Scheduled** for work planned for a day. Decided by the owner:
 4. Replies follow the With supplier pattern: a requester or follower reply on a Scheduled ticket changes no status and notifies the
    assigned agent. Emailing the requester also leaves it Scheduled. It is never chased (only Awaiting user is).
 5. Wording is the plain label "scheduled". A split original takes Scheduled from its parts by the same rule as every status.
+6. **Ticket types (#372, owner decision 30 Nov 2026).** Rules 1 to 3 are for a **service request**. Only a service request has a
+   Due date, a Required by date and a kind of request (`app/ticket_types.py`); the backend refuses a Due date on any other
+   type and a retype away from service request clears Due and Required by, each with a ticket event. An **incident, major
+   incident or problem** may be Scheduled too: it asks for a **Scheduled for** date and a reason (`Ticket.scheduled_for`,
+   `scheduled_reason`; the form's date box is the same one, relabelled), never an SLA target, cleared when the ticket leaves
+   Scheduled. The `scheduled-due` job wakes it on that date, and **its SLA clock is paused while it is Scheduled**, exactly as in
+   Awaiting user (`ticket_types.pauses_sla`, `sla.on_status_change`): the deadline moves out by the time spent Scheduled, from the
+   reopen restart (#355) when there was one. The reports leave that time out as they do Awaiting user time (the stored paused time).
+   The Service level card says "Paused · scheduled for 5 Dec 2026". Type labels are one mapping (`TicketType.label`).
 
 ## To-do lists and request checklists (SRP-3, planned, not built)
 

@@ -5,12 +5,14 @@ This decides only what to DRAW. Whether a person may really do an action is deci
 app/permissions.py and each service's own check, which the route runs again when the form is posted); the page passes the
 answers in as plain booleans so the rules for the row can be read, and tested, in one place:
 
-- Email user (only once triaged) and Add note come first.
+- Reply to user (only once triaged) and Add note come first.
 - An untriaged ticket offers Triage in place of Re-assign and Escalate; a triaged one offers Re-assign and Escalate.
 - A ticket at the MSP offers Take back in place of Send to MSP.
 - Link and Split only when the agent may do them.
+- Record a review (#424) on a triaged, unfinished problem the agent works, after Link and Split.
+- Set up mailbox change (#364) after them, on a triaged Service Request with no live mailbox change (`agent_mailbox.card_offered`).
 - Resolve is the one primary button; once the ticket is resolved it is Reopen (or Reclose).
-- Backdate and Close sit under the small more button.
+- Backdate, Merge into... (#381) and Close sit under the small more button.
 - A ticket whose scheduled mailbox change failed for good (#307) offers Try again, Done by hand and (only after a failed start)
   Cancel change, right after the composers, to whoever can work it.
 
@@ -31,7 +33,7 @@ class Chip:
 
 @dataclass
 class Chips:
-    row: list[Chip] = field(default_factory=list)  # left to right, Email user and Add note first
+    row: list[Chip] = field(default_factory=list)  # left to right, Reply to user and Add note first
     primary: Optional[Chip] = None  # Resolve, Reopen or Reclose (Triage is the primary chip of an untriaged ticket)
     more: list[Chip] = field(default_factory=list)  # under the small more button
 
@@ -46,7 +48,7 @@ class Chips:
 # The card's heading and the name the presence strip shows while it is open ("Bob is re-assigning"). The composers (email,
 # note) have no name: they only count once something is typed (app/static/ticket-presence.js).
 CARDS: dict[str, tuple[str, str]] = {
-    "email": ("Email the requester", ""),
+    "email": ("Reply to the requester", ""),
     "note": ("Add a note", ""),
     "triage": ("Triage", "triaging it"),
     "assign": ("Assign without triaging", "assigning"),
@@ -54,9 +56,10 @@ CARDS: dict[str, tuple[str, str]] = {
     "escalate": ("Escalate", "escalating"),
     "msp": ("Send to the MSP", "sending to the MSP"),
     "takeback": ("Take back from the MSP", "taking it back from the MSP"),
-    "link": ("Link under a Major Incident or Problem", "linking it"),
+    "link": ("Link under a major incident or problem", "linking it"),
     "split": ("Split ticket", "splitting it"),
     "backdate": ("Backdate (log after the fact)", "backdating it"),
+    "merge": ("Merge into another ticket", "merging it"),
     "close": ("Close", "closing it"),
     "resolve": ("Resolve", "resolving"),
     "reopen": ("Reopen", "reopening"),
@@ -65,6 +68,13 @@ CARDS: dict[str, tuple[str, str]] = {
     "mbx_retry": ("Try the mailbox change again", "retrying the mailbox change"),
     "mbx_done": ("Mailbox change done by hand", "settling the mailbox change by hand"),
     "mbx_cancel": ("Cancel the mailbox change", "cancelling the mailbox change"),
+    # An agent ends a change that is on, or drops one that has not started (#517)
+    "mbx_stop": ("Stop the mailbox change now", "stopping the mailbox change"),
+    "mbx_drop": ("Cancel the scheduled mailbox change", "cancelling the scheduled mailbox change"),
+    # Setting one up for a request that arrived by email or Teams (app/agent_mailbox.py, #364)
+    "mailbox": ("Set up mailbox change", "setting up a mailbox change"),
+    # A problem's Next review (app/problem_reviews.py, #424)
+    "review": ("Record a review", "recording a review"),
 }
 
 
@@ -88,11 +98,16 @@ def action_chips(
     can_reclose: bool,
     can_close: bool,
     can_backdate: bool,
+    can_merge: bool = False,  # an open ticket the agent works that has not been merged (#381); the card says if it cannot be merged
     mailbox_phase: Optional[str] = None,  # "start" or "removal" when a scheduled mailbox change on this ticket failed for good
+    can_mailbox: bool = False,  # a triaged Service Request with no live mailbox change (app/agent_mailbox.py card_offered)
+    can_review: bool = False,  # a triaged, unfinished problem (app/problem_reviews.py review_offered)
+    mailbox_can_stop: bool = False,  # a mailbox change on this ticket is on (#517)
+    mailbox_can_drop: bool = False,  # a mailbox change on this ticket is scheduled and has not started (#517)
 ) -> Chips:
     chips = Chips()
     if can_work and triaged:  # email to the requester is unavailable before triage (app/messages.py)
-        chips.row.append(Chip("email", "Email user"))
+        chips.row.append(Chip("email", "Reply to user"))
     if can_note:
         chips.row.append(Chip("note", "Add note"))
     if can_work and mailbox_phase:
@@ -102,6 +117,10 @@ def action_chips(
         chips.row.append(Chip("mbx_done", "Done by hand"))
         if mailbox_phase == "start":
             chips.row.append(Chip("mbx_cancel", "Cancel change"))
+    if can_work and mailbox_can_stop:
+        chips.row.append(Chip("mbx_stop", "Stop mailbox change"))
+    if can_work and mailbox_can_drop:
+        chips.row.append(Chip("mbx_drop", "Cancel mailbox change"))
     if not can_work:
         if can_triage:
             # Any agent can triage an untriaged ticket they can see (visibility.may_triage), without working it.
@@ -130,6 +149,10 @@ def action_chips(
         chips.row.append(Chip("link", "Link"))
     if can_split:
         chips.row.append(Chip("split", "Split"))
+    if can_review:
+        chips.row.append(Chip("review", "Record a review"))
+    if can_mailbox:
+        chips.row.append(Chip("mailbox", "Set up mailbox change"))
 
     if triaged_actions and can_resolve:
         chips.primary = Chip("resolve", "Resolve", primary=True)
@@ -142,6 +165,8 @@ def action_chips(
 
     if can_backdate:
         chips.more.append(Chip("backdate", "Backdate"))
+    if can_merge:
+        chips.more.append(Chip("merge", "Merge into..."))
     if triaged_actions and can_close:
         chips.more.append(Chip("close", "Close"))
     return chips

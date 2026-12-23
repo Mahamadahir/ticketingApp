@@ -201,7 +201,7 @@ def test_an_unconfirmed_draft_expires_and_its_files_are_queued_for_deletion(clie
 
 
 def test_the_expiry_is_a_recurring_job():
-    assert [j for j in scheduled_jobs.SCHEDULED_JOBS if j.name == "reply-files"][0].run is reply_files.expire
+    assert [j for j in scheduled_jobs.SCHEDULED_JOBS if j.name == "reply-files"][0].run.__wrapped__ is reply_files.expire
 
 
 def test_a_blob_another_holder_uses_is_not_queued_for_deletion(client, db_session, storage):
@@ -242,11 +242,11 @@ def test_confirming_attaches_the_files_to_the_message_and_the_email_carries_them
     assert all(f.uploaded_by_id is not None and storage.exists(f.blob_key) for f in files)
     assert held(db_session) == [] and db_session.exec(select(PendingBlobDelete)).all() == []  # in use now, so they stay
     row = db_session.exec(select(OutboundEmail).where(OutboundEmail.kind == outbox.REPLY)).one()
-    assert row.attachment_ids == ",".join(str(f.id) for f in files)
+    assert row.attachment_ids == [f.id for f in files]
 
     built = mail.build_message_mail(db_session, row)
     assert [(n, t, d) for n, t, d in built.files] == [("quote.pdf", "application/pdf", PDF), ("jam.png", "image/png", PNG)]
-    assert built.body.endswith("\n\nPlease see the attached") and "could NOT" not in built.body
+    assert "\n\nPlease see the attached" in built.body and "could NOT" not in built.body
 
     sent = {}
     monkeypatch.setattr(mail.graph_client, "send_mail", lambda *a, **k: sent.update(args=a, kwargs=k))
@@ -378,7 +378,7 @@ def test_the_requester_sees_and_downloads_the_files_of_an_email_in_the_portal(cl
 
     login_as(client, "walkin@example.com", "Walk In")
     page = client.get(f"/portal/{ticket.number}").text
-    assert f'<a href="/attachments/{file.id}">quote.pdf</a>' in page
+    assert f'<a href="/attachments/{file.id}" hx-boost="false" target="_blank" rel="noopener">quote.pdf</a>' in page  # a PDF opens in a tab (#511)
     assert client.get(f"/attachments/{file.id}", follow_redirects=False).status_code == 200
 
 
@@ -390,7 +390,7 @@ def test_the_agent_page_lists_the_files_of_an_email(client, db_session, storage)
     confirm(client, ticket, preview_with(client, ticket, ("quote.pdf", PDF)).text)
     page = client.get(f"/tickets/{ticket.number}").text
     file = db_session.exec(select(Attachment)).one()
-    assert f'href="/attachments/{file.id}">quote.pdf' in page
+    assert f'href="/attachments/{file.id}" hx-boost="false" target="_blank" rel="noopener">quote.pdf' in page
 
 
 # ---- Teams replies ------------------------------------------------------------------------------------------
@@ -417,11 +417,10 @@ def test_a_teams_reply_with_files_says_so_and_points_to_the_portal_and_the_bot_s
     assert sent.deliver(db_session) == (1, 0)
     [delivery] = sent.direct
     assert delivery.card is None
-    assert delivery.text.endswith(f"\n\n1 file attached: open it in the portal: https://tickets.example.org/portal/{ticket.number}")
-    assert "quote.pdf" not in delivery.text  # not even the name: the bot sends words only
+    assert delivery.text.endswith(f"\n\nFiles: quote\\.pdf. [Open it in the portal](https://tickets.example.org/portal/{ticket.number})")
 
 
-def test_two_files_are_counted_and_no_link_still_says_where_to_look(public, db_session, ann, dev_mail, storage, monkeypatch):
+def test_two_files_are_named_and_no_link_still_says_where_to_look(public, db_session, ann, dev_mail, storage, monkeypatch):
     say(public, "Printer is jammed")
     ticket = triaged(db_session, tickets(db_session)[0])
     messages.email_requester(
@@ -431,7 +430,19 @@ def test_two_files_are_counted_and_no_link_still_says_where_to_look(public, db_s
     monkeypatch.setattr(settings, "public_base_url", "")
     sent = Sent()
     sent.deliver(db_session)
-    assert sent.direct[0].text.endswith("\n\n2 files attached: open it in the portal.")
+    assert sent.direct[0].text.endswith("\n\nFiles: a\\.pdf, b\\.pdf. Open them in the portal.")
+
+
+def test_seven_files_list_five_names_then_and_n_more(public, db_session, ann, dev_mail, storage):
+    say(public, "Printer is jammed")
+    ticket = triaged(db_session, tickets(db_session)[0])
+    files = [NewFile(f"f{i}.pdf", PDF + str(i).encode()) for i in range(7)]
+    messages.email_requester(db_session, ticket, an_agent(db_session), "Seven files", files=files, storage=storage)
+    db_session.commit()
+    sent = Sent()
+    sent.deliver(db_session)
+    assert "Files: f0\\.pdf, f1\\.pdf, f2\\.pdf, f3\\.pdf, f4\\.pdf and 2 more. [Open them in the portal](https://" in sent.direct[0].text
+    assert "f5.pdf" not in sent.direct[0].text
 
 
 def test_a_teams_reply_without_files_has_no_file_line(public, db_session, ann, dev_mail):
@@ -441,7 +452,7 @@ def test_a_teams_reply_without_files_has_no_file_line(public, db_session, ann, d
     db_session.commit()
     sent = Sent()
     sent.deliver(db_session)
-    assert "attached" not in sent.direct[0].text and sent.direct[0].text.endswith(f"Open in the portal: https://tickets.example.org/portal/{ticket.number}")
+    assert "attached" not in sent.direct[0].text and sent.direct[0].text.endswith(f"[Open in the portal](https://tickets.example.org/portal/{ticket.number})")
 
 
 def test_when_the_person_chose_teams_and_email_the_email_copy_carries_the_file(public, db_session, ann, dev_mail, storage):
@@ -455,7 +466,7 @@ def test_when_the_person_chose_teams_and_email_the_email_copy_carries_the_file(p
 
     [email] = db_session.exec(select(OutboundEmail)).all()
     file = db_session.exec(select(Attachment).where(Attachment.message_id == message.id)).one()
-    assert email.attachment_ids == str(file.id) and len(db_session.exec(select(TeamsPost)).all()) == 1
+    assert email.attachment_ids == [file.id] and len(db_session.exec(select(TeamsPost)).all()) == 1
     assert [name for name, _, _ in mail.build_message_mail(db_session, email).files] == ["quote.pdf"]
 
 

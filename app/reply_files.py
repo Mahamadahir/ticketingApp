@@ -25,7 +25,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.attachments import AttachmentRejected, NewFile, check_file, clean_filename, keys_in_use, store_blob
+from app.attachments import AttachmentRejected, NewFile, check_file, chosen_name, clean_filename, keys_in_use, store_blob
 from app.config import settings
 from app.models import PendingBlobDelete, ReplyHeldFile, Ticket, User
 from app.msp import GRAPH_INLINE_LIMIT_MB  # what Graph takes in one send with the files inline
@@ -41,12 +41,19 @@ class FilesRefused(ValueError):
     """The files cannot be attached; the message says why and is safe to show."""
 
 
-def read_uploads(session: Session, uploads: list, *, email: bool = False, requester: bool = False) -> list[NewFile]:
+def read_uploads(
+    session: Session, uploads: list, names: Optional[list[str]] = None, *, email: bool = False, requester: bool = False,
+) -> list[NewFile]:
     """The files of a form (starlette UploadFile objects), checked by the rules of every stored file. A file input left empty
     sends one nameless part, which is not a file. With `email` the total must also fit one email, and is refused from the
     sizes the form announced before any file is read into memory. With `requester` (a requester's reply or new request on the
-    portal) the total must also fit `requester_upload_total_mb`, checked the same two ways. Raises FilesRefused naming the file and why."""
+    portal) the total must also fit `requester_upload_total_mb`, checked the same two ways. Raises FilesRefused naming the file and why.
+    `names` are the names the attach control sent (`file_names`, #506), one per file in order: each is cleaned by
+    `attachments.chosen_name` (the extension stays, a blank or unusable one means the file's own). A list that does not match the
+    files in number is ignored, so a stale or forged one can never rename the wrong file."""
     uploads = [u for u in uploads if getattr(u, "filename", None)]
+    if names is None or len(names) != len(uploads):
+        names = [None] * len(uploads)
     most = count_setting(session, INBOUND_MAX_ATTACHMENTS)
     if len(uploads) > most:
         raise FilesRefused(f"Attach at most {most} files to one message.")
@@ -55,13 +62,14 @@ def read_uploads(session: Session, uploads: list, *, email: bool = False, reques
     if requester:
         check_requester_total(session, [u.size or 0 for u in uploads])
     files = []
-    for upload in uploads:
+    for upload, requested in zip(uploads, names):
         data = upload.file.read(settings.attachment_max_bytes + 1)  # one byte over is enough to refuse it, and bounds the memory
+        name = chosen_name(upload.filename, requested) if requested is not None else upload.filename  # the name the person sees
         try:
-            check_file(upload.filename, data)
+            check_file(name, data)
         except AttachmentRejected as error:
-            raise FilesRefused(f"{upload.filename}: {error}")
-        files.append(NewFile(upload.filename, data))
+            raise FilesRefused(f"{name}: {error}")
+        files.append(NewFile(name, data))
     if email:
         check_email_size(session, [len(item.data) for item in files])
     if requester:
@@ -69,10 +77,10 @@ def read_uploads(session: Session, uploads: list, *, email: bool = False, reques
     return files
 
 
-def read_requester_uploads(session: Session, uploads: list) -> list[NewFile]:
+def read_requester_uploads(session: Session, uploads: list, names: Optional[list[str]] = None) -> list[NewFile]:
     """The one way a requester's files are read on the portal (a reply, or a new request): every rule of `read_uploads` and
     the total-size limit."""
-    return read_uploads(session, uploads, requester=True)
+    return read_uploads(session, uploads, names, requester=True)
 
 
 def check_requester_total(session: Session, sizes: list[int]) -> None:

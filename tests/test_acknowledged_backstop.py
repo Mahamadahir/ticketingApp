@@ -104,8 +104,7 @@ def test_an_acknowledged_ticket_shows_the_chip_and_what_happens_next_and_an_unac
 
     page = client.get(f"/tickets/{acked.number}").text
     assert page.count("Acknowledged by reaction") == 1  # the header chip
-    assert re.search(r'<li><span>Acknowledged</span><span class="chip t-blue">By reaction · (today|0 days)</span></li>', page)  # the Service level row
-    assert '<p class="note">Chases stopped. Auto-resolves in 14 days' in page
+    assert re.search(r'<dt>Acknowledged</dt>\s*<dd><span class="chip t-blue">By reaction · (today|0 days)</span><small class="tp-sla-sub">Chases stopped. Auto-resolves in 14 days', page)  # the Service level row
     assert re.search(r'chip t-blue"[^>]*>Acknowledged by reaction · (today|0 days)<', page)
     assert "Chases stopped. Auto-resolves in 14 days if there is no reply." in page
     assert "Acknowledged by reaction" not in client.get(f"/tickets/{quiet.number}").text

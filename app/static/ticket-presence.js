@@ -45,11 +45,41 @@
   }
 
   // Leaving the page clears the row at once. sendBeacon is a POST that survives the page going away.
-  window.addEventListener("pagehide", function () {
-    var strip = document.getElementById("presence");
-    var leave = strip && strip.getAttribute("data-leave");
+  // The address to check out at is remembered while the strip is on the page, because on Back or Forward htmx may already have swapped
+  // the saved page in (and the strip with it) by the time anything here runs.
+  var leaveAt = "";
+  function beacon(leave) {
     if (leave && navigator.sendBeacon) { navigator.sendBeacon(leave); }
+  }
+  function checkOut() {
+    var strip = document.getElementById("presence");
+    var leave = (strip && strip.getAttribute("data-leave")) || leaveAt;
+    leaveAt = "";
+    beacon(leave);
+  }
+  // After any swap or restore: if the page that was here had a strip and this one has none (or another ticket's), it was left.
+  function noteStrip() {
+    var strip = document.getElementById("presence");
+    var now = (strip && strip.getAttribute("data-leave")) || "";
+    if (leaveAt && leaveAt !== now) { beacon(leaveAt); }
+    leaveAt = now;
+  }
+  noteStrip();
+  window.addEventListener("pagehide", checkOut);
+  // pagehide does not fire when an hx-boost link swaps the page (#410): check out when a boosted response is about to replace this
+  // one, and (the saved copy of a page coming back on Back or Forward) once it has been swapped in. The page arriving checks in by
+  // itself (its strip loads).
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    // (shouldSwap is not read: base.html turns it on for an error page, and this listener may run first.)
+    var xhr = event.detail && event.detail.xhr;
+    if (event.detail && event.detail.boosted && xhr && (xhr.status < 400 || /text\/html/.test(xhr.getResponseHeader("Content-Type") || ""))) { checkOut(); }
   });
+  // Only a boosted navigation changes the page; a card, box or presence swap never takes the strip away.
+  document.addEventListener("htmx:afterSettle", function (event) {
+    var config = event.detail && event.detail.requestConfig;
+    if (config && config.boosted) { noteStrip(); }
+  });
+  document.addEventListener("htmx:historyRestore", noteStrip);
   // Coming back from the back/forward cache: the page was not reloaded, so say so.
   window.addEventListener("pageshow", function (event) { if (event.persisted) { checkInNow(); } });
   // A change of what they are doing shows sooner than the next interval: focus moving into the composer, a panel opening or closing.

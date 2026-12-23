@@ -1,15 +1,22 @@
 {% extends "base.html" %}
 {% block title %}Admin: Approval groups{% endblock %}
 {% block content %}
+{% from "_page_macros.html" import page_head, page_help %}
+{% from "_people_picker.html" import people_picker %}
 {# Admin > Approval groups (9K): the list beside the panel of the group chosen (?group=<id>) or the new-group panel (?new=1).
    The forms post to their existing routes with their existing field names. #}
-<header class="users-head">
-  <div class="admin-head">
-    <h1>Approval groups</h1>
-    <p>A group is the set of people who vote on a kind of request. A request type (Admin &gt; Request types) points at one group.</p>
-  </div>
-  <a class="btn btn-primary users-new" href="/admin/approval-groups?new=1">New approval group</a>
-</header>
+{% call page_head("Approval groups", "A group is the set of people who vote on a kind of request. A request type (Admin > Request types) points at one group.") %}
+  <a class="btn btn-primary" href="/admin/approval-groups?new=1">New approval group</a>
+{% endcall %}
+{% call page_help("How approval groups work") %}
+  <p>
+    Members need an account (they sign in once first); they need not be agents, managers are typical.
+    When a request is triaged, the members at that moment become its voters and the number is fixed: adding or
+    removing people later does not change a request already waiting, although someone removed can no longer answer it.
+    A super admin can waive a request that can then never be decided. The pass percentage is one setting for every group, under
+    <a href="/admin/settings?group=approvals">Settings</a>.
+  </p>
+{% endcall %}
 
 <div class="users-cols">
   <div class="users-list">
@@ -32,13 +39,6 @@
         </tbody>
       </table>
     </div>
-    <p class="note">
-      Members need an account (they sign in once first); they need not be agents, managers are typical.
-      When a request is triaged, the members at that moment become its voters and the number is fixed: adding or
-      removing people later does not change a request already waiting, although someone removed can no longer answer it.
-      A super admin can waive a request that can then never be decided. The pass percentage is one setting for every group, under
-      <a href="/admin/settings?group=approvals">Settings</a>.
-    </p>
   </div>
 
   {% if creating %}
@@ -61,7 +61,7 @@
   <aside class="card users-panel" aria-label="{{ g.name }}">
     <div class="up-person">
       <div class="up-who"><h2>{{ g.name }}</h2></div>
-      <a class="icon-btn up-close" href="/admin/approval-groups" aria-label="Close the panel">&times;</a>
+      <a class="icon-btn" href="/admin/approval-groups" aria-label="Close the panel">&times;</a>
     </div>
 
     <section class="up-section" aria-labelledby="ag-name">
@@ -82,6 +82,15 @@
       </form>
     </section>
 
+    <section class="up-section" aria-labelledby="ag-sla">
+      <h3 id="ag-sla">Service level</h3>
+      <form method="post" action="/admin/approval-groups/{{ g.id }}/pauses-sla" class="up-inline">
+        <label class="check"><input type="checkbox" name="pauses_sla" value="on"{% if g.pauses_sla %} checked{% endif %} /> Waiting for this group pauses the SLA</label>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </form>
+      <p class="note">Turn off for groups of IT staff. A request already waiting keeps the setting it started with.</p>
+    </section>
+
     <section class="up-section" aria-labelledby="ag-used">
       <h3 id="ag-used">Used by</h3>
       <p>Used by: {% for t in types %}{{ t.name }}{% if not t.is_active %} (off){% endif %}{{ ", " if not loop.last else "" }}{% else %}no request type{% endfor %}</p>
@@ -100,9 +109,11 @@
       <p class="note">No members yet.</p>
       {% endfor %}
       <form method="post" action="/admin/approval-groups/{{ g.id }}/members" class="up-inline">
-        <label class="field">Add a member (email address) <input type="email" name="email" required /></label>
+        {# The shared people picker (#497): anyone in the directory can be chosen, and an account is made for someone who has not signed in. Without scripts it is the plain email field: an existing account's address. #}
+        {{ people_picker("pp-member-" ~ g.id, "directory", "email", "Add a member (name or email address)", oid_name="member_object_id", required=True) }}
         <button type="submit" class="btn">Add</button>
       </form>
+      <script src="{{ static_url('people-picker.js') }}" defer></script>
     </section>
   </aside>
   {% endif %}

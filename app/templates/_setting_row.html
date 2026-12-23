@@ -8,7 +8,7 @@
   </div>
   <div class="setting-input">
     <input type="hidden" name="o_{{ d.key }}" value="{{ row.original }}" />
-    <div class="setting-control">
+    <div class="setting-control{{ " setting-control-number" if d.is_number else "" }}">
       {% if d.kind == "team" %}
       <select id="s-{{ d.key }}" name="v_{{ d.key }}" aria-describedby="help-{{ d.key }}{% if row.error %} err-{{ d.key }}{% endif %}">
         <option value="">None</option>

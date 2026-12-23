@@ -4,6 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from app.theme import back_to
 from app.templating import is_htmx, templates
 from sqlalchemy import func
 from sqlmodel import Session, select
@@ -135,12 +136,13 @@ def unread_count(
 
 @router.post("/read-all")
 def read_all(
+    return_to: str = Form("", max_length=512),
     user: User = Depends(signed_in),
     session: Session = Depends(get_session),
 ):
     mark_all_read(session, user)
     session.commit()
-    return RedirectResponse("/notifications", status_code=303)
+    return RedirectResponse(back_to(return_to, "/notifications"), status_code=303)  # the page it was pressed on, not page 1 (#504)
 
 
 @router.post("/{notification_id}/open")

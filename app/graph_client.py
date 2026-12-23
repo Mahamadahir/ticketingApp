@@ -11,8 +11,12 @@ GRAPH_* values in .env and flesh out the TODOs when that's ready.
 """
 
 import base64
+import html
+import re
+import threading
 import time
 from datetime import datetime, timezone
+from typing import NamedTuple, Optional
 from urllib.parse import quote
 
 import httpx
@@ -38,10 +42,116 @@ def _graph_time(moment: datetime) -> str:
     return moment.replace(microsecond=0, tzinfo=None).isoformat() + "Z"
 
 
+URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+URL_TRAILING_PUNCTUATION = ".,;:!?)]}"
+
+
+def _trim_url(url: str) -> str:
+    """Drops trailing punctuation from a URL found in prose, and a closing bracket only when it has no opening one in the URL."""
+    while url and url[-1] in URL_TRAILING_PUNCTUATION:
+        closer = url[-1]
+        opener = {")": "(", "]": "[", "}": "{"}.get(closer)
+        if opener and url.count(opener) >= url.count(closer):
+            break
+        url = url[:-1]
+    return url
+
+
+def end_with_blank_line(body: str) -> str:
+    """Exchange adds its compliance disclaimer straight after the last line, so every email ends with a blank line (not doubled)."""
+    return body.rstrip("\n") + "\n\n"
+
+
+def _keep_spaces(escaped: str, at_line_start: bool) -> str:
+    """Runs of spaces stay readable in HTML: leading spaces on a line and every space after the first in a run become &nbsp;."""
+    escaped = escaped.replace("\t", "    ")
+    if at_line_start:
+        stripped = escaped.lstrip(" ")
+        escaped = "&nbsp;" * (len(escaped) - len(stripped)) + stripped
+    return re.sub(r" {2,}", lambda run: " " + "&nbsp;" * (len(run.group()) - 1), escaped)
+
+
+def plain_to_html(text: str) -> str:
+    """Our plain-text email as safe HTML for a reply's `comment` (Exchange puts it in an HTML body, where plain line breaks
+    collapse). Everything is escaped, each line break is a <br> (a blank line stays visible), spaces keep their shape, and only
+    http and https URLs become links. Used for replies only; fresh sends stay plain text."""
+    lines = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        parts, position = [], 0
+        for found in URL_IN_TEXT.finditer(line):
+            url = _trim_url(found.group())
+            parts.append(_keep_spaces(html.escape(line[position:found.start()]), position == 0))
+            address = html.escape(url)
+            parts.append(f'<a href="{address}">{address}</a>')
+            position = found.start() + len(url)
+        parts.append(_keep_spaces(html.escape(line[position:]), position == 0))
+        lines.append("".join(parts))
+    return "<div>" + "<br>".join(lines) + "</div>"
+
+
+class AccountDetails(NamedTuple):
+    """What the nightly Entra check reads of one person: the account switch and the job title ("" when Entra has none, None when the answer lacked the field)."""
+
+    enabled: bool
+    job_title: Optional[str]  # None: Graph did not send the field, so nothing is known (a blank title is "")
+
+
+GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+TOKEN_EARLY_SECONDS = 60
+
+
+_identity_credential = None  # one credential, which also keeps its own token cache
+_credential_lock = threading.Lock()
+_identity_lock = threading.Lock()  # guards GraphClient's cached identity token
+
+
+def managed_identity_token() -> tuple[str, float]:
+    """(token, expiry as epoch seconds) for Graph from the app's user-assigned managed identity (AZURE_CLIENT_ID). Used only
+    for directory reads (`GraphClient._directory_headers`), never for mail or anything else (#547)."""
+    from azure.identity import ManagedIdentityCredential
+
+    global _identity_credential
+    with _credential_lock:
+        if _identity_credential is None:
+            _identity_credential = ManagedIdentityCredential(client_id=settings.azure_client_id or None)
+        credential = _identity_credential
+    token = credential.get_token(GRAPH_SCOPE)
+    return token.token, float(token.expires_on)
+
+
 class GraphClient:
     def __init__(self) -> None:
         self._access_token: str | None = None
         self._token_expires_at: float = 0.0
+        self._identity_token: str | None = None
+        self._identity_expires_at: float = 0.0
+
+    def _directory_headers(self) -> dict[str, str]:
+        """The Authorization header for a directory read. The client secret when there is one (web, worker); otherwise, with
+        GRAPH_DIRECTORY_IDENTITY=managedIdentity, the managed identity's token. Only `get_user` and `search_users` call this:
+        every other call goes through `_get_access_token`, which needs the secret."""
+        if settings.graph_configured or not settings.graph_directory_by_identity:
+            return self._authorized()  # as before: the secret's token (people_directory only asks when one of the two is set up)
+        with _identity_lock:
+            if self._identity_token is None or time.time() >= self._identity_expires_at - TOKEN_EARLY_SECONDS:
+                self._identity_token, self._identity_expires_at = managed_identity_token()
+            return {"Authorization": f"Bearer {self._identity_token}"}
+
+    def _directory_get(self, url: str, params: dict, extra_headers: dict[str, str] | None = None) -> httpx.Response:
+        """GET for a directory read. A token fetched before the User.Read.All grant was made carries no roles and stays valid for
+        hours, so on a 401 or 403 in identity mode the cached token is dropped and the call is made once more with a fresh one."""
+        def attempt() -> httpx.Response:
+            return httpx.get(url, params=params, headers={**self._directory_headers(), **(extra_headers or {})}, timeout=15)
+
+        response = attempt()
+        if settings.graph_directory_by_identity and not settings.graph_configured and response.status_code in (401, 403):
+            global _identity_credential
+            with _identity_lock:
+                self._identity_token, self._identity_expires_at = None, 0.0
+            with _credential_lock:
+                _identity_credential = None  # best effort: the identity endpoint may still serve its own cached, role-less token (see infra/README.md)
+            response = attempt()
+        return response
 
     def _get_access_token(self) -> str:
         if self._access_token and time.time() < self._token_expires_at:
@@ -80,22 +190,29 @@ class GraphClient:
         return response.json().get("id")
 
     def account_enabled(self, object_id: str) -> bool | None:
-        """Whether the person's Entra account is enabled (GET /users/{oid}?$select=accountEnabled; needs
-        User.Read.All, application). None when the directory has no such user (404). Any other failure raises,
+        """Whether the person's Entra account is enabled; None when the directory has no such user (see account_details)."""
+        details = self.account_details(object_id)
+        return None if details is None else details.enabled
+
+    def account_details(self, object_id: str) -> "AccountDetails | None":
+        """Whether the person's Entra account is enabled, and their job title (GET /users/{oid}?$select=accountEnabled,jobTitle;
+        needs User.Read.All, application). None when the directory has no such user (404). Any other failure raises,
         and the nightly check then leaves that person alone (app/entra_check.py)."""
         response = httpx.get(
             f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}",
-            params={"$select": "accountEnabled"},
+            params={"$select": "accountEnabled,jobTitle"},
             headers={"Authorization": f"Bearer {self._get_access_token()}"},
             timeout=15,
         )
         if response.status_code == 404:
             return None
         response.raise_for_status()
-        value = response.json().get("accountEnabled")
+        body = response.json()
+        value = body.get("accountEnabled")
         if not isinstance(value, bool):
             raise ValueError("Graph did not say whether the account is enabled")
-        return value
+        title = body.get("jobTitle")
+        return AccountDetails(enabled=value, job_title=(title or "").strip() if "jobTitle" in body else None)
 
     def mailbox_time_zone(self, email: str) -> str | None:
         """The time zone set on the person's Outlook mailbox, as Graph names it (a Windows name such as
@@ -122,17 +239,16 @@ class GraphClient:
         term = " ".join(text.replace('"', " ").replace("\\", " ").split())[:80]
         if not term:
             return []
-        response = httpx.get(
+        response = self._directory_get(
             f"{GRAPH_BASE_URL}/users",
-            params={
+            {
                 "$search": f'"displayName:{term}" OR "mail:{term}"',
                 "$filter": "accountEnabled eq true",  # userType is checked in code: `userType eq 'Member'` hides accounts where it is null
                 "$select": USER_SELECT,
                 "$top": str(limit),
                 "$count": "true",
             },
-            headers={**self._authorized(), "ConsistencyLevel": "eventual"},
-            timeout=15,
+            {"ConsistencyLevel": "eventual"},
         )
         response.raise_for_status()
         return list(response.json().get("value", []))
@@ -140,12 +256,7 @@ class GraphClient:
     def get_user(self, object_id: str) -> dict | None:
         """One person by Entra object id (GET /users/{oid}) with the fields the picker's re-check reads, or None when the
         directory has no such user (404). Needs User.Read.All (application). Any other failure raises."""
-        response = httpx.get(
-            f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}",
-            params={"$select": USER_SELECT},
-            headers=self._authorized(),
-            timeout=15,
-        )
+        response = self._directory_get(f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}", {"$select": USER_SELECT})
         if response.status_code in (400, 404):  # 400: not even an id Graph can read
             return None
         response.raise_for_status()
@@ -182,9 +293,24 @@ class GraphClient:
         Raises on any failure; the exception text can hold the address, so callers record
         describe_failure() and never str() of it. Graph accepts only X- headers here, and threading
         rests on the ticket reference in the subject, which the inbound side matches on."""
-        message = {
+        message = self._mail_message(to_address, subject, cc, headers, attachments)
+        message["body"] = {"contentType": "Text", "content": end_with_blank_line(body)}
+        response = httpx.post(
+            f"{GRAPH_BASE_URL}/users/{quote(settings.graph_shared_mailbox, safe='@')}/sendMail",
+            json={"message": message, "saveToSentItems": True},
+            headers={"Authorization": f"Bearer {self._get_access_token()}"},
+            timeout=30,
+        )
+        response.raise_for_status()
+
+    @staticmethod
+    def _mail_message(
+        to_address: str, subject: str, cc: list[str] | None, headers: dict[str, str] | None,
+        attachments: list[tuple[str, str, bytes]] | None,
+    ) -> dict:
+        """The parts of a Graph message that sendMail and reply share: subject, explicit recipients, X- headers, files."""
+        message: dict = {
             "subject": subject,
-            "body": {"contentType": "Text", "content": body},
             "toRecipients": [{"emailAddress": {"address": to_address}}],
             "ccRecipients": [{"emailAddress": {"address": address}} for address in (cc or [])],
         }
@@ -199,13 +325,40 @@ class GraphClient:
             ]
         if headers:
             message["internetMessageHeaders"] = [{"name": name, "value": value} for name, value in headers.items()]
+        return message
+
+    def reply_to_message(
+        self,
+        message_id: str,
+        to_address: str,
+        subject: str,
+        comment: str,
+        cc: list[str] | None = None,
+        headers: dict[str, str] | None = None,
+        attachments: list[tuple[str, str, bytes]] | None = None,
+    ) -> None:
+        """Sends an email as a reply in an existing conversation: POST /users/{mailbox}/messages/{id}/reply (Mail.Send, application,
+        limited to that mailbox; never createReply, whose draft needs Mail.ReadWrite). The new text goes in `comment` as HTML (plain_to_html; Exchange makes it an HTML body, ending in an empty line
+        for the disclaimer), so Exchange quotes the replied-to message and its history below it (Graph rejects `comment` together with `message.body`). The
+        recipients are set explicitly in `message`, never Graph's default reply recipients. Graph answers 202, saves the reply to
+        Sent Items and returns no id. Raises on any failure; a 404 means the replied-to message is gone."""
+        message = self._mail_message(to_address, subject, cc, headers, attachments)
         response = httpx.post(
-            f"{GRAPH_BASE_URL}/users/{quote(settings.graph_shared_mailbox, safe='@')}/sendMail",
-            json={"message": message, "saveToSentItems": True},
+            f"{GRAPH_BASE_URL}/users/{quote(settings.graph_shared_mailbox, safe='@')}/messages/{quote(message_id, safe='')}/reply",
+            json={"message": message, "comment": plain_to_html(comment.rstrip("\n")) + "<div><br></div>"},
             headers={"Authorization": f"Bearer {self._get_access_token()}"},
             timeout=30,
         )
         response.raise_for_status()
+
+    def recent_sent_items(self, limit: int = 15) -> list[dict]:
+        """The newest messages in Sent Items (GET .../mailFolders/sentitems/messages, newest first: Mail.Read, limited to the mailbox),
+        with the fields that match one to an outbox row. Used right after a send to learn the id of the copy Graph saved."""
+        response = self._mail_get(
+            "mailFolders/sentitems/messages", params={"$select": SENT_ITEMS_SELECT, "$orderby": "sentDateTime desc", "$top": limit}
+        )
+        response.raise_for_status()
+        return response.json().get("value", [])
 
     def _authorized(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._get_access_token()}"}

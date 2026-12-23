@@ -1,0 +1,28 @@
+{# The audit log's results (#390): swapped alone into #audit-results by the live filters, the Time header and the paging,
+   and included by admin_audit_log.html, so the full page and the partial are one markup. #}
+{% from "_list_macros.html" import sort_header, sort_inputs %}
+{{ sort_inputs("audit-filters", sort, direction) }}
+{% if page.items %}
+<div class="table-box">
+  <table class="table log-table">
+    <thead>
+      <tr>{{ sort_header("Time", "time", sort, direction, header_link, results_id, sorts["time"][1]) }}<th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th></tr>
+    </thead>
+    <tbody>
+      {% for entry in page.items %}
+      <tr>
+        <td>{{ entry.created_at|local_time(seconds=True) }}</td>
+        <td>{{ entry.actor_email }}</td>
+        <td><span class="chip t-gray">{{ entry.action }}</span></td>
+        <td>{{ entry.entity_type }} #{{ entry.entity_id }}</td>
+        <td>{{ entry.detail or "" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><strong>No audit entries yet.</strong><span>Named actions on tickets, users and teams are recorded here.</span></div>
+{% endif %}
+
+{% include "_pagination.html" %}

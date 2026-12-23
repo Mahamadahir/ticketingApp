@@ -14,7 +14,7 @@ THE INTERFACE (what #308 implements)
 
 An executor reads only these fields of `change`: `kind` ("forwarding", "full_access" or "send_as"), `owner_object_id` and
 `owner_address` (whose mailbox), `target_object_id` and `target_address` (who it is shared with, or where forwarding goes),
-and `keep_copy` (forwarding only: leave a copy in the owner's mailbox). The object ids are the Entra ids the app checked when
+and `keep_copy` (always true for new rows: the person keeps a copy, #403; the column is kept). The object ids are the Entra ids the app checked when
 the request was made; an executor re-checks that the object id still belongs to the address if it can, and answers
 `permanent` if it does not. Times are the app's business, not the executor's.
 

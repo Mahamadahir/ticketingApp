@@ -4,7 +4,7 @@ its pinning, the empty states and the one search box. Who sees what is still dec
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from app.models import Ticket, TicketSource, TicketStatus, UserRole
+from app.models import Ticket, TicketSource, TicketStatus, TicketType, UserRole
 from app.sla import queue_sla, sla_view
 from tests.conftest import create_category, create_team, set_role
 from tests.test_triage import agent, new_ticket
@@ -42,8 +42,8 @@ def test_first_response_counts_down_to_the_first_response():
 
 def test_resolution_counts_down_and_a_due_date_is_named():
     assert words(resolution_due_at=NOW + timedelta(days=1, hours=4), created_at=NOW - timedelta(hours=1)) == ("green", "1d 4h left")
-    tone, text = words(resolution_due_at=NOW + timedelta(hours=30), due_on=date(2026, 11, 10), created_at=NOW - timedelta(hours=1))
-    assert (tone, text) == ("green", "1d 6h left · due 2026-11-10")
+    tone, text = words(resolution_due_at=NOW + timedelta(hours=30), due_on=date(2026, 11, 10), type=TicketType.SERVICE_REQUEST, created_at=NOW - timedelta(hours=1))
+    assert (tone, text) == ("green", "Due Tue 10 Nov")
 
 
 def test_paused_says_who_is_waited_on():
@@ -197,3 +197,20 @@ def test_a_super_admins_name_shows_as_assignee_and_a_missing_category_is_not_cal
     page = client.get("/tickets").text
     assert page.count('<span class="muted">Unassigned</span>') == 1  # only "No cat"
     assert "Desk &middot; No category" in page and "Not triaged" not in page
+
+
+def test_the_header_has_a_tick_all_box_inside_the_bulk_form_and_only_with_tickets(client, db_session):
+    desk = create_team(db_session, "Desk")
+    category = create_category(db_session, desk, "Hardware")
+    agent(client, db_session, member_of=[desk])
+    assert "data-tick-all" not in client.get("/tickets").text
+
+    triaged(db_session, desk, category, "Router down")
+    page = client.get("/tickets").text
+    assert page.count("data-tick-all") == 1
+    form = re.search(r'<form method="get" action="/bulk-resolve">(.*?)</form>', page, re.S).group(1)
+    header = re.search(r"<thead>(.*?)</thead>", form, re.S).group(1)
+    assert 'data-tick-all aria-label="Select all tickets on this page"' in header
+    assert 'name="number"' in form and "tick-all.js" in page
+    script = client.get(re.search(r'src="(/static/tick-all\.js[^"]*)"', page).group(1))
+    assert script.status_code == 200 and "data-tick-all" in script.text

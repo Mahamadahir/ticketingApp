@@ -1,7 +1,7 @@
 {# The MSP part of the resolve, close and take-back previews (app/msp_actions.py): the "no longer needed" email, and the
    linked tickets that went With MSP with this one. Included inside the confirm form, so the boxes are submitted with it. #}
 {% if msp_release %}
-<div class="msp-offer">
+<div>
   <input type="hidden" name="msp_offered" value="1" />
   <p><b>The MSP</b></p>
   <label><input type="checkbox" name="tell_msp" value="1" checked /> Tell the MSP it is no longer needed (untick if the MSP resolved it themselves)</label>
@@ -12,7 +12,7 @@
 </div>
 {% endif %}
 {% if msp_linked %}
-<div class="msp-offer">
+<div>
   <label><input type="checkbox" name="take_back_linked" value="1" checked /> Also take the {{ msp_linked | length }} linked ticket{{ "" if msp_linked | length == 1 else "s" }} that went With MSP with this one back to Open or In progress</label>
   <ul>{% for t in msp_linked %}<li>{{ t.reference }} {{ t.subject }}</li>{% endfor %}</ul>
 </div>

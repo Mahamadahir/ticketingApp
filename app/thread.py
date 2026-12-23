@@ -11,33 +11,43 @@ what: the requester's view is still only `messages.requester_visible_messages`, 
   is a "Changed" box with a sentence per change.
 - Every sentence is written here, in plain words: names, never addresses or raw stored values.
 - A requester's emailed reply has its quoted earlier conversation split off (`quoted_text.split_quoted`) so the page can fold it.
+- The message a forward opened the ticket with (`Message.forward_block`, set by ingest, #531) is not split that way: it is titled
+  "Forwarded by <forwarder>", has one line from the forwarded block's header, shows the forwarded original open, and shows what the
+  forwarder wrote (or "Forwarded with no message") above it.
 """
 
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
+from email.utils import getaddresses
 from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.messages import TimelineItem, is_note
+from app.messages import TimelineItem, is_note, kind_label
 from app.models import (
     Message,
     MessageDirection,
+    TeamsPost,
     Ticket,
     TicketEvent,
     User,
 )
+from app.forwards import original_text, read_chain
 from app.quoted_text import split_quoted
 from app.reactions import NEGATIVE, POSITIVE, display_of, reactions_for_ticket
 from app.reply_channel import AGENT, EMAIL, PORTAL, SYSTEM, TEAMS_CHANNEL
-from app.visibility import AccessContext, may_manage_note
+from app.teams import MAX_ATTEMPTS as TEAMS_MAX_ATTEMPTS
+from app.ticket_emails import Delivery, describe, ticket_emails
+from app.visibility import Access, AccessContext, may_manage_note, ticket_access
 
 _EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 
 # Kinds of box. The template draws each one; the chip words and tones are here so a test and the page agree.
 EMAIL_OUT, EMAIL_IN, NOTE, VISIBLE_NOTE, NOTE_DELETED = "email_out", "email_in", "note", "visible_note", "note_deleted"
 CHANGE, TRIAGE, RESOLVED, SYSTEM_BOX = "change", "triage", "resolved", "system"
+MERGE = "merge"  # a merge: tickets merged into this one, or this one merged into another (#381)
+MERGE_EVENTS = ("merged_in", "merged_into")
 REACTION = "reaction"  # a reaction to a bot message that is not one of the ticket's messages (an approval card, a notice)
 
 CHIPS = {
@@ -50,6 +60,7 @@ CHIPS = {
     TRIAGE: ("Triage", "green"),
     RESOLVED: ("Resolved", "green"),
     SYSTEM_BOX: ("System", "gray"),
+    MERGE: ("Merged", "green"),
     REACTION: ("Reaction", "gray"),
 }
 REACTION_TONES = {POSITIVE: "green", NEGATIVE: "red"}  # a neutral reaction is gray
@@ -91,6 +102,7 @@ class Box:
     files: list = field(default_factory=list)
     notes: Optional[str] = None  # a resolved or closed box: the resolution notes
     source: Optional[Ticket] = None  # another ticket of a split request this item belongs to
+    merged_from: Optional[Ticket] = None  # the ticket a merge moved this message from (#381): drawn as "From INC-8"
     extra: list[str] = field(default_factory=list)  # small muted lines (copied to, MSP state)
     can_manage: bool = False  # the note menu is shown (author or super admin)
     is_visible_note: bool = False
@@ -99,6 +111,70 @@ class Box:
     alert: Optional[str] = None  # a red chip beside the kind chip (MSP mail whose sender was not verified)
     waits_for_triage: bool = False  # a visible note on an untriaged ticket: the requester sees it once triaged
     reactions: list = field(default_factory=list)  # ReactionLines: reactions to this message (#298)
+    delivery: Optional[Delivery] = None  # the email this box is or carries: its kind, recipients and state (#349)
+    forward: Optional["ForwardView"] = None  # the message a forward opened the ticket with (#531)
+    channels: list = field(default_factory=list)  # a reply that used Teams: one (label, tone) chip per channel, replacing `chip` (#495)
+    teams_delivery: Optional["TeamsDelivery"] = None  # the Teams copy of that reply: its state, and whether email took its place (#495)
+
+
+@dataclass
+class TeamsDelivery:
+    """The Teams copy of an agent's reply as the thread draws it (#495)."""
+
+    state: str  # sent, retrying or failed
+    label: str  # the words for the state
+    tone: str
+    sent_at: Optional[datetime] = None
+    note: Optional[str] = None  # failed, with the email queued in its place: "Sent by email instead"
+
+
+# One mapping for the Teams line: state -> (words, tone).
+TEAMS_STATES = {"sent": ("Sent", "green"), "retrying": ("Retrying", "gray"), "failed": ("Failed", "red")}
+SENT_BY_EMAIL_INSTEAD = "Sent by email instead"
+CHANNEL_CHIPS = {TEAMS_CHANNEL: ("Teams", "blue"), EMAIL: ("Email", "blue")}
+
+
+def teams_delivery(post: TeamsPost, email_took_over: bool) -> TeamsDelivery:
+    if post.sent_at is not None:
+        state = "sent"
+    elif post.attempts >= TEAMS_MAX_ATTEMPTS:
+        state = "failed"
+    else:
+        state = "retrying"
+    label, tone = TEAMS_STATES[state]
+    return TeamsDelivery(
+        state=state, label=label, tone=tone, sent_at=post.sent_at,
+        note=SENT_BY_EMAIL_INSTEAD if state == "failed" and email_took_over else None,
+    )
+
+
+# One mapping for the title of an agent's reply that went by Teams: (the Teams copy's state, whether an email went too) -> what
+# reached the requester (#530). A Teams copy that failed or is still trying does not say "in Teams".
+REPLY_TITLES = {
+    ("sent", True): "Replied to the requester in Teams and by email",
+    ("sent", False): "Replied to the requester in Teams",
+    ("failed", True): "Replied to the requester by email (Teams failed)",
+    ("failed", False): "Could not reply to the requester in Teams",  # nothing reached them: do not say it was sent
+    ("retrying", True): "Replied to the requester by email (Teams still trying)",
+    ("retrying", False): "Sending to the requester in Teams",
+}
+
+
+def reply_title(teams_state: str, used_email: bool) -> str:
+    """The title of an agent's reply that went by Teams, from the state of its Teams copy and whether an email carried it too."""
+    return REPLY_TITLES[(teams_state, used_email)]
+
+
+@dataclass
+class ForwardView:
+    """How the message a forward opened the ticket with is drawn (#531)."""
+
+    header: str  # "From Sophie Smith · Wednesday, 2 December 2026 09:10 · To: Brandon · Cc: ..." (only the parts that were found)
+    original: str  # the forwarded mail from its header down, shown open
+    forwarder: str
+    wrote: Optional[str] = None  # what the forwarder wrote above it ("" never; None when they wrote nothing that counts)
+    noted: bool = False  # the forwarder is an agent and what they wrote is an internal note above: a muted line says so, no words
+    above: Optional[str] = None  # nothing that counts was written: the lines that were above the block, kept in a fold
 
 
 # ---- names -----------------------------------------------------------------------------------------------------
@@ -182,8 +258,18 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"Changed the priority from {frm or 'none'} to {to or 'none'}.{_reason(detail)}"
     if t == "due_changed":
         return f"Changed the Due date from {frm or 'none'} to {to or 'none'}.{_reason(detail)}"
+    if t == "scheduled_for_changed":
+        return f"Scheduled the ticket for {to}.{_reason(detail)}" if frm is None else f"Moved the Scheduled for date from {frm} to {to}.{_reason(detail)}"
+    if t == "problem_reviewed":
+        return f"Recorded a review of the problem. The Next review date moved from {frm or 'none'} to {to or 'none'}."
+    if t == "review_date_changed":
+        if not to:
+            return f"Cleared the Next review date (it was {frm}).{_reason(detail)}"
+        return f"Set the Next review date to {to}.{_reason(detail)}"
     if t == "sla_start_changed":
         return f"Changed when the SLA clock starts from {frm} to {to}."
+    if t == "sla_paused":
+        return f"SLA paused: {detail or 'waiting'}."
     if t == "required_by_changed":
         return f"Changed Required by from {frm or 'none'} to {to or 'none'}."
     if t == "attachment_renamed":
@@ -218,6 +304,8 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return "The requester withdrew the request while it waited for approval."
     if t == "backdated":
         return f"Backdated the {detail or 'ticket'} from {frm or 'none'} to {to or 'none'} (UTC)."
+    if t == "requester_changed":
+        return f"Changed the end user from {n.of(frm)} to {n.of(to)}." + (f" ({detail})" if detail else "")
     if t == "follower_added":
         return f"Added {n.of(to)} as a follower."
     if t == "follower_removed":
@@ -236,6 +324,12 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"Split off {to}."
     if t == "split_from":
         return f"Split from {to}."
+    if t == "merged_in":
+        return f"Merged {to} into this ticket" + (f" ({detail})." if detail else ".")
+    if t == "merged_into":
+        return f"Merged this ticket into {to}."
+    if t == "email_sent_anyway":
+        return f"Sent an email anyway that the limit on automatic emails had held back: {detail or 'an email'}."
     if t == "sent_to_msp":
         how = {"thread": "the whole thread", "original": "the original request", "automatic": "automatically"}.get(to or "", None)
         return f"Sent the ticket to the MSP{' (' + how + ')' if how else ''}.{_reason(detail)}"
@@ -275,8 +369,16 @@ def _sentence(e: TicketEvent, n: Names) -> str:
         return f"A message was moved {'to ' + to if to else 'from ' + (frm or 'another ticket')}." + (f" {detail}." if detail else "")
     if t == "thanks_ignored":
         return f'A thank-you reply did not reopen the ticket: "{detail}"' if detail else "A thank-you reply did not reopen the ticket."
+    if t == "reply_not_reopened":
+        return "A reply to this finished mailbox request did not reopen it (that would change nothing in Exchange)" + (f': "{detail}"' if detail else ".")
+    if t == "added_from_teams_message":
+        return (detail + ".") if detail else "Added a Teams message."
+    if t == "mail_forward_joined":
+        return (detail + ".") if detail else "The same email was forwarded again."
     if t == "mail_reference_not_used":
         return (detail + ".") if detail else "A reply named this ticket but was not matched to it."
+    if t in ("attachments_pending", "attachments_added", "attachments_failed") and detail:
+        return detail if detail.endswith(".") else detail + "."
     if t == "attachment_skipped":
         return f"A file was not saved: {to}." + (f" {detail}." if detail else "")
     if t == "chased":
@@ -289,13 +391,13 @@ def _sentence(e: TicketEvent, n: Names) -> str:
 
 _TITLES = {
     "assigned": "Assigned", "escalated": "Escalated", "team_changed": "Re-assigned", "type_changed": "Changed",
-    "category_changed": "Changed", "priority_changed": "Changed", "due_changed": "Changed", "required_by_changed": "Changed", "sla_start_changed": "Changed",
+    "category_changed": "Changed", "priority_changed": "Changed", "due_changed": "Changed", "scheduled_for_changed": "Changed", "required_by_changed": "Changed", "sla_start_changed": "Changed", "sla_paused": "Paused the SLA", "problem_reviewed": "Reviewed", "review_date_changed": "Changed",
     "status_changed": "Changed", "reopened": "Reopened", "reclosed": "Closed again", "created": "Created",
     "note_visibility_changed": "Changed a note", "attachment_renamed": "Renamed a file", "sent_to_msp": "Sent to the MSP",
     "taken_back_from_msp": "Took back from the MSP", "linked": "Linked", "unlinked": "Unlinked", "split": "Split",
-    "split_from": "Split", "backdated": "Backdated", "follower_added": "Added a follower", "follower_removed": "Removed a follower",
+    "split_from": "Split", "merged_in": "Merged", "merged_into": "Merged", "backdated": "Backdated", "follower_added": "Added a follower", "follower_removed": "Removed a follower",
     "approval_requested": "Asked for approval", "approval_decided": "Decided", "approval_outcome": "Approval",
-    "chased": "Chased", "auto_closed": "Closed", "answer_changed": "Updated an answer",
+    "chased": "Chased", "requester_changed": "Changed the end user", "auto_closed": "Closed", "answer_changed": "Updated an answer",
 }
 
 
@@ -309,6 +411,70 @@ def _sender_name(sender: str) -> tuple[str, Optional[str]]:
     if "@" in name and not address:
         address, name = name, name.split("@")[0].replace(".", " ").replace("_", " ").title()
     return name or (address or "Someone"), address
+
+
+def _one_person(part: str) -> tuple[str, str]:
+    """(name, address) of one "Name <a@b.c>" (the name may hold a comma), a bare name or a bare address."""
+    angled = re.match(r"^\s*(.*?)\s*<([^>]*)>\s*$", part)
+    name, address = (angled.group(1), angled.group(2)) if angled else ("", part)
+    return name.strip().strip("\"'"), address.strip()
+
+
+def _people(text: str) -> str:
+    """A From, To or Cc value as names: each person by their name as written, else their address; never "Name <address>". Outlook
+    separates people with ";" (and may write "Smith, John <a@b.c>" unquoted), Gmail with "," and quotes a name that has one."""
+    text = re.sub(r"\[mailto:([^\]]*)\]", r"<\1>", (text or "").replace("*", ""))
+    found = [_one_person(part) for part in text.split(";")] if ";" in text else getaddresses([text])
+    return ", ".join(name.strip() or address.strip() for name, address in found if name.strip() or address.strip())
+
+
+def forward_view(message: Message, forwarder: str) -> Optional[ForwardView]:
+    """The parts of the opening forwarded message (see the module note), or None when its text no longer reads as the forward that
+    was decided (it then shows as any mail). The block is the requester's (`forward_block`); the forwarder's own words are the ones
+    above the outermost block, and whether they count was decided once at ingest (`forward_wrote`: it needs the directory)."""
+    chain, _ = read_chain("FW:", message.body)  # the ticket was opened by a forward: the subject was checked then
+    if message.forward_block is None or message.forward_block >= len(chain):
+        return None
+    block = chain[message.forward_block]
+    header = " · ".join(
+        x for x in (
+            f"From {_people(block.from_text)}" if _people(block.from_text) else "", block.sent.strip(),
+            f"To: {_people(block.to)}" if _people(block.to) else "", f"Cc: {_people(block.cc)}" if _people(block.cc) else "",
+        ) if x
+    )
+    original = original_text(message) or ""
+    above = chain[0].above
+    view = ForwardView(header=header, original=original, forwarder=forwarder)
+    if message.forward_noted:
+        view.noted = True  # kept as an internal note above (#535): not shown twice
+    elif message.forward_wrote:
+        view.wrote = above
+    elif above.strip():
+        view.above = above
+    return view
+
+
+def _without_signature_pictures(files: list, view: ForwardView) -> list:
+    """Inline pictures that only the forwarder's ignored lines point at (their signature logo, `[cid:image001.jpg@...]`) are not listed
+    under the message; they stay in the Attachments box. A picture is matched by its file name, which is the part of the cid before
+    the "@"; one that the forwarded original also points at, or that is named nowhere above, is kept."""
+    cids = lambda text: {c.lower() for c in re.findall(r"\[cid:([^@\]\s]+)", text or "", re.IGNORECASE)}  # noqa: E731
+    signature = cids(view.above) - cids(view.original) if view.above else set()
+    return [f for f in files if not (f.is_inline and f.filename.lower() in signature)]
+
+
+def _channel_chip(message: Message, kind: str, sender_kind: Optional[str] = None) -> tuple[str, str]:
+    """The chip of an email-style message box follows the message's channel (#538): Teams by `CHANNEL_CHIPS` (the one mapping),
+    a portal reply or a message an agent logged by the words of `messages.kind_label`. Email, a row with no recorded channel and an
+    automatic message keep the plain `CHIPS` entry. The tone stays that of the kind: blue going out, grey coming in."""
+    chip, tone = CHIPS[kind]
+    if message.channel == TEAMS_CHANNEL:
+        return CHANNEL_CHIPS[TEAMS_CHANNEL][0], tone
+    if kind == EMAIL_OUT:
+        return ("Portal reply" if message.channel == PORTAL else chip), tone  # the words of the title "Replied ... in the portal"
+    if message.channel in (PORTAL, AGENT):
+        return kind_label(message, sender_kind), tone
+    return chip, tone
 
 
 def _inbound_title(message: Message, first: bool, follower: bool) -> str:
@@ -332,6 +498,8 @@ def _message_box(
 ) -> Box:
     m = item.message
     name, address = _sender_name(m.sender)
+    if address and "<" not in (m.sender or ""):
+        name = n.of(address)  # a bare address: the person's display name (their account, or the requester's name), not the start of the address
     base = dict(id=f"m{m.id}", num=m.id or 0, at=m.created_at, who=name, who_email=address, message=m, source=item.source, files=files.get(m.id, []))
     if m.deleted_at is not None:
         chip, tone = CHIPS[NOTE_DELETED]
@@ -359,11 +527,16 @@ def _message_box(
             alert="sender not verified" if m.msp_unverified else None, **base,
         )
     if m.direction == MessageDirection.OUTBOUND:
-        chip, tone = CHIPS[EMAIL_OUT]
+        chip, tone = _channel_chip(m, EMAIL_OUT)
         extra = [f"Copied: {m.cc}"] if m.cc else []
         return Box(kind=EMAIL_OUT, title=_outbound_title(m), chip=chip, tone=tone, body=m.body, extra=extra, **base)
     # Inbound: the requester or a follower.
-    chip, tone = CHIPS[EMAIL_IN]
+    chip, tone = _channel_chip(m, EMAIL_IN, item.sender_kind)
+    if m.forward_block is not None and m.channel == EMAIL:
+        view = forward_view(m, name)
+        if view is not None:
+            base["files"] = _without_signature_pictures(base["files"], view)
+            return Box(kind=EMAIL_IN, title=f"Forwarded by {name} by email", chip=chip, tone=tone, forward=view, **base)
     title = _inbound_title(m, m.id == first_inbound_id, item.sender_kind == "follower")
     body, quoted = split_quoted(m.body) if m.channel == EMAIL else (m.body, None)
     return Box(kind=EMAIL_IN, title=title, chip=chip, tone=tone, body=body, quoted=quoted, **base)
@@ -384,14 +557,15 @@ def _triage_fields(events: list[TicketEvent], ticket: Ticket, n: Names) -> tuple
     automatic = None
     if "; triaged automatically from request type " in detail:
         detail, automatic = detail.split("; triaged automatically from request type ", 1)
-    match = re.match(r"^(?P<type>[a-z_]+), team (?P<team>.*), (?P<priority>P[1-4] \(.*\))$", detail)
+    match = re.match(r"^(?P<type>[a-z_]+), team (?P<team>.*?)(?:, (?P<priority>P[1-4] \(.*\)))?$", detail)
     fields: list[tuple[str, str]] = []
     if match:
         fields.append(("Type", _words(match["type"])))
     fields.append(("Category", triaged.to_value or "Not set"))
     if match:
         fields.append(("Team", match["team"]))
-        fields.append(("Priority", match["priority"]))
+        if match["priority"]:  # a service request has none (#423)
+            fields.append(("Priority", match["priority"]))
     else:  # an older or unusual detail: show it as it is rather than guess
         fields.append(("Details", n.scrub(detail)))
     assigned = next((e for e in events if e.event_type == "assigned"), None)
@@ -435,6 +609,11 @@ def _event_box(
             rest.insert(0, detail if detail.endswith(".") else detail + ".")
         return Box(id=box_id, num=num, kind=RESOLVED, at=at, who=who, who_email=who_email, title=f"{word} the ticket" if not automatic else f"{word} automatically",
                    chip=chip, tone=tone, lines=rest, notes=notes, source=source)
+    if all(e.event_type in MERGE_EVENTS for e in events):
+        chip, tone = CHIPS[MERGE]
+        into = events[0].event_type == "merged_into"
+        return Box(id=box_id, num=num, kind=MERGE, at=at, who=who, who_email=who_email, title="merged this ticket into another" if into else "merged tickets into this one",
+                   chip=chip, tone=tone, lines=[_sentence(e, n) for e in events], source=source)
     chip, tone = CHIPS[SYSTEM_BOX] if automatic else CHIPS[CHANGE]
     lines = [_sentence(e, n) for e in events]
     kind = SYSTEM_BOX if automatic else CHANGE
@@ -456,6 +635,8 @@ def build_thread(
         e = i.event
         for value in (e.actor_email, e.from_value, e.to_value, e.detail):
             emails.update(_EMAIL.findall(value or ""))
+    for i in messages:  # an emailed message is signed with a bare address: its name comes from the person's account (#380)
+        emails.update(_EMAIL.findall(i.message.sender or ""))
     names = Names(session, ticket, requester_name, emails)
 
     deleted_by = {m.message.deleted_by_id for m in messages if m.message.deleted_by_id}
@@ -494,9 +675,61 @@ def build_thread(
 
     # Newest first. At the same moment an event comes before the message that caused it (the oldest-first order of
     # `agent_timeline` reversed), and the later row before the earlier.
+    _add_merge_tags(session, boxes)
+    _add_emails(session, ticket, boxes, ticket_access(viewer, ticket, levels) >= Access.WORK)
     _add_reactions(session, ticket, boxes)
     boxes.sort(key=lambda b: (b.at, 0 if b.message is not None else 1, b.num), reverse=True)
     return boxes
+
+
+def _add_merge_tags(session: Session, boxes: list[Box]) -> None:
+    """A message a merge moved here says which ticket it was written on (#381), so one thread still shows where each part came from."""
+    ids = {b.message.merged_from_ticket_id for b in boxes if b.message is not None and b.message.merged_from_ticket_id}
+    if not ids:
+        return
+    tickets = {t.id: t for t in session.exec(select(Ticket).where(Ticket.id.in_(ids))).all()}
+    for b in boxes:
+        if b.message is not None and b.message.merged_from_ticket_id:
+            b.merged_from = tickets.get(b.message.merged_from_ticket_id)
+
+
+def _add_emails(session: Session, ticket: Ticket, boxes: list[Box], can_work: bool) -> None:
+    """Every email sent or queued about the ticket (#349), one entry each. An email that carries one of the ticket's own messages (an
+    agent's reply, an automatic notice) shows as the delivery line of that message's box; any other (acknowledgement, chase, approval
+    mail, follower update, MSP mail, ...) is a box of its own in the automatic-message format, at the time it was queued."""
+    rows = ticket_emails(session, ticket)
+    by_message = {b.message.id: b for b in boxes if b.message is not None and b.source is None and b.kind != NOTE_DELETED}
+    _add_teams_copies(session, ticket, by_message, {r.message_id for r in rows if r.message_id})
+    if not rows:
+        return
+    chip, tone = CHIPS[EMAIL_OUT]
+    for row in rows:
+        delivery = describe(row, can_work)
+        target = by_message.get(row.message_id) if row.message_id else None
+        if target is not None and target.delivery is None:
+            target.delivery = delivery
+            continue
+        boxes.append(Box(
+            id=f"o{row.id}", kind=EMAIL_OUT, at=row.created_at, num=row.id or 0, who="IT Support (automatic)", who_email=None,
+            title="Sent an automatic message", chip=chip, tone=tone, delivery=delivery,
+        ))
+
+
+def _add_teams_copies(session: Session, ticket: Ticket, by_message: dict[int, "Box"], emailed: set[int]) -> None:
+    """An agent's reply that went to the requester in Teams (#495): the channels it used come from the data, a TeamsPost row for
+    the Teams copy and an OutboundEmail row for the email copy (`emailed`: the messages with one). The box gets a chip per channel,
+    a title naming them and a Teams delivery line; a Teams copy given up on with an email in its place says so."""
+    posts = session.exec(
+        select(TeamsPost).where(TeamsPost.ticket_id == ticket.id, TeamsPost.kind == "requester_message", TeamsPost.message_id.is_not(None))
+    ).all()
+    for post in posts:
+        box = by_message.get(post.message_id)
+        if box is None or box.kind != EMAIL_OUT or box.message.author_user_id is None:
+            continue  # only an agent's reply; an automatic notice is drawn as before
+        used_email = post.message_id in emailed
+        box.teams_delivery = teams_delivery(post, used_email)
+        box.channels = [CHANNEL_CHIPS[TEAMS_CHANNEL]] + ([CHANNEL_CHIPS[EMAIL]] if used_email else [])
+        box.title = reply_title(box.teams_delivery.state, used_email)
 
 
 def _add_reactions(session: Session, ticket: Ticket, boxes: list[Box]) -> None:

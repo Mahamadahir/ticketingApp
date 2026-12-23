@@ -106,13 +106,13 @@ def executor(arm, timeout=60, clock=None):
 @pytest.mark.parametrize(
     ("kind", "action", "runbook", "parameters"),
     [
-        ("forwarding", "apply", "Set-MailForwarding", {"Mailbox": "jane@contoso.com", "Target": "sam@contoso.com", "KeepCopy": "true"}),
-        ("forwarding", "remove", "Clear-MailForwarding", {"Mailbox": "jane@contoso.com", "Target": "sam@contoso.com"}),
+        ("forwarding", "apply", "Set-MailForwarding", {"Mailbox": "jane@contoso.com", "Target": "sam@contoso.com", "ChangeId": "42"}),
+        ("forwarding", "remove", "Clear-MailForwarding", {"Mailbox": "jane@contoso.com", "Target": "sam@contoso.com", "ChangeId": "42"}),
         ("full_access", "apply", "Grant-FullAccess", {"Mailbox": "jane@contoso.com", "Trustee": "sam@contoso.com"}),
         ("full_access", "remove", "Remove-FullAccess", {"Mailbox": "jane@contoso.com", "Trustee": "sam@contoso.com"}),
         ("send_as", "apply", "Grant-SendAs", {"Mailbox": "jane@contoso.com", "Trustee": "sam@contoso.com"}),
         ("send_as", "remove", "Remove-SendAs", {"Mailbox": "jane@contoso.com", "Trustee": "sam@contoso.com"}),
-        ("forwarding", "read", "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": "jane@contoso.com", "Target": "sam@contoso.com", "KeepCopy": "true"}),
+        ("forwarding", "read", "Read-MailboxChange", {"Kind": "forwarding", "Mailbox": "jane@contoso.com", "Target": "sam@contoso.com", "ChangeId": "42"}),
         ("full_access", "read", "Read-MailboxChange", {"Kind": "full_access", "Mailbox": "jane@contoso.com", "Target": "sam@contoso.com"}),
         ("send_as", "read", "Read-MailboxChange", {"Kind": "send_as", "Mailbox": "jane@contoso.com", "Target": "sam@contoso.com"}),
     ],
@@ -129,10 +129,19 @@ def test_the_job_names_the_right_runbook_and_parameters(kind, action, runbook, p
     assert body["runOn"] == ""
 
 
-def test_keep_copy_off_is_sent_as_false():
+@pytest.mark.parametrize("action", ["apply", "remove", "read"])
+def test_forwarding_jobs_carry_the_change_id_and_never_a_copy_setting(action):
     arm = FakeArm()
-    executor(arm).apply(change(keep_copy=False))
-    assert json.loads(arm.puts[0].content)["properties"]["parameters"]["KeepCopy"] == "false"
+    getattr(executor(arm), action)(change(keep_copy=False))  # even a change stored with the old "no copy" choice
+    parameters = json.loads(arm.puts[0].content)["properties"]["parameters"]
+    assert parameters["ChangeId"] == "42" and "KeepCopy" not in parameters
+
+
+@pytest.mark.parametrize("kind", ["full_access", "send_as"])
+def test_access_jobs_do_not_carry_a_change_id(kind):
+    arm = FakeArm()
+    executor(arm).apply(change(kind))
+    assert "ChangeId" not in json.loads(arm.puts[0].content)["properties"]["parameters"]
 
 
 def test_every_job_is_a_new_name_and_only_the_account_in_the_config_is_called():

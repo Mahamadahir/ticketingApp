@@ -1,0 +1,48 @@
+{# The Linked tickets box (parent, linked, related and sub-tickets). #}
+{% from "_list_macros.html" import status_chip %}
+  <section class="card tp-card tp-box" id="box-linked" aria-labelledby="linked-heading">
+    <h2 id="linked-heading">Linked tickets</h2>
+    {% if parent %}
+    <div>Linked to <a href="/tickets/{{ parent.number }}">{{ parent.reference }}</a> {{ parent.subject }}
+      {% if can_work %}
+      <form hx-post="/tickets/{{ ticket.number }}/unlink" hx-target="main" hx-swap="innerHTML" class="inline-form"><button type="submit" class="btn">Unlink</button></form>
+      {% endif %}
+    </div>
+    {% elif has_hidden_parent %}
+    <p class="note">Linked to a ticket you cannot open.</p>
+    {% if can_work %}
+    <form hx-post="/tickets/{{ ticket.number }}/unlink" hx-target="main" hx-swap="innerHTML"><button type="submit" class="btn">Unlink</button></form>
+    {% endif %}
+    {% endif %}
+    {% if linked or hidden_linked_count %}
+    <ul class="tp-list">
+      {% for t in linked %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} {{ status_chip(t) }}</li>{% endfor %}
+    </ul>
+    {% if linked and can_work %}<p><a href="/bulk-resolve?parent={{ ticket.number }}">Resolve this ticket and its linked tickets together</a></p>{% endif %}
+    {% if more_linked_count %}<p class="note">Showing the first {{ linked|length }}; {{ more_linked_count }} more you can open are not listed.</p>{% endif %}
+    {% if hidden_linked_count %}<p class="note">{{ hidden_linked_count }} more linked ticket{{ "s" if hidden_linked_count != 1 else "" }} you cannot open.</p>{% endif %}
+    {% endif %}
+
+    {% if related %}
+    <h3 class="tp-sub">Related tickets</h3>
+    <ul class="tp-list">
+      {% for t, which in related %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} {{ status_chip(t) }} <span class="note">({{ "this ticket follows on from it" if which == "earlier" else "opened after this one was closed" }})</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if original or has_hidden_original or sub_tickets or hidden_sub_count %}
+    <h3 class="tp-sub">Sub-tickets</h3>
+    {% if original %}
+    <p>Split from <a href="/tickets/{{ original.number }}">{{ original.reference }}</a> {{ original.subject }}</p>
+    {% elif has_hidden_original %}
+    <p class="note">Split from a ticket you cannot open.</p>
+    {% endif %}
+    {% if sub_tickets or hidden_sub_count %}
+    <ul class="tp-list">
+      {% for t in sub_tickets %}<li><a href="/tickets/{{ t.number }}">{{ t.reference }}</a> {{ t.subject }} {{ status_chip(t) }}</li>{% endfor %}
+    </ul>
+    {% if more_sub_count %}<p class="note">Showing the first {{ sub_tickets|length }}; {{ more_sub_count }} more you can open are not listed.</p>{% endif %}
+    {% if hidden_sub_count %}<p class="note">{{ hidden_sub_count }} more sub-ticket{{ "s" if hidden_sub_count != 1 else "" }} you cannot open.</p>{% endif %}
+    {% endif %}
+    {% endif %}
+  </section>

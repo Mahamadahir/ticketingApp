@@ -1,0 +1,14 @@
+  {% if merge_refusal %}
+  <div class="refusal" role="alert"><p>{{ merge_refusal }}</p></div>
+  {% else %}
+  <p class="note">This ticket closes as "Merged into" the ticket you choose. Its messages, files and followers move there, and its requester becomes a follower of it (you can untick that on the next page). Nothing happens until you confirm on the next page.</p>
+  <form class="tp-form" method="get" action="/merge">
+    <input type="hidden" name="number" value="{{ ticket.number }}" />
+    <label>Ticket to keep (number)
+      <input type="text" name="into" value="{{ merge_into }}" inputmode="numeric" autocomplete="off" maxlength="20" required
+             hx-get="/tickets/{{ ticket.number }}/merge-into" hx-trigger="input changed delay:300ms" hx-target="#merge-lookup" hx-swap="innerHTML" hx-sync="this:replace" />
+    </label>
+    <div id="merge-lookup" role="status" aria-live="polite"></div>
+    <button type="submit" class="btn btn-primary">Review the merge</button>
+  </form>
+  {% endif %}

@@ -1,0 +1,11 @@
+{# One part of the agent ticket page on its own (#411), for an htmx request aimed at it: the action card slot (with the chip row
+   out of band, so the open chip is marked) or one of the boxes that have a pencil. app/routers/tickets.py `_render_ticket_fragment`
+   builds the context from the same parts as the whole page, and each file below is the one the page includes, so the two draw the
+   same. `fragment` is the HX-Target: "tp-card" or a box id. #}
+{% if fragment == "tp-card" %}
+<div id="tp-card" class="tp-card-slot">{% include "_tp_card.html" %}</div>
+{% include "_tp_chips.html" %}
+{% elif fragment == "box-triage" %}{% include "_tp_boxes/triage.html" %}
+{% elif fragment == "box-sla" %}{% include "_tp_boxes/service_level.html" %}
+{% elif fragment == "box-files" %}{% include "_tp_boxes/attachments.html" %}
+{% endif %}

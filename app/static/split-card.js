@@ -20,6 +20,10 @@
   showAddButtons();
   document.addEventListener("DOMContentLoaded", showAddButtons);
   document.addEventListener("htmx:afterSwap", showAddButtons);
+  // A boosted navigation to the ticket page (hx-boost, #410) fires neither DOMContentLoaded nor, on a second visit, runs this file
+  // again: htmx:load fires for the new page's content, and a history restore (Back) redraws it from the saved copy.
+  document.addEventListener("htmx:load", showAddButtons);
+  document.addEventListener("htmx:historyRestore", showAddButtons);
 
   document.addEventListener("click", function (event) {
     var target = event.target && event.target.closest ? event.target : null;

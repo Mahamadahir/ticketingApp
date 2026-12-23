@@ -1,0 +1,77 @@
+{# What the merge will do, for the survivor now chosen (#381). Built from app/merging.build_plan, the same plan the POST runs; nothing here decides a rule.
+   Included by merge.html and sent alone when the survivor changes (htmx, target #merge-preview). #}
+{% if plan.survivor %}
+{% set s = plan.survivor %}
+{% set n = plan.sources|length %}
+{% set total_messages = plan.views|sum(attribute="messages") %}
+{% set total_files = plan.views|map(attribute="files")|map("length")|sum %}
+<section class="card" aria-labelledby="moves-heading">
+  <h2 id="moves-heading">2. What moves to {{ s.reference }}</h2>
+  <p class="note">Messages keep their sender and date and are tagged with the ticket they came from. Files stay with their message. Internal notes stay internal.
+    {{ plan.survivor_requester }} will see the moved messages that are public, including what the other requesters wrote and what IT Support wrote to them, in the same conversation.</p>
+  <div class="moves">
+    <div class="mv head"><div>From</div><div>Messages</div><div>Files</div><div>Followers</div></div>
+    {% for v in plan.views %}
+    <div class="mv">
+      <div><b>{{ v.ticket.reference }}</b> {{ v.ticket.subject }}</div>
+      <div data-l="Messages">{{ v.messages }}{% if v.notes %} <span class="muted small">({{ v.notes }} internal)</span>{% endif %}</div>
+      <div data-l="Files">{% if v.files %}{{ v.files|length }} <span class="muted small">({{ v.files|join(", ") }})</span>{% else %}None{% endif %}</div>
+      <div data-l="Followers">{% if v.followers %}{{ v.followers|join(", ") }}{% else %}None{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+{% if plan.warnings %}
+<div class="tp-warn" role="status">{% for w in plan.warnings %}<p>{{ w }}</p>{% endfor %}</div>
+{% endif %}
+
+<section class="card" aria-labelledby="stays-heading">
+  <h2 id="stays-heading">Stays as it is on {{ s.reference }}</h2>
+  <dl class="dl">
+    <dt>Subject</dt><dd>{{ s.subject }}</dd>
+    <dt>Requester</dt><dd>{{ plan.survivor_requester }}</dd>
+    <dt>Status</dt><dd>{{ s.status|status_label }} (not changed)</dd>
+    <dt>Priority and SLA</dt><dd>{{ s.priority.upper() if s.priority else "No priority" }}, the clock keeps running as it is</dd>
+  </dl>
+</section>
+
+<section class="card" aria-labelledby="others-heading">
+  <h2 id="others-heading">3. What happens to the other {{ "ticket" if n == 1 else n ~ " tickets" }}</h2>
+  <ul class="merge-list">
+    {% for t in plan.sources %}<li><b>{{ t.reference }}</b> closes as <span class="chip t-gray">Merged into {{ s.reference }}</span> and its SLA clock stops.</li>{% endfor %}
+    <li>Their numbers and links keep working and lead to {{ s.reference }}. Replies to the old numbers go to {{ s.reference }}.</li>
+    <li>No closing email and no feedback request are sent for a merged ticket.</li>
+  </ul>
+</section>
+
+<section class="card" aria-labelledby="people-heading">
+  <h2 id="people-heading">4. People and email</h2>
+  {% if plan.requesters %}
+  <label class="field-check"><input type="checkbox" name="add_followers" value="1"{{ " checked" if add_followers else "" }} />
+    Add {{ plan.requesters|map(attribute=0)|join(" and ") }} as {{ "a follower" if plan.requesters|length == 1 else "followers" }} of {{ s.reference }}</label>
+  <p class="note">{% if add_followers %}{{ plan.requesters|map(attribute=0)|join(" and ") }} will be copied on emails to {{ plan.survivor_requester }} and can read {{ s.reference }}'s public messages in the portal, including what {{ plan.survivor_requester }} and IT Support wrote.{% else %}They will not follow {{ s.reference }}, so they cannot read it in the portal. A reply they send to the old number still reaches IT Support and adds them as a follower.{% endif %}</p>
+  {% else %}
+  <p class="note">Everyone involved is already the requester of {{ s.reference }}, so nobody needs to be added or emailed.</p>
+  {% endif %}
+  {% if plan.requesters %}
+  {% if email_on %}
+  <p class="note">Setting: <b>Merge: email the requester</b> is <span class="chip t-green">On</span> in Admin &gt; Settings &gt; Mail, so each is emailed once. {{ plan.survivor_requester }} is not emailed. The wording is the Merge notice template.</p>
+  {% for e in plan.emails %}
+  <details class="merge-email" open>
+    <summary>Email to {{ e.name }} (about {{ e.references }})</summary>
+    <div class="email-box"><div class="hd"><span>To</span><span>{{ e.name }}</span><span>Subject</span><span>{{ e.subject }}</span></div><pre>{{ e.body }}</pre></div>
+  </details>
+  {% endfor %}
+  {% else %}
+  <p class="note">Setting: <b>Merge: email the requester</b> is <span class="chip t-gray">Off</span> in Admin &gt; Settings &gt; Mail, so nobody is emailed.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<div class="confirm-bar">
+  <button type="submit" class="btn btn-primary" hx-disabled-elt="this">Merge {{ plan.candidates|length }} tickets into {{ s.reference }}</button>
+  <a class="btn" href="/tickets">Cancel</a>
+  <p>{{ total_messages }} message{{ "" if total_messages == 1 else "s" }} and {{ total_files }} file{{ "" if total_files == 1 else "s" }} move to {{ s.reference }}. Cancel changes nothing.</p>
+</div>
+{% endif %}
