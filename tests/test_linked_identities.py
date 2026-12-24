@@ -389,7 +389,7 @@ def test_a_code_links_an_address_with_no_account_and_is_stored_hashed(client, db
     me = mk(db_session, "ann@a.example")
     login_as(client, "ann@a.example")
     response = client.post("/settings/link-account/code", data={"address": "Ann@B.example"}, follow_redirects=False)
-    assert response.status_code == 303 and "sent=1" in response.headers["location"]
+    assert response.status_code == 303 and "?sent=" in response.headers["location"]
     assert captured[-1].to == "ann@b.example"
     code = code_in(captured)
     row = db_session.exec(select(LinkCode)).one()
@@ -749,7 +749,7 @@ def test_the_link_page_renders_and_is_reachable_from_my_settings(client, db_sess
     assert "/settings/link-account" in client.get("/settings/notifications").text
     page = client.get("/settings/link-account")
     assert page.status_code == 200 and "Link another account" in page.text
-    assert "6-digit code" in client.get("/settings/link-account", params={"sent": 1, "address": "x@b.example"}).text
+    assert "6-digit code" not in client.get("/settings/link-account", params={"sent": 1, "address": "x@b.example"}).text  # not from the URL (#575)
 
 
 def test_the_admin_users_page_lists_links_and_marks_the_merged_away_account(client, db_session):
