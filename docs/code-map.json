@@ -1358,6 +1358,7 @@
         "tests/test_closing_email.py",
         "tests/test_directory_identity.py",
         "tests/test_email_reactions.py",
+        "tests/test_enduser_details.py",
         "tests/test_entra_check.py",
         "tests/test_follower_updates.py",
         "tests/test_forward_chains.py",
@@ -1977,6 +1978,7 @@
         "app.mail",
         "app.people_directory",
         "app.presence",
+        "app.requester_profile",
         "app.subscriptions",
         "app.time_zones"
       ],
@@ -1991,6 +1993,7 @@
         "tests/test_agent_signature.py",
         "tests/test_directory_identity.py",
         "tests/test_email_reactions.py",
+        "tests/test_enduser_details.py",
         "tests/test_entra_check.py",
         "tests/test_forward_mail.py",
         "tests/test_inbound_mail.py",
@@ -2086,6 +2089,7 @@
         "app.reply_channel",
         "app.report_kit",
         "app.requester_change",
+        "app.requester_profile",
         "app.routers.auth",
         "app.routers.portal",
         "app.routers.tickets",
@@ -3149,6 +3153,7 @@
         "tests/test_email_header.py",
         "tests/test_email_preview.py",
         "tests/test_email_reactions.py",
+        "tests/test_enduser_details.py",
         "tests/test_escalation_tidy.py",
         "tests/test_follower_updates.py",
         "tests/test_forward_chains.py",
@@ -3341,6 +3346,7 @@
         "app.request_questions",
         "app.request_types",
         "app.requester_change",
+        "app.requester_profile",
         "app.required_by",
         "app.resolution",
         "app.routers.action_links",
@@ -3695,6 +3701,7 @@
         "tests/test_email_preview.py",
         "tests/test_email_reactions.py",
         "tests/test_email_templates.py",
+        "tests/test_enduser_details.py",
         "tests/test_entra_check.py",
         "tests/test_escalation.py",
         "tests/test_escalation_tidy.py",
@@ -3801,6 +3808,7 @@
         "tests/test_sla_targets.py",
         "tests/test_split_before_triage.py",
         "tests/test_split_family.py",
+        "tests/test_split_sla.py",
         "tests/test_splitting.py",
         "tests/test_sr_no_priority.py",
         "tests/test_sso_cancel.py",
@@ -3943,6 +3951,7 @@
         "tests/test_msp_real_mail.py",
         "tests/test_reports_more.py",
         "tests/test_schema_values.py",
+        "tests/test_split_sla.py",
         "tests/test_super_admin_assignee.py",
         "tests/test_ticket_thread.py"
       ]
@@ -4508,6 +4517,7 @@
       "file": "app/people_directory.py",
       "functions": [
         "blocklist",
+        "directory_available",
         "internal_person",
         "is_internal",
         "local_search",
@@ -4522,6 +4532,7 @@
         "app.picked_address",
         "app.portal_mailbox",
         "app.requester_change",
+        "app.requester_profile",
         "app.routers.people",
         "app.routers.portal",
         "app.routers.tickets",
@@ -4606,6 +4617,7 @@
         "app.attachment_retries",
         "app.mail",
         "app.requester_change",
+        "app.requester_profile",
         "app.subject_access",
         "app.teams",
         "app.teams_conversations",
@@ -5192,6 +5204,7 @@
         "app.reopening",
         "app.report_kit",
         "app.sla",
+        "app.splitting",
         "app.ticket_service",
         "app.time_zones",
         "app.visibility"
@@ -5388,6 +5401,38 @@
       "tables": [],
       "tests": [
         "tests/test_requester_change.py"
+      ]
+    },
+    {
+      "classes": [
+        "Phone",
+        "Profile"
+      ],
+      "file": "app/requester_profile.py",
+      "functions": [
+        "clear_cache",
+        "lookup",
+        "record_call"
+      ],
+      "imported_by": [
+        "app.routers.tickets",
+        "app.team_activity",
+        "app.thread"
+      ],
+      "imports": [
+        "app.graph_client",
+        "app.identity",
+        "app.models",
+        "app.people_directory",
+        "app.person_data",
+        "app.ticket_service"
+      ],
+      "module": "app.requester_profile",
+      "routes": [],
+      "summary": "The requester's Entra details in the ticket page's End user box, and Call user (issue #250).",
+      "tables": [],
+      "tests": [
+        "tests/test_enduser_details.py"
       ]
     },
     {
@@ -7167,6 +7212,7 @@
         "edit_category",
         "edit_type",
         "email_user",
+        "enduser_details",
         "escalate_ticket",
         "fill_from_canned",
         "find_people_for_requester",
@@ -7193,6 +7239,7 @@
         "preview_take_back",
         "reassign",
         "reclose",
+        "record_call",
         "record_problem_review",
         "remove_note",
         "remove_ticket_follower",
@@ -7256,6 +7303,7 @@
         "app.request_questions",
         "app.request_types",
         "app.requester_change",
+        "app.requester_profile",
         "app.required_by",
         "app.resolution",
         "app.scheduled_jobs",
@@ -7351,6 +7399,11 @@
           "path": "/tickets/{number}/backdate"
         },
         {
+          "handler": "record_call",
+          "method": "POST",
+          "path": "/tickets/{number}/call/{kind}"
+        },
+        {
           "handler": "fill_from_canned",
           "method": "GET",
           "path": "/tickets/{number}/canned"
@@ -7394,6 +7447,11 @@
           "handler": "send_email_anyway",
           "method": "POST",
           "path": "/tickets/{number}/emails/{email_id}/send-anyway"
+        },
+        {
+          "handler": "enduser_details",
+          "method": "GET",
+          "path": "/tickets/{number}/enduser"
         },
         {
           "handler": "escalate_ticket",
@@ -8113,6 +8171,7 @@
       "imports": [
         "app.models",
         "app.settings_store",
+        "app.splitting",
         "app.ticket_service",
         "app.ticket_types",
         "app.time_zones"
@@ -8136,6 +8195,7 @@
         "tests/test_sla.py",
         "tests/test_sla_reopen.py",
         "tests/test_sla_targets.py",
+        "tests/test_split_sla.py",
         "tests/test_sr_no_priority.py",
         "tests/test_ticket_page.py",
         "tests/test_ticket_page_fragments.py",
@@ -8154,6 +8214,7 @@
         "apply_requester_reply",
         "check_manual_status",
         "derived_status",
+        "has_parts_sql",
         "has_sub_tickets",
         "lock_ticket",
         "make_sub_ticket",
@@ -8161,7 +8222,9 @@
         "prefilled_parts",
         "refresh_open_sub_tickets",
         "request_text",
+        "split_original_ids",
         "split_ticket",
+        "sub_requests_only_sql",
         "sub_ticket_count",
         "sub_tickets_summary",
         "sync_original_status",
@@ -8179,10 +8242,12 @@
         "app.msp",
         "app.msp_actions",
         "app.reopening",
+        "app.reports",
         "app.resolution",
         "app.routers.bulk_resolve",
         "app.routers.portal",
         "app.routers.tickets",
+        "app.sla",
         "app.subrequests",
         "app.teams_log_message",
         "app.ticket_service"
@@ -8209,6 +8274,7 @@
         "tests/test_logged_resolved.py",
         "tests/test_scheduled_status.py",
         "tests/test_split_family.py",
+        "tests/test_split_sla.py",
         "tests/test_splitting.py",
         "tests/test_subrequests.py",
         "tests/test_with_supplier.py"
@@ -8513,6 +8579,7 @@
         "app.models",
         "app.notification_settings",
         "app.reactions",
+        "app.requester_profile",
         "app.settings_store",
         "app.status_display",
         "app.time_zones",
@@ -8523,6 +8590,7 @@
       "summary": "The team activity feed: everything that happened on the tickets an agent can open,",
       "tables": [],
       "tests": [
+        "tests/test_enduser_details.py",
         "tests/test_event_classification.py",
         "tests/test_msp_mail.py",
         "tests/test_queue_status_sort.py",
@@ -9208,6 +9276,7 @@
         "app.quoted_text",
         "app.reactions",
         "app.reply_channel",
+        "app.requester_profile",
         "app.teams",
         "app.ticket_emails",
         "app.visibility"
@@ -9399,6 +9468,7 @@
         "app.reports",
         "app.request_questions",
         "app.requester_change",
+        "app.requester_profile",
         "app.required_by",
         "app.resolution",
         "app.routers.admin",
@@ -10483,6 +10553,7 @@
     "tests/test_email_preview.py",
     "tests/test_email_reactions.py",
     "tests/test_email_templates.py",
+    "tests/test_enduser_details.py",
     "tests/test_entra_check.py",
     "tests/test_escalation.py",
     "tests/test_escalation_tidy.py",
@@ -10600,6 +10671,7 @@
     "tests/test_sla_targets.py",
     "tests/test_split_before_triage.py",
     "tests/test_split_family.py",
+    "tests/test_split_sla.py",
     "tests/test_splitting.py",
     "tests/test_sr_no_priority.py",
     "tests/test_sso_cancel.py",

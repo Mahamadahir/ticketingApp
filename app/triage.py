@@ -285,6 +285,8 @@ def triage_ticket(
     else:
         ticket.impact = ticket.urgency = ticket.priority = None  # a service request has none
     recalculate_deadlines(session, ticket)  # a service request's targets come from its kind of request, not the priority
+    # A ticket made already as a problem (a split's part) never changed type, so it has no Next review date yet (#424).
+    start_review(session, ticket, actor_email)
 
     record_event(
         session, ticket, EVENT_TRIAGED, actor_email,

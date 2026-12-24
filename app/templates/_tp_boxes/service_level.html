@@ -56,7 +56,7 @@
       {% endif %}
 
       {% if ticket.type.value == "service_request" and (ticket.due_on or can_set_due) %}
-      <dt>Due{% if ticket.due_on %}<small class="tp-sla-sub">SLA target: end of the Due day in {{ requester_zone }}</small>{% endif %}</dt>
+      <dt>Due{% if ticket.due_on and sla.state != "parts" %}<small class="tp-sla-sub">SLA target: end of the Due day in {{ requester_zone }}</small>{% endif %}</dt>
       {% if editing == "due" %}
       <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/due", "box-sla", "setting the Due date") %}
         <label>Due (end of day, {{ requester_zone }}; not after Required by; blank for default)

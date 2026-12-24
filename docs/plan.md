@@ -682,6 +682,13 @@ and when. Today events sit in a separate History table.
 
 **Changing the end user (#279).** An agent who works a ticket can change who it is for (`app/requester_change.py`): the new person is chosen from the directory (a chevron by the End user's name opens a picker) or an outside address is typed in, the old one is offered as a follower (ticked by default), the change is a ticket event and an audit entry, the new requester is emailed only when ticked (editable template `requester_changed`), and a request waiting for approval cannot be given to one of its approvers. What the new requester sees is whatever any requester sees. The choices are in the decisions log of `docs/build-plan.md`.
 
+**The End user box (#250, owner decision 23 Dec 2026).** The agent ticket page shows the requester's job title, department, office and work
+phone(s) from Entra, looked up live when the ticket is opened and never stored (no column, log or audit entry; a ten minute in-memory
+cache), with no mobile number. The page renders first and the details load after it; if the directory cannot be asked the box says so in
+one line. **Call user** (enabled internal people, agents who work the ticket) opens a Teams call and records "Started a Teams call to the
+requester"; a work phone number is a `tel:` link that records the phone version. Requesters and followers see none of it
+(`app/requester_profile.py`).
+
 **Followers.** Requesters and agents can add followers by email. Followers
 are CC'd on public messages and see the ticket under "Following" in the
 portal. Followers are not read-only (corrected 12 Oct 2026): they can respond,
@@ -811,6 +818,12 @@ ticket, a Major incident or Problem with linked tickets, a ticket in a split (ex
 is then the one kept), a ticket at the MSP or waiting for approval, a ticket the agent
 cannot work. A merged ticket counts as neither met nor breached in the SLA reports. No unmerge. Rules: `app/merging.py`; decisions in
 `docs/build-plan.md`.
+
+**SLA of a split ticket (#405).** A ticket with sub-tickets is measured through them: it has no resolution countdown of its own (the ticket
+page and queue say "Measured on its sub-tickets"), is not counted as breached or at risk, and is left out of the resolution figures of the SLA
+compliance and Response and resolution times reports. An agent's split counts as its first response; automatic sub-requests do not, and a
+request split only into those is left out of both reports' first response figures too (owner decision, 23 Dec 2026). The parts keep their
+own clocks.
 
 **Status of the original while it has sub-tickets.** It is derived, so agents do
 not set it by hand: if every sub-ticket has the same status, the original takes

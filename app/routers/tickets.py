@@ -3,7 +3,7 @@ import logging
 from enum import Enum
 from datetime import datetime, timedelta, timezone
 from html import escape
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -86,7 +86,7 @@ from app.notifications import AWAITING_YOU, mentionable_agents, notify_agent_ema
 from app.identity import person_for_address, requester_emails
 from app.presence import agent_label
 from app.ticket_actions import CARDS, action_chips
-from app import agent_mailbox, identity, mailbox_changes, people_directory, portal_mailbox
+from app import agent_mailbox, identity, mailbox_changes, people_directory, portal_mailbox, requester_profile
 from app.search import normalise, search_condition
 from app.splitting import (
     MAX_DETAILS,
@@ -97,7 +97,9 @@ from app.splitting import (
     SplitError,
     all_sub_tickets_finished,
     check_manual_status,
+    has_parts_sql,
     has_sub_tickets,
+    split_original_ids,
     split_ticket,
     sub_ticket_count,
     sub_tickets_summary,
@@ -310,6 +312,7 @@ def _queue_figures(session: Session, user: User, visible, now: datetime, thresho
     )
     if visible is not None:
         clocked = clocked.where(visible)
+    clocked = clocked.where(~has_parts_sql())  # measured on their sub-tickets (#405)
     states = [sla_view(t, now, threshold, dated).state for t in session.exec(clocked).all()]
     untriaged = _count(session, open_tickets.where(Ticket.triaged_at.is_(None)))
     return {
@@ -417,7 +420,8 @@ def list_tickets(
     now = datetime.now(timezone.utc)
     threshold = at_risk_percent(session)
     dated = dated_rule(session)
-    views = {t.id: sla_view(t, now, threshold, dated) for t in tickets_page.items}
+    with_parts = split_original_ids(session, [t.id for t in tickets_page.items])
+    views = {t.id: sla_view(t, now, threshold, dated, t.id in with_parts) for t in tickets_page.items}
     results_only = wants_results_only(request, RESULTS_TARGET)
     # The header figures and tab counts ignore the filters, so a results-only swap leaves them alone (and skips the queries).
     figures = None if results_only else _queue_figures(session, user, visible, now, threshold, dated, previous)
@@ -1418,6 +1422,46 @@ def change_end_user(
     session.commit()
     session.refresh(ticket)
     return _render_ticket_detail(request, ticket, user, session, notice="; ".join(outcome.notes) or None)
+
+
+@router.get("/{number}/enduser", response_class=HTMLResponse)
+def enduser_details(
+    number: int,
+    request: Request,
+    # Passive: the page asks by itself as it loads (and again after an action), like the presence check-in.
+    user: User = Depends(get_current_user_passively),
+    session: Session = Depends(get_session),
+):
+    """The End user box's Entra details and Call user (#250), loaded by htmx after the ticket page. Looked up live and never
+    stored (app/requester_profile.py). The same access check as the ticket page; Call user only for someone who works it."""
+    if user.role not in AGENT_ROLES:
+        raise HTTPException(status_code=403, detail="Not permitted")
+    ticket = _get_ticket(session, number, user, Access.READ)
+    can_work = ticket_access(user, ticket, access_context(session, user)) >= Access.WORK
+    profile, failed = None, False
+    try:
+        profile = requester_profile.lookup(session, ticket.requester_email)  # ends the transaction before asking Graph
+    except people_directory.DirectoryError:
+        failed = True
+    return templates.TemplateResponse(
+        request, "_enduser_details.html", {"number": number, "profile": profile, "failed": failed, "can_work": can_work},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/{number}/call/{kind}")
+def record_call(
+    number: int,
+    kind: Literal["teams", "phone"],
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """The agent clicked Call user or the phone number (static/call-log.js sends this beside the link, which opens whatever
+    happens here). Records that a call was started, never that it connected, and no number. Only for someone who works the ticket."""
+    ticket = _get_ticket(session, number, user, Access.WORK)
+    requester_profile.record_call(session, ticket, user, kind)
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{number}/reassign", response_class=HTMLResponse)
@@ -3032,9 +3076,10 @@ def _fill_sla(ctx: dict, session: Session, ticket: Ticket, now: datetime) -> Non
     """The clocks the header chip and the Service level box draw."""
     at_risk = at_risk_percent(session)
     dated = dated_rule(session)
-    sla_now = sla_view(ticket, now, at_risk, dated)
+    has_parts = ticket.split_from_id is None and has_sub_tickets(session, ticket)  # a sub-ticket is never split
+    sla_now = sla_view(ticket, now, at_risk, dated, has_parts)
     ctx.update(
-        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk, dated),
+        sla=sla_now, sla_chip=header_sla(ticket, sla_now, now), sla_rows=sla_rows(ticket, now, at_risk, dated, has_parts),
         acknowledged=acknowledged_views(session, [ticket], now).get(ticket.id),
     )
 

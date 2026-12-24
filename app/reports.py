@@ -58,12 +58,16 @@ from app.ticket_service import EVENT_STATUS_CHANGED
 from app.msp import BY_AUTOMATIC, EVENT_MSP_ACKNOWLEDGED, EVENT_MSP_TOLD, EVENT_SENT_TO_MSP
 from app.sla import DUE_DATE_IS_TARGET_SQL, SLA_START_SQL, review_today
 from app.msp_actions import EVENT_TAKEN_BACK
+from app.splitting import has_parts_sql, sub_requests_only_sql
 from app.time_zones import format_moment
 from app.navigation import AGENT_ROLES
 from app.visibility import AccessContext, feedback_condition, visible_ticket_condition
 
 # Where a report lists by priority, a service request (which has none, #423) is its own line instead of falling under "None".
 PRIORITY_GROUP = case((Ticket.type == TicketType.SERVICE_REQUEST, literal(SERVICE_REQUESTS)), else_=Ticket.priority).label("priority_group")
+
+SPLIT_LEFT_OUT = "Left out: split tickets (measured on their parts)"
+SUB_REQUESTS_LEFT_OUT = "Left out of first response too: split only into automatic sub-requests"
 
 NO_TEAM = "(no team)"
 NO_CATEGORY = "(not categorised)"
@@ -192,7 +196,9 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     responded = func.coalesce(Ticket.first_responded_at, case((finished, resolved_when)))
     # First response: met if an agent emailed by the deadline; breached if emailed late, or still not emailed
     # and the deadline has passed (a paused clock is not decided yet).
-    fr_has = Ticket.first_response_due_at.is_not(None)
+    # A request split only into its automatic sub-requests shows no countdown, so its first response is not judged either,
+    # answered or not (#405). One an agent split is judged: the split was its first response.
+    fr_has = and_(Ticket.first_response_due_at.is_not(None), ~sub_requests_only_sql())
     fr_met = and_(fr_has, responded.is_not(None), responded <= Ticket.first_response_due_at)
     fr_breached = and_(
         fr_has,
@@ -203,7 +209,8 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     )
     # Resolution: decided when finished (on time or late), or when open and already overdue.
     # A problem has no resolution target, only a Next review date (app/problem_reviews.py): it is left out of these figures.
-    res_has = and_(resolution_due.is_not(None), Ticket.type != TicketType.PROBLEM)
+    # Nor has a ticket with sub-tickets: it is measured through its parts (#405). Its first response is counted.
+    res_has = and_(resolution_due.is_not(None), Ticket.type != TicketType.PROBLEM, ~has_parts_sql())
     res_met = and_(res_has, finished, resolved_when <= resolution_due)
     res_breached = and_(
         res_has,
@@ -242,9 +249,15 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
     problems_left_out = session.execute(
         sa_select(func.count()).select_from(Ticket).where(*base, *tracked, Ticket.type == TicketType.PROBLEM)
     ).scalar_one()
+    split_left_out = session.execute(  # a problem is already counted by the note above
+        sa_select(func.count()).select_from(Ticket).where(*base, *tracked, Ticket.type != TicketType.PROBLEM, has_parts_sql())
+    ).scalar_one()
+    sub_requests_left_out = session.execute(
+        sa_select(func.count()).select_from(Ticket).where(*base, *tracked, sub_requests_only_sql())
+    ).scalar_one()
     no_sla = session.execute(
         sa_select(func.count()).select_from(Ticket).where(
-            *base, *tracked, Ticket.first_response_due_at.is_(None), Ticket.resolution_due_at.is_(None)
+            *base, *tracked, Ticket.first_response_due_at.is_(None), Ticket.resolution_due_at.is_(None), ~has_parts_sql()
         )
     ).scalar_one()
     return Report(
@@ -256,6 +269,8 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
             ("Left out: backdated tickets", str(backdated)),
             ("Left out: merged tickets", str(merged)),
             ("Left out: problems (measured by review dates)", str(problems_left_out)),
+            (SPLIT_LEFT_OUT, str(split_left_out)),
+            (SUB_REQUESTS_LEFT_OUT, str(sub_requests_left_out)),
             ("Left out: tickets without an SLA", str(no_sla)),
             ("Priority", PRIORITY_NOTE),
             ("First response not yet decided (clock running or paused)", str(undecided_fr)),
@@ -266,6 +281,8 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
             "% met: met out of met plus breached. With no email to the requester, a ticket is judged by when it finished. "
             "Awaiting user, Awaiting approval and Scheduled pauses are in the deadlines; a service request's Due date never moves. "
             "Problems have no resolution target, so only their first response counts. "
+            "A ticket with sub-tickets has its resolution measured on them, not itself. "
+            "Its first response counts if an agent split it, not if all its sub-tickets were made automatically. "
             "A reopened ticket counts once, for its first resolution."
         ),
     )
@@ -301,8 +318,13 @@ def times(session: Session, user: User, levels: AccessContext, filters: ReportFi
         query = query.select_from(Ticket).outerjoin(Team, Ticket.team_id == Team.id).where(*base, *extra)
         return {(name, priority): rest for name, priority, *rest in session.execute(query).all()}
 
-    first_extra = [Ticket.first_responded_at.is_not(None)]
-    resolve_extra = [or_(Ticket.first_resolved_at.is_not(None), and_(Ticket.status.in_(FINISHED_STATUSES), Ticket.resolved_at.is_not(None)))]
+    # A split original's resolution is measured on its parts; its first response is left out only when its sub-tickets were
+    # all made automatically, as in the SLA compliance report (#405).
+    first_extra = [Ticket.first_responded_at.is_not(None), ~sub_requests_only_sql()]
+    resolve_extra = [
+        or_(Ticket.first_resolved_at.is_not(None), and_(Ticket.status.in_(FINISHED_STATUSES), Ticket.resolved_at.is_not(None))),
+        ~has_parts_sql(),
+    ]
     first, resolve = stats(first_seconds, first_extra, True), stats(resolve_seconds, resolve_extra, True)
     first_all, resolve_all = stats(first_seconds, first_extra, False), stats(resolve_seconds, resolve_extra, False)
 
@@ -324,17 +346,26 @@ def times(session: Session, user: User, levels: AccessContext, filters: ReportFi
             *ticket_conditions(user, levels, filters), *_created_in_range(filters), Ticket.merged_into_id.is_not(None)
         )
     ).scalar_one()
+    split_left_out = session.execute(sa_select(func.count()).select_from(Ticket).where(*base, has_parts_sql())).scalar_one()
+    sub_requests_left_out = session.execute(
+        sa_select(func.count()).select_from(Ticket).where(*base, sub_requests_only_sql())
+    ).scalar_one()
     return Report(
         title="Response and resolution times",
         columns=["Team", "Priority", "First response: tickets", "First response: mean (minutes)", "First response: median (minutes)",
                  "Resolution: tickets", "Resolution: mean (minutes)", "Resolution: median (minutes)"],
         rows=rows,
-        notes=[("Left out: backdated tickets", str(backdated)), ("Left out: merged tickets", str(merged)), ("Priority", PRIORITY_NOTE)],
+        notes=[
+            ("Left out: backdated tickets", str(backdated)), ("Left out: merged tickets", str(merged)),
+            (SPLIT_LEFT_OUT, str(split_left_out)), (SUB_REQUESTS_LEFT_OUT, str(sub_requests_left_out)), ("Priority", PRIORITY_NOTE),
+        ],
         description=(
             "Elapsed time, not working time: the SLA clock runs 24 hours a day, every day (it stops only in Awaiting user, in Awaiting approval for approval groups outside IT, and in Scheduled for an incident, major incident or problem). "
             "Tickets created in the range. Resolution time leaves out time spent in Awaiting user, in Awaiting approval (groups outside IT), and in Scheduled for an incident, major incident or problem; first response is the plain "
             "time to the first email an agent sent. Times run from when the SLA clock starts (creation, unless a later start was set; an answer given before it counts as 0). Only tickets that have had a first response, or are "
-            "resolved or closed, are counted. A ticket that was reopened is counted once, for its first resolution."
+            "resolved or closed, are counted. A ticket that was reopened is counted once, for its first resolution. "
+            "A ticket with sub-tickets has no resolution time of its own (its parts are counted); its first response is counted, unless its "
+            "sub-tickets were all made automatically from its request type's sub-request list."
         ),
     )
 
@@ -399,7 +430,6 @@ def reopen_rate(session: Session, user: User, levels: AccessContext, filters: Re
             conditions.append(later.to_value == to_value)
         return exists().where(*conditions)
 
-    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
     team_name = func.coalesce(Team.name, NO_TEAM)
     query = (
         sa_select(
@@ -411,7 +441,7 @@ def reopen_rate(session: Session, user: User, levels: AccessContext, filters: Re
         .select_from(resolved)
         .join(Ticket, Ticket.id == resolved.c.ticket_id)
         .outerjoin(Team, Ticket.team_id == Team.id)
-        .where(*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id))
+        .where(*ticket_conditions(user, levels, filters), ~has_parts_sql())  # a split original: its parts are counted
         .group_by(team_name)
     )
     found = sorted(session.execute(query).all(), key=lambda row: row[0])
@@ -714,8 +744,8 @@ def training_needs(session: Session, user: User, levels: AccessContext, filters:
         .group_by(TicketEvent.ticket_id)
         .subquery()
     )
-    Part = aliased(Ticket)  # a split original is left out: its parts are counted, not the family twice
-    where = [*ticket_conditions(user, levels, filters), ~exists().where(Part.split_from_id == Ticket.id)]
+    # A split original is left out: its parts are counted, not the family twice.
+    where = [*ticket_conditions(user, levels, filters), ~has_parts_sql()]
     parent = aliased(Category)
     category_label = case(
         (Category.id.is_(None), NO_CATEGORY),
