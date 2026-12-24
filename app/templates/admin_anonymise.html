@@ -19,7 +19,7 @@
     {%- if result.failed %}, <strong>{{ result.failed }} could not be deleted yet</strong>. They are queued and the recurring job "blob-cleanup" retries them; the database no longer lists them either way.{% else %}.{% endif %}
     {% if result.outcome.shared_files_kept %}{{ result.outcome.shared_files_kept }} file(s) were identical to files still used on other tickets, so the stored copy was kept for those tickets.{% endif %}
   </p>
-  <p class="note">Stored files may remain recoverable inside the storage account for its soft-delete period (see the staging checklist). The audit log records that this happened, by whom and how many tickets, with a one-way hash of the address and never the address.</p>
+  <p class="note">Stored files may remain recoverable inside the storage account for its soft-delete period. The audit log records that this happened, by whom and how many tickets, with a one-way hash of the address and never the address.</p>
 </section>
 {% else %}
 
@@ -52,7 +52,7 @@
   {% if p.outcome.blob_keys %}<p>{{ p.outcome.blob_keys|length }} stored file(s) will be deleted from storage after the change is saved.{% if p.outcome.shared_files_kept %} {{ p.outcome.shared_files_kept }} identical file(s) are also used on other tickets and stay.{% endif %}</p>{% endif %}
 
   <h3>Tickets kept ({{ p.tickets|length }})</h3>
-  <p class="note">These keep their number, type, category, team, dates, status and events. The subject and resolution notes stay, with any email address in them replaced; read the subjects, because a name written into a subject is <strong>not</strong> found or changed. Internal notes stay too, with the same limit. Staff names, and other people on a shared ticket, are not touched.</p>
+  <p class="note">Subjects and notes stay, with email addresses replaced. Names in them are <strong>not</strong> found: read the subjects. Staff and other people are not changed.</p>
   <ul>{% for reference, status, subject in p.tickets %}<li>{{ reference }} ({{ status }}): {{ subject }}</li>{% endfor %}</ul>
 
   <h3>Also rewritten</h3>

@@ -3,9 +3,7 @@
 {% block content %}
 <h2>Link another account</h2>
 <p class="note">
-  If you have a second email address or Microsoft account (for example at another company in the group), link it to this
-  one. Tickets raised under either address then show in My requests, and signing in with either one gives you the same
-  account. Nothing is deleted. You can unlink again later.
+  Link a second email address or Microsoft account. Requests from both show in My requests. You can unlink later.
 </p>
 {% if done == "applied" %}<p role="status">Linked.</p>{% endif %}
 {% if done == "requested" %}<p role="status">Your request was sent. Because an agent or administrator account is involved, a super admin must approve it.</p>{% endif %}
@@ -50,8 +48,7 @@
 
 <h3>Add a second account</h3>
 <p class="note">
-  Prove the other account is yours in one of two ways. If it is an agent or administrator account, or this one is, a super admin
-  must approve the link before it takes effect. Agent and administrator accounts can only be linked by signing in with them.
+  If either account is an agent or administrator, a super admin must approve. Add such an account by signing in with it.
 </p>
 
 <h4>Sign in with the other account</h4>

@@ -180,7 +180,7 @@ def test_the_card_notes_that_the_parts_will_be_untriaged_and_that_the_requester_
 
     page = client.get(f"/tickets/{original.number}?action=split").text
 
-    assert "has not been triaged" in page and "emailed once" in page
+    assert "goes to the untriaged queue" in page and "emailed once" in page
     set_setting(db_session, SPLIT_EMAIL_ENABLED, "off")
     db_session.commit()
     assert "emailed once" not in client.get(f"/tickets/{original.number}?action=split").text

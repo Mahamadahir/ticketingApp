@@ -277,15 +277,13 @@ def sla_compliance(session: Session, user: User, levels: AccessContext, filters:
             ("Resolution not yet decided (clock running or paused)", str(undecided_res)),
         ],
         description=(
-            "Tickets created in the range. Met means done by the deadline; breached means done late, or not done and already "
-            "overdue; % met is met out of met plus breached. The Awaiting user pause, the Awaiting approval pause (approval groups outside IT), and the Scheduled pause of an incident, major incident or problem, are already in the deadlines "
-            "(a service request's Due date does not move for a pause, so a ticket past its Due date is breached even while paused). "
-            "A problem has no resolution target, so its resolution is not counted here (the Incidents per Problem report shows its review dates); its first response is. A ticket finished without "
-            "an email to the requester is judged by when it finished (resolving counts as the first response when there was none). "
-            "A ticket with sub-tickets has its resolution measured on them, not on itself. Its first response is counted when an agent split it "
-            "(the split is one); when its sub-tickets were all made automatically from its request type's sub-request list, its first response is left out too. "
-            "A ticket that was reopened is counted once, for its first resolution against the deadline it had then; the later "
-            "resolutions, and the restarted target a reopen gives it, are not counted here (the Reopen rate report counts the reopen)."
+            "Tickets created in the range. Met: done by the deadline. Breached: done late, or overdue and not done. "
+            "% met: met out of met plus breached. With no email to the requester, a ticket is judged by when it finished. "
+            "Awaiting user, Awaiting approval and Scheduled pauses are in the deadlines; a service request's Due date never moves. "
+            "Problems have no resolution target, so only their first response counts. "
+            "A ticket with sub-tickets has its resolution measured on them, not itself. "
+            "Its first response counts if an agent split it, not if all its sub-tickets were made automatically. "
+            "A reopened ticket counts once, for its first resolution."
         ),
     )
 

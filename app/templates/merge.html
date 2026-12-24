@@ -24,7 +24,7 @@
 {# One ticket, or one ticket and a number that cannot be the one to keep: the same lookup as the ticket page's card. #}
 {% set only = plan.refused[0] if plan.refused else none %}
 <h1>Merge {% if plan.candidates %}{{ plan.candidates[0].reference }}{% elif plan.refused and plan.refused[0].reference %}{{ plan.refused[0].reference }}{% else %}a ticket{% endif %} into another ticket</h1>
-<p class="note">{% if single %}You ticked one ticket. To choose which of several tickets to keep, tick two or more on the queue. Otherwise say which ticket this one should be merged into.{% else %}Say which ticket this one should be merged into.{% endif %}</p>
+<p class="note">Say which ticket this one should be merged into.</p>
 {% if into_problem %}<div class="refusal" role="alert"><p>{{ into_problem.reason }}</p></div>{% endif %}
 {% if only and (single or not plan.candidates) %}<div class="refusal" role="alert">{{ refusals(plan.refused) }}</div>{% endif %}
 {% if numbers and (plan.candidates or into_problem) %}
@@ -90,7 +90,7 @@
       </label>
       {% endfor %}
     </div>
-    <noscript><p class="note">Choose the ticket to keep, then Confirm below. The list of what moves is on the next screen if scripts are off: choose Show what moves.</p></noscript>
+    <noscript><p class="note">Choose the ticket to keep, then Show what moves.</p></noscript>
     <button type="submit" class="btn" formmethod="get" formaction="/merge">Show what moves</button>
   </section>
   <div id="merge-preview" aria-live="polite">{% include "_merge_preview.html" %}</div>

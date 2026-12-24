@@ -140,12 +140,7 @@ REGISTRY: dict[str, TemplateDef] = {
         TemplateDef(
             key="agent_signature",
             label="Agent signature",
-            description=(
-                "The signature at the bottom of an email an agent sends under their own name: Reply to user, the resolution and "
-                "closing emails, and the emails to the MSP. Automatic emails carry none. It is plain text, and a web address "
-                "in it becomes a link when the email is a reply. {job_title} is the agent's Entra job title; if it is blank its "
-                "line is left out. Leave it empty for no signature."
-            ),
+            description="For emails agents send (replies, resolution, closing, MSP), not automatic ones. Empty for none.",
             summary="The signature at the bottom of an agent's email.",
             body_default=(
                 "{agent_name}\n{job_title}\n\nTel: +44 (0)207 404 9390\nFax: +44 (0)207 404 8995\n"
@@ -190,12 +185,7 @@ REGISTRY: dict[str, TemplateDef] = {
         TemplateDef(
             key="acknowledgement",
             label="Acknowledgement",
-            description=(
-                "Sent once to the person who emails IT, when their email opens a ticket, copying the colleagues and forwarder who were on that email; the same words are the bot's answer when a "
-                "message in Teams opens one. It is only a receipt: "
-                "keep it free of ticket content, a queue position or a promised time (an emailed ticket has no "
-                "priority until it is triaged). It goes out under the ticket's own subject."
-            ),
+            description="Receipt for a ticket opened by email (copying others on it) or Teams. No ticket details or promised times.",
             summary="Sent once to the person who emails IT, when their email opens a ticket.",
             body_default="This issue has been logged as {reference} with IT. We'll be in touch.",
             body_placeholders={"reference": _COMMON["reference"], "ticket_number": _COMMON["ticket_number"]},
@@ -331,13 +321,7 @@ REGISTRY: dict[str, TemplateDef] = {
         TemplateDef(
             key="closed",
             label="Closed email",
-            description=(
-                "Sent to the requester, copying the followers, when an agent closes a ticket that was not resolved "
-                "first (the closing notes are required). It goes out under the ticket's own subject. It has no "
-                "reopen link: only a resolved ticket can be reopened, and a reply to a closed ticket opens a new "
-                "ticket linked to this one. A ticket that was resolved first, then closed, gets no closed email: "
-                "it already had the resolution email."
-            ),
+            description="Sent when a ticket is closed without being resolved first. No reopen link: a reply opens a new linked ticket.",
             summary="Sent to the requester when an agent closes a ticket that was not resolved first.",
             body_default=(
                 "Your ticket {reference} has been closed.\n\n"
@@ -846,14 +830,7 @@ REGISTRY: dict[str, TemplateDef] = {
         TemplateDef(
             key="mailbox_setup_owner",
             label="Mailbox changes: set up, asked for by another person (to the mailbox owner)",
-            description=(
-                "Sent ONCE to the owner of a mailbox when changes that SOMEONE ELSE asked for on their mailbox (forwarding, Full access "
-                "or Send As) are set up: after an approval, or when an agent sets them up from a ticket. {changes} lists every change "
-                "(the person, what they get and when it starts and ends); {approved_by} says who approved it; {stop_link} is the owner's page "
-                "in the portal where they can Stop now or Cancel a change (or they can ask IT Support). The owner gets no email "
-                "when each change starts or ends; the people given access do. Never sent for a request about the person's own mailbox: "
-                "that person asked for it themselves and was told by the acknowledgement."
-            ),
+            description="Sent once to a mailbox owner when changes someone else asked for are set up.",
             subject_default="Changes have been set up on your mailbox",
             subject_placeholders={},
             summary="Sent once to a mailbox owner when changes someone else asked for are made.",

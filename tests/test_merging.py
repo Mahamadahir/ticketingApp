@@ -458,7 +458,7 @@ def test_a_part_can_only_be_the_ticket_that_is_kept(client, db_session):
 
     with pytest.raises(MergeError) as away:
         merge_tickets(db_session, me, levels(db_session, user), plain.number, [part.number])
-    assert "cannot be merged away" in str(away.value) and "can only be the ticket that is kept" in str(away.value)
+    assert "can only be the ticket that is kept" in str(away.value)
     assert "can only be the ticket that is kept" in reason(db_session, user, part)
     assert reason(db_session, user, part, keep=True) is None
     db_session.rollback()
@@ -528,7 +528,7 @@ def test_the_merge_into_card_works_into_a_part_and_is_refused_from_a_part(client
     assert "Found" in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(part.number)}).text
     assert "so nothing can be merged into it" in client.get(f"/tickets/{plain.number}/merge-into", params={"into": str(original.number)}).text
     card = client.get(f"/tickets/{part.number}?action=merge").text
-    assert "cannot be merged away" in card and 'name="into"' not in card
+    assert "it can only be the ticket that is kept" in card and 'name="into"' not in card
 
 
 def test_typing_a_ticket_number_the_agent_cannot_open_never_confirms_it_exists(client, db_session):
@@ -611,7 +611,7 @@ def test_a_major_incident_with_linked_tickets_is_refused_but_one_without_links_i
     db_session.commit()
 
     assert "is a Major incident with 1 linked ticket" in reason(db_session, user, major)
-    assert "Merging it would break those links" in reason(db_session, user, major)
+    assert "Unlink them first" in reason(db_session, user, major)
     child.linked_parent_id = None
     db_session.add(child)
     db_session.commit()
@@ -625,7 +625,7 @@ def test_tickets_in_a_split_are_refused_whether_the_original_or_a_part(client, d
     assert split(client, original, ("One", ""), ("Two", "")).status_code == 200
     part, _ = subs_of(db_session, original)
 
-    assert "was split from another ticket" in reason(db_session, user, part)  # as a ticket to merge away; it can still be kept
+    assert "is part of a split" in reason(db_session, user, part)  # as a ticket to merge away; it can still be kept
     assert "was split into 2 tickets" in reason(db_session, user, original)
 
 

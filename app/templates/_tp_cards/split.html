@@ -1,10 +1,10 @@
 {% from "_icons.html" import bin_icon %}
   {% if ticket.triaged_at %}
-  <p class="note">Each part with a subject becomes its own ticket, triaged like this one (type, category, impact, urgency, team); amend or assign it on its own page.</p>
+  <p class="note">Each part becomes its own ticket, triaged like this one.</p>
   {% else %}
-  <p class="note">This ticket has not been triaged, so each part is made untriaged: it goes to the untriaged queue and is triaged on its own, with its own category, team and priority. This ticket stays as their parent and keeps the conversation with the requester.</p>
+  <p class="note">Each part goes to the untriaged queue. This ticket stays as their parent and keeps the conversation.</p>
   {% endif %}
-  <p class="note">The parts start with this ticket's subject and what the requester wrote: trim each down to that part's issue. Nothing is made until you press Split. Empty a part's boxes (or press Clear) to leave it out; a part with details needs a subject. A ticket needs at least two sub-tickets in all. Sub-requests made automatically count too.{% if split_email_on %} The requester is emailed once to say the request was split, listing the new tickets (Admin &gt; Email templates, "Split notice").{% endif %}</p>
+  <p class="note">Trim each part to one issue, or clear it. Two sub-tickets minimum in all. Nothing is made until Split.{% if split_email_on %} The requester is emailed once to say the request was split, listing the new tickets (Admin &gt; Email templates, "Split notice").{% endif %}</p>
   <p class="note" data-split-limit>Up to {{ max_sub_tickets }} sub-tickets in all{% if split_existing %}; this ticket can take {{ split_room }} more{% endif %}.{% if split_shown >= split_parts|length %} That is the most this ticket can have.{% endif %}</p>
   <form class="tp-form" method="post" action="/tickets/{{ ticket.number }}/split" hx-post="/tickets/{{ ticket.number }}/split" hx-target="main" hx-swap="innerHTML">
     {% for part in split_parts %}

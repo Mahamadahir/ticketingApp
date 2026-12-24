@@ -99,7 +99,7 @@
 {% endif %}
 
 {% if approval_waiting %}
-<p class="note tp-banner"><b>Waiting: no active approvers{% if approval_waiting_group %} in {{ approval_waiting_group.name }}{% endif %}.</b> The approval starts by itself once an active member is added to the group or reactivated. Its status cannot be changed by hand until then. The SLA clock is running.</p>
+<p class="note tp-banner"><b>Waiting: no active approvers{% if approval_waiting_group %} in {{ approval_waiting_group.name }}{% endif %}.</b> It starts when the group has an active member. Status is locked until then; SLA is {{ "paused" if ticket.sla_paused_at else "running" }}.</p>
 {% if can_waive %}
 <form hx-post="/tickets/{{ ticket.number }}/approval/waive" hx-target="main" hx-swap="innerHTML">
   <p class="note">Super admin: let this request through without waiting for approvers.</p>
@@ -107,7 +107,7 @@
 </form>
 {% endif %}
 {% elif ticket.status.value == "awaiting_approval" %}
-<p class="note tp-banner"><b>Waiting for approval</b> ({{ approval_rule }}). The ticket moves on when its approvers decide; its status cannot be changed by hand until then. The SLA clock is running.{% if approval_note %} {{ approval_note }}{% endif %}</p>
+<p class="note tp-banner"><b>Waiting for approval</b> ({{ approval_rule }}). Status is locked until the approvers decide. SLA is {{ "paused" if ticket.sla_paused_at else "running" }}.{% if approval_note %} {{ approval_note }}{% endif %}</p>
 {% endif %}
 
 {% if ticket.is_escalated %}

@@ -92,7 +92,7 @@ def test_an_oversized_copy_is_ignored(public, db_session, ann):
 def test_help_sent_as_html_still_gives_the_help(public, db_session, ann, connector):
     say(public, "help", attachments=html("<p>help</p>"))
     assert tickets(db_session) == []
-    assert last_text(connector).startswith("Message me what you need")
+    assert last_text(connector).startswith("Tell me what you need")
 
 
 def test_a_reply_to_an_open_ticket_gets_the_same_treatment(public, db_session, ann):

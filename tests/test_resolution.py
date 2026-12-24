@@ -210,7 +210,7 @@ def test_a_preview_shows_the_email_and_records_nothing(client, db_session):
     assert "To:</b> walkin@example.com" in page and "boss@example.com" in page
     assert f"Subject:</b> [{ticket.reference}] Printer jam" in page
     assert "Replaced the roller" in page and "has been resolved" in page
-    assert "stops its SLA clock" in page
+    assert "stops the SLA clock" in page
     assert recorded(db_session) == before and fresh(db_session, ticket).status == TicketStatus.OPEN
 
 

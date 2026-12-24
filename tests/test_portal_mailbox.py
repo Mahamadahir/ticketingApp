@@ -520,7 +520,7 @@ def test_the_form_has_no_keep_a_copy_field_and_no_confirmation_and_says_a_rule_a
     page = client.get(f"/portal/new?request_type_id={world.type.id}").text
     assert 'name="keep_copy"' not in page and "confirm_no_copy" not in page and "Keep a copy" not in page
     assert 'id="mb-dialog"' not in page and "mb-confirm-block" not in page
-    assert "IT Support forwarding" in page and "Outlook rules" in page and "stops" in page
+    assert "IT Support forwarding" in page and "rule in Outlook stops it" in page
 
 
 def test_a_request_needs_no_confirmation_and_the_copy_is_always_kept(client, db_session, world, friend):

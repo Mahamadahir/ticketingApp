@@ -1,7 +1,7 @@
   {% if merge_refusal %}
   <div class="refusal" role="alert"><p>{{ merge_refusal }}</p></div>
   {% else %}
-  <p class="note">This ticket closes as "Merged into" the ticket you choose. Its messages, files and followers move there, and its requester becomes a follower of it (you can untick that on the next page). Nothing happens until you confirm on the next page.</p>
+  <p class="note">This ticket closes; its messages, files and followers move to the one you keep. Confirm next.</p>
   <form class="tp-form" method="get" action="/merge">
     <input type="hidden" name="number" value="{{ ticket.number }}" />
     <label>Ticket to keep (number)

@@ -417,7 +417,7 @@ def test_an_email_is_held_back_when_another_agent_emailed_after_the_page_loaded(
     page = response.text
     assert "Not sent yet" in page and "<b>Bob Rowe</b> emailed the requester at" in page
     assert "Bob already replied with the fix" in page  # an excerpt of what went out
-    assert "Send anyway" in page and ">Cancel</a>" in page
+    assert "Send anyway" in page and ">Read new posts</a>" in page
     assert "Ann&#39;s draft text</textarea>" in page  # the draft is kept in the composer
     assert messages_of(db_session, ticket) == before  # nothing was sent or recorded
     assert 'data-compose="email"' in page and 'data-compose="note"' not in page  # the email card is the one open

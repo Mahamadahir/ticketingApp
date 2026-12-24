@@ -40,7 +40,7 @@ PAGES = {
     "msp mail": ("/msp-mail", False, True),
     "reports": ("/reports", False, False),
     "team activity": ("/tickets/activity", False, True),
-    "my notification settings": ("/settings/notifications", False, True),
+    "my notification settings": ("/settings/notifications", False, False),
 }
 
 

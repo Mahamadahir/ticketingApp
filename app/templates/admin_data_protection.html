@@ -16,9 +16,7 @@
     before anything is disclosed. Staff work is listed by reference only.
   </p>
   <p>
-    The file is built when you press the button, sent to you and then deleted: it is not kept on the server and
-    there is no link to share. Each export is recorded in the audit log. Attachments are added up to
-    {{ max_mb }} MB (Admin &gt; Settings); anything over is listed with its size.
+    The ZIP is not stored; each export is audited. Past {{ max_mb }} MB, attachments are only listed.
   </p>
 {% endcall %}
 
@@ -31,7 +29,7 @@
       <div class="form-grid">
         <label class="field field-wide">Email address <input type="email" name="address" maxlength="254" required value="{{ address or '' }}" /></label>
         <label class="field-check field-wide"><input type="checkbox" name="name_other_person" value="true" /> Name the other person in mailbox changes</label>
-        <p class="note field-wide">Unticked, a scheduled mailbox change names only this person; the other person is shown as "another person". Whether to name them is a question for the data protection lead (issue 319).</p>
+        <p class="note field-wide">Unticked, a scheduled mailbox change names only this person; the other person is shown as "another person".</p>
       </div>
       <div class="form-actions"><button type="submit" class="btn btn-primary">Download export</button></div>
     </form>

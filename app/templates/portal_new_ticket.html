@@ -77,16 +77,14 @@
         <fieldset>
           <legend>For someone else (agents)</legend>
           <p class="note">
-            Leave the email blank to raise this for yourself. Fill it in when someone came to the desk or phoned and
-            you are logging it for them; the ticket then reads "Raised by you for them". Everything below applies only
-            to a ticket raised for someone else.
+            Leave blank to raise this for yourself. Everything below applies only when raising for someone else.
           </p>
           {{ people_picker("pp-for", "directory_or_address", "for_email", "Their email address", oid_name="for_object_id", hint="Search the directory, or type an address outside it.") }}
-          <p class="note">{{ "They are set to be told by email that you raised this for them, unless they have turned that off in their own notification settings (the ticket records which). No email is sent yet: sending starts when mail is connected." if tell_requester else "They will not be emailed about this (switched off in Settings)." }}</p>
+          <p class="note">{{ "They are set to be told by email that you raised this for them, unless they have turned that off in their own notification settings (the ticket records which)." if tell_requester else "They will not be emailed about this (switched off in Settings)." }}</p>
 
           <h4>Classify and assign now (optional)</h4>
-          <p class="note">A ticket you already understand can skip the triage queue. Choose a category, and for an incident or a problem the impact and urgency, together. A service request has no impact or urgency (its urgency is its Needed by date), and a major incident is always P1.</p>
-          <label>Type (a kind of request chosen above makes it a service request whatever this says)
+          <p class="note">Choose a category to skip triage. Incidents and problems also need impact and urgency.</p>
+          <label>Type (ignored for a kind of request)
             <select name="ticket_type">
               {% for type in ticket_types %}<option value="{{ type.value }}">{{ type.label }}</option>{% endfor %}
             </select>
@@ -115,10 +113,7 @@
 
           <h4>Fixed in person? (optional)</h4>
           <p class="note">
-            If this was reported and fixed before you logged it, say when (in your time zone, {{ viewer_zone() }}, up to 30 days back). A ticket with a
-            resolved time is created already resolved, needs a category (and, for an incident or a problem, impact and urgency), and has no SLA. (A
-            request that needs approval cannot be logged as already resolved: it waits for its approvers first.) Leave
-            Reported blank with a Resolved time and it is taken to have been reported at that moment.
+            Up to 30 days back, your time ({{ viewer_zone() }}). A Resolved time logs it as resolved: needs the triage fields above, no SLA, not for requests needing approval. Blank Reported uses that time.
           </p>
           <label>Reported <input type="datetime-local" name="reported_at" /></label>
           <label>Resolved <input type="datetime-local" name="resolved_at" /></label>

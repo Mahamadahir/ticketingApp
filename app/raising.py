@@ -70,7 +70,7 @@ def tell_requester_decision(session: Session, requester_email: Optional[str] = N
     requester = person_for_address(session, requester_email) if requester_email else None
     if requester is not None and not is_enabled(session, requester, RAISED_FOR_YOU, EMAIL):
         return False, "they turned this off in their own notification settings"
-    return True, "they will be told by email once mail is connected"
+    return True, "they are set to be told by email"
 
 
 def should_tell_requester(session: Session, requester_email: Optional[str] = None) -> bool:

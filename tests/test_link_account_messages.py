@@ -66,7 +66,6 @@ FIXED = {
 FILLED = {
     "already-merged": "{email} is already linked into another account. Unlink it first.",
     "main-inactive": "{email} is inactive, so it cannot be the main account.",
-    "not-sent-because": "The code could not be sent: {reason}.",
     "code-wrong": "That code is not right. You have {left} more {tries}.",
 }
 
@@ -252,7 +251,7 @@ def test_wrong_codes_say_how_many_tries_are_left(client, me, captured):
 
 
 @pytest.mark.parametrize("failure, key, sentence", [
-    (Unsendable("Email sending is switched off"), "not-sent-because", "The code could not be sent: Email sending is switched off."),
+    (Unsendable("Email sending is switched off"), "not-sent", "The code could not be sent. Try again later."),
     (RuntimeError("boom"), "not-sent", "The code could not be sent. Try again later."),
 ])
 def test_a_failed_send(client, me, monkeypatch, failure, key, sentence):

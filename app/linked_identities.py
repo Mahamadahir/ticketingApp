@@ -189,7 +189,6 @@ LINK_ERRORS = {
     "too-many-codes": "Too many codes have been asked for lately. Try again in an hour.",
     "too-many-tries-lately": "Too many wrong tries for that address lately. Try again in an hour.",
     "not-sent": "The code could not be sent. Try again later.",
-    "not-sent-because": "The code could not be sent: {reason}.",
     "no-code": "There is no code waiting for that address. Ask for a new one.",
     "code-expired": "That code has expired. Ask for a new one.",
     "too-many-tries": "Too many wrong tries for that address. Try again in an hour.",
@@ -653,13 +652,11 @@ def request_code(
     try:
         send_link_code(session, address, code, me.display_name or me.email, minutes, send)
     except Exception as error:
-        log.warning("Link code email to %s failed: %s", address, type(error).__name__)
+        log.warning("Link code email to %s failed: %s", address, error if isinstance(error, Unsendable) else type(error).__name__)
         row = session.get(LinkCode, row.id)
         row.used_at = now  # that code was never delivered, so it is not a code anyone can use
         session.add(row)
         session.commit()
-        if isinstance(error, Unsendable):
-            raise refused("not-sent-because", reason=str(error))
         raise refused("not-sent")
     return row
 

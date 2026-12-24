@@ -619,8 +619,8 @@ def test_the_followers_box_has_one_visible_line_and_the_rest_in_a_closed_details
     assert '<p class="note">Copied on every email to the requester.</p>' in box
     help_block = box.split('<details class="page-help tp-follower-help">', 1)[1].split("</details>", 1)[0]
     assert "<summary>Who followers are</summary>" in help_block
-    assert "External followers also see the ticket in the portal" in help_block
-    assert "following gives them no access to the ticket" in help_block
+    assert "External followers can read and reply in the portal" in help_block
+    assert "Following gives an agent no access to the ticket" in help_block
     assert "External followers" not in box.split("<details", 1)[0]  # the long text is not in the visible part
     # rows: address, a muted chip for internal, the merge line, then Remove
     assert box.count('class="tp-follower"') == 3

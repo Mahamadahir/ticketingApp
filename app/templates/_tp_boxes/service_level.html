@@ -32,7 +32,7 @@
         <label>Why the date is being moved (only if you change it)
           <input type="text" name="due_reason" maxlength="500" /></label>
         {% else %}
-        <label>Scheduled for (the day it comes back to Open; never an SLA target, the SLA clock is paused meanwhile)
+        <label>Scheduled for (back to Open that day; SLA paused until then)
           <input type="date" name="due_on" value="{{ ticket.scheduled_for.isoformat() if ticket.scheduled_for else "" }}" /></label>
         <label>Why it is Scheduled (required; a new reason if you move the date, for example: user busy until Friday)
           <input type="text" name="due_reason" maxlength="500" /></label>
@@ -59,7 +59,7 @@
       <dt>Due{% if ticket.due_on and sla.state != "parts" %}<small class="tp-sla-sub">SLA target: end of the Due day in {{ requester_zone }}</small>{% endif %}</dt>
       {% if editing == "due" %}
       <dd>{% call edit_form("/tickets/" ~ ticket.number ~ "/due", "box-sla", "setting the Due date") %}
-        <label>Due (the SLA target is the end of this day in {{ requester_zone }}; never after Required by; blank puts it back to the default)
+        <label>Due (end of day, {{ requester_zone }}; not after Required by; blank for default)
           <input type="date" name="due_on" value="{{ ticket.due_on.isoformat() if ticket.due_on else "" }}" /></label>
         <label>Why Due is being moved (required when it changes)
           <input type="text" name="due_reason" maxlength="500" /></label>

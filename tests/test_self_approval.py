@@ -172,7 +172,7 @@ def test_the_portal_and_the_ticket_page_show_the_self_approval(client, db_sessio
     ticket = raised_and_triaged(client, db_session, self_type(db_session, emails, 100))
     client.post("/auth/logout")
     login_as(client, REQUESTER)
-    assert "Your own approval was recorded automatically" in client.get(f"/portal/{ticket.number}").text
+    assert "Your approval was recorded automatically" in client.get(f"/portal/{ticket.number}").text
     client.post("/auth/logout")
     login_as(client, "agent@example.com")
     assert SELF_APPROVED_COMMENT in client.get(f"/tickets/{ticket.number}").text

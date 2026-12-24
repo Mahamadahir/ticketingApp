@@ -11,7 +11,7 @@
 {% endif %}
 <p class="queue-showing" role="status">Showing {{ page.items|length }} of {{ page.total_items }}{% if includes_finished %}, including finished tickets{% endif %}{% if q or team_id or source or status or sort %} <a href="{{ list_link(q='', source='', status='', sort='', team_id=None, mine=mine, untriaged=untriaged) }}" class="btn">Clear search and filters</a>{% endif %}</p>
   {% if person_filters %}<p class="note" role="status">Only tickets {{ person_filters|map(attribute=0)|join(" and ") }}. <a href="{{ list_link(mine=mine, untriaged=untriaged) }}">Show all</a></p>{% endif %}
-  {% if q %}<p class="note">{{ page.total_items }} ticket{{ "" if page.total_items == 1 else "s" }} you can open match "{{ q }}" (subject, requester, number, and every message including internal notes).</p>{% endif %}
+  {% if q %}<p class="note">{{ page.total_items }} ticket{{ "" if page.total_items == 1 else "s" }} you can open match "{{ q }}" (including messages and internal notes).</p>{% endif %}
 
   {% if page.items %}
   <form method="get" action="/bulk-resolve">
