@@ -32,6 +32,8 @@ REACTIONS_BLOB_ID = f"Binary {REACTION_PROPERTY_SET} Name MapiReactionsBlob"
 SENT_ITEMS_SELECT = "id,subject,internetMessageId,sentDateTime,lastModifiedDateTime,toRecipients,ccRecipients"
 REACTION_EXPAND = f"singleValueExtendedProperties($filter=id eq '{REACTIONS_COUNT_ID}' or id eq '{REACTIONS_BLOB_ID}')"
 USER_SELECT = "id,displayName,mail,jobTitle,department,accountEnabled,userType"
+# The ticket page's End user box (#250, app/requester_profile.py). Never mobilePhone.
+PROFILE_SELECT = "id,mail,userPrincipalName,jobTitle,department,officeLocation,businessPhones,accountEnabled,userType"
 TOKEN_URL_TEMPLATE = "https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
 
 
@@ -137,11 +139,13 @@ class GraphClient:
                 self._identity_token, self._identity_expires_at = managed_identity_token()
             return {"Authorization": f"Bearer {self._identity_token}"}
 
-    def _directory_get(self, url: str, params: dict, extra_headers: dict[str, str] | None = None) -> httpx.Response:
+    def _directory_get(
+        self, url: str, params: dict, extra_headers: dict[str, str] | None = None, timeout: float = 15
+    ) -> httpx.Response:
         """GET for a directory read. A token fetched before the User.Read.All grant was made carries no roles and stays valid for
         hours, so on a 401 or 403 in identity mode the cached token is dropped and the call is made once more with a fresh one."""
         def attempt() -> httpx.Response:
-            return httpx.get(url, params=params, headers={**self._directory_headers(), **(extra_headers or {})}, timeout=15)
+            return httpx.get(url, params=params, headers={**self._directory_headers(), **(extra_headers or {})}, timeout=timeout)
 
         response = attempt()
         if settings.graph_directory_by_identity and not settings.graph_configured and response.status_code in (401, 403):
@@ -230,7 +234,7 @@ class GraphClient:
         response.raise_for_status()
         return response.json().get("timeZone") or None
 
-    def search_users(self, text: str, limit: int = 25) -> list[dict]:
+    def search_users(self, text: str, limit: int = 25, timeout: float = 15) -> list[dict]:
         """People whose name or address matches `text` (GET /users with `$search`, which needs the `ConsistencyLevel: eventual`
         header), for the portal's people picker (#309). Asks Graph for enabled accounts only (guests and the rest are refused in code, `userType` can be null) and the caller checks the
         answer again (app/people_directory.py), since this is a hint, not the rule. Each row is Graph's own: id, displayName,
@@ -249,6 +253,7 @@ class GraphClient:
                 "$count": "true",
             },
             {"ConsistencyLevel": "eventual"},
+            timeout,
         )
         response.raise_for_status()
         return list(response.json().get("value", []))
@@ -258,6 +263,18 @@ class GraphClient:
         directory has no such user (404). Needs User.Read.All (application). Any other failure raises."""
         response = self._directory_get(f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}", {"$select": USER_SELECT})
         if response.status_code in (400, 404):  # 400: not even an id Graph can read
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    def user_profile(self, object_id: str, timeout: float) -> dict | None:
+        """One person's job title, department, office and work phones by object id (GET /users/{oid}, PROFILE_SELECT), for the ticket
+        page's End user box (#250), or None when the directory has no such user. Needs User.Read.All (application). Raises on any
+        other failure. The answer is shown and cached in memory only: never stored or logged."""
+        response = self._directory_get(
+            f"{GRAPH_BASE_URL}/users/{quote(object_id, safe='')}", {"$select": PROFILE_SELECT}, timeout=timeout
+        )
+        if response.status_code in (400, 404):
             return None
         response.raise_for_status()
         return response.json()

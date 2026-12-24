@@ -3,7 +3,7 @@ import logging
 from enum import Enum
 from datetime import datetime, timedelta, timezone
 from html import escape
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -86,7 +86,7 @@ from app.notifications import AWAITING_YOU, mentionable_agents, notify_agent_ema
 from app.identity import person_for_address, requester_emails
 from app.presence import agent_label
 from app.ticket_actions import CARDS, action_chips
-from app import agent_mailbox, identity, mailbox_changes, people_directory, portal_mailbox
+from app import agent_mailbox, identity, mailbox_changes, people_directory, portal_mailbox, requester_profile
 from app.search import normalise, search_condition
 from app.splitting import (
     MAX_DETAILS,
@@ -1422,6 +1422,46 @@ def change_end_user(
     session.commit()
     session.refresh(ticket)
     return _render_ticket_detail(request, ticket, user, session, notice="; ".join(outcome.notes) or None)
+
+
+@router.get("/{number}/enduser", response_class=HTMLResponse)
+def enduser_details(
+    number: int,
+    request: Request,
+    # Passive: the page asks by itself as it loads (and again after an action), like the presence check-in.
+    user: User = Depends(get_current_user_passively),
+    session: Session = Depends(get_session),
+):
+    """The End user box's Entra details and Call user (#250), loaded by htmx after the ticket page. Looked up live and never
+    stored (app/requester_profile.py). The same access check as the ticket page; Call user only for someone who works it."""
+    if user.role not in AGENT_ROLES:
+        raise HTTPException(status_code=403, detail="Not permitted")
+    ticket = _get_ticket(session, number, user, Access.READ)
+    can_work = ticket_access(user, ticket, access_context(session, user)) >= Access.WORK
+    profile, failed = None, False
+    try:
+        profile = requester_profile.lookup(session, ticket.requester_email)  # ends the transaction before asking Graph
+    except people_directory.DirectoryError:
+        failed = True
+    return templates.TemplateResponse(
+        request, "_enduser_details.html", {"number": number, "profile": profile, "failed": failed, "can_work": can_work},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/{number}/call/{kind}")
+def record_call(
+    number: int,
+    kind: Literal["teams", "phone"],
+    user: User = Depends(require_roles(*AGENT_ROLES)),
+    session: Session = Depends(get_session),
+):
+    """The agent clicked Call user or the phone number (static/call-log.js sends this beside the link, which opens whatever
+    happens here). Records that a call was started, never that it connected, and no number. Only for someone who works the ticket."""
+    ticket = _get_ticket(session, number, user, Access.WORK)
+    requester_profile.record_call(session, ticket, user, kind)
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{number}/reassign", response_class=HTMLResponse)

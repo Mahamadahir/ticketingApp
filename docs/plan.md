@@ -682,6 +682,13 @@ and when. Today events sit in a separate History table.
 
 **Changing the end user (#279).** An agent who works a ticket can change who it is for (`app/requester_change.py`): the new person is chosen from the directory (a chevron by the End user's name opens a picker) or an outside address is typed in, the old one is offered as a follower (ticked by default), the change is a ticket event and an audit entry, the new requester is emailed only when ticked (editable template `requester_changed`), and a request waiting for approval cannot be given to one of its approvers. What the new requester sees is whatever any requester sees. The choices are in the decisions log of `docs/build-plan.md`.
 
+**The End user box (#250, owner decision 23 Dec 2026).** The agent ticket page shows the requester's job title, department, office and work
+phone(s) from Entra, looked up live when the ticket is opened and never stored (no column, log or audit entry; a ten minute in-memory
+cache), with no mobile number. The page renders first and the details load after it; if the directory cannot be asked the box says so in
+one line. **Call user** (enabled internal people, agents who work the ticket) opens a Teams call and records "Started a Teams call to the
+requester"; a work phone number is a `tel:` link that records the phone version. Requesters and followers see none of it
+(`app/requester_profile.py`).
+
 **Followers.** Requesters and agents can add followers by email. Followers
 are CC'd on public messages and see the ticket under "Following" in the
 portal. Followers are not read-only (corrected 12 Oct 2026): they can respond,
