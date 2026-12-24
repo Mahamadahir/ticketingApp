@@ -144,16 +144,21 @@ def user_foreign_keys() -> set[str]:
 
 
 class LinkError(Exception):
-    """A link that must not happen, in words for the person who asked. A refusal a super admin can meet on Admin >
-    Users also has a `key` in LINK_ERRORS (and the `account_id` its sentence names): see `refused`."""
+    """A link that must not happen, in words for the person who asked. Raised through `refused`, so every refusal has
+    a `key` in LINK_ERRORS, with what its sentence names: the `account_id` for `{email}`, and the `values` for the rest."""
 
-    def __init__(self, message: str, key: str = "refused", account_id: Optional[int] = None):
+    def __init__(self, message: str, key: str = "refused", account_id: Optional[int] = None, values: Optional[dict] = None):
         super().__init__(message)
-        self.key, self.account_id = key, account_id
+        self.key, self.account_id, self.values = key, account_id, values or {}
 
 
-# The refusals Admin > Users can show: key -> sentence. The page is reached by a redirect that carries the key, never
-# the words, so a link cannot put text of its own on the page (#339). `{email}` is read from the named account.
+CANNOT_BY_CODE = (
+    "That address cannot be linked with an emailed code. Try signing in with that account instead, or ask an administrator."
+)  # one message for 'an agent or admin account', 'break-glass' and 'already linked', so the form cannot be used to probe
+
+# Every refusal: key -> sentence. Admin > Users (#339) and Link another account (#575) are reached by a redirect that
+# carries the key, never the words, so a link cannot put text of its own on either page. `{email}` is read from the named
+# account; other braces are filled on the server from the refusal, never from the URL.
 LINK_ERRORS = {
     "accounts-missing": "Both addresses must belong to existing accounts (an account exists once its person has signed in).",
     "same-account": "That is the same account.",
@@ -167,22 +172,53 @@ LINK_ERRORS = {
     "not-in-force": "That link is not in force.",
     "super-admin-only": "Only a super admin can unlink this one.",
     "refused": "That link could not be changed.",
+    "not-an-address": "That is not an email address.",
+    "shared-mailbox": "That is the shared support mailbox, not a person.",
+    "never-follow": "That address is on the never-follow list (a shared mailbox or distribution list), so it cannot be linked.",
+    "placeholder-address": "That is not a real address.",
+    "cannot-by-code": CANNOT_BY_CODE,
+    "address-taken": "That address is already linked to an account, or a request to link it is waiting.",
+    "no-linked-address": "This account cannot take a linked address.",
+    "unknown-method": "Unknown way of proving the address.",
+    "already-yours": "That is already one of your addresses.",
+    "microsoft-linked": "That Microsoft account is already linked.",
+    "own-account": "That is already your own account.",
+    "account-linked": "That account is already linked into another account.",
+    "other-directory-account": "The account with that address belongs to a different Microsoft account. Ask an administrator.",
+    "no-account-for-main": "That address has no account of its own, so it cannot be the main account.",
+    "too-many-codes": "Too many codes have been asked for lately. Try again in an hour.",
+    "too-many-tries-lately": "Too many wrong tries for that address lately. Try again in an hour.",
+    "not-sent": "The code could not be sent. Try again later.",
+    "not-sent-because": "The code could not be sent: {reason}.",
+    "no-code": "There is no code waiting for that address. Ask for a new one.",
+    "code-expired": "That code has expired. Ask for a new one.",
+    "too-many-tries": "Too many wrong tries for that address. Try again in an hour.",
+    "code-wrong": "That code is not right. You have {left} more {tries}.",
+    "code-wrong-last": "That code is not right. Try again in an hour.",
 }
 
 
-def refused(key: str, account: Optional[User] = None) -> LinkError:
-    """The LinkError for a LINK_ERRORS key, naming `account` where the sentence does."""
-    return LinkError(LINK_ERRORS[key].format(email=account.email if account else ""), key, account.id if account else None)
+def refused(key: str, account: Optional[User] = None, **values) -> LinkError:
+    """The LinkError for a LINK_ERRORS key, naming `account` (and `values`) where the sentence does."""
+    message = LINK_ERRORS[key].format(email=account.email if account else "", **values)
+    return LinkError(message, key, account.id if account else None, values)
 
 
-def link_error_sentence(session: Session, key: str, account: str = "") -> str:
-    """The sentence for a key and account id from the URL, or "" when either is not one we know."""
+def link_error_sentence(session: Session, key: str, account: str = "", values: Optional[dict] = None) -> str:
+    """The sentence for a key, or "" when the key is not one we know or what it names is missing. `account` is an id:
+    from the URL only on Admin > Users (super admin); Link another account passes what it kept in its own session."""
     template = LINK_ERRORS.get(key, "")
-    if "{email}" not in template:
-        return template
-    known = account.isascii() and account.isdigit() and len(account) < 10 and int(account) < 2**31
-    person = session.get(User, int(account)) if known else None
-    return template.format(email=person.email) if person else ""
+    filled = dict(values or {})
+    if "{email}" in template:
+        known = account.isascii() and account.isdigit() and len(account) < 10 and int(account) < 2**31
+        person = session.get(User, int(account)) if known else None
+        if person is None:
+            return ""
+        filled["email"] = person.email
+    try:
+        return template.format(**filled)
+    except KeyError:
+        return ""
 
 
 def _now() -> datetime:
@@ -209,28 +245,23 @@ def link_of(session: Session, user: User, *statuses: str) -> Optional[LinkedIden
     ).first()
 
 
-CANNOT_BY_CODE = (
-    "That address cannot be linked with an emailed code. Try signing in with that account instead, or ask an administrator."
-)  # one message for 'an agent or admin account', 'break-glass' and 'already linked', so the form cannot be used to probe
-
-
 def check_address(session: Session, address: str, *, quiet: bool = False) -> None:
     """Refuses an address that can never be someone's second identity: not an address, the shared mailbox, a
     never-follow address (the app's list of mailboxes and lists), a break-glass placeholder, or one already linked
     or waiting to be."""
     if not EMAIL_RE.match(address):
-        raise LinkError("That is not an email address.")
+        raise refused("not-an-address")
     if address == settings.graph_shared_mailbox.strip().lower():
-        raise LinkError("That is the shared support mailbox, not a person.")
+        raise refused("shared-mailbox")
     if is_listed(session, address):
-        raise LinkError("That address is on the never-follow list (a shared mailbox or distribution list), so it cannot be linked.")
+        raise refused("never-follow")
     if address.endswith("@local.invalid"):
-        raise LinkError("That is not a real address.")
+        raise refused("placeholder-address")
     taken = session.exec(
         select(LinkedIdentity.id).where(LinkedIdentity.email == address, LinkedIdentity.status.in_([ACTIVE, PENDING]))
     ).first()
     if taken is not None:
-        raise LinkError(CANNOT_BY_CODE if quiet else "That address is already linked to an account, or a request to link it is waiting.")
+        raise refused("cannot-by-code" if quiet else "address-taken")
 
 
 def check_pair(session: Session, main: User, secondary: User) -> None:
@@ -427,7 +458,7 @@ def _merge(session: Session, main: User, secondary: User, actor: str) -> str:
 def link_address(session: Session, *, main: User, address: str, oid: Optional[str], method: str, requester: User) -> LinkedIdentity:
     """A pending link of a plain address (no account of its own) to `main`; see `settle`. Does not commit."""
     if main.is_break_glass or link_of(session, main) is not None or not main.is_active:
-        raise LinkError("This account cannot take a linked address.")
+        raise refused("no-linked-address")
     return _create(session, main=main, secondary=None, email=address, oid=oid, method=method, requested_by=requester)
 
 
@@ -473,31 +504,31 @@ def self_service_link(
     account of its own the two are merged, `me` or the other as main as chosen; if not it becomes a linked address of
     `me`. Raises LinkError for anything refused. Does not commit."""
     if method not in (SIGN_IN, EMAIL_CODE):
-        raise LinkError("Unknown way of proving the address.")
+        raise refused("unknown-method")
     address = normal_address(address)
     oid = oid.strip().lower() if oid and oid.strip() else None
     if me.is_break_glass:
-        raise LinkError("A break-glass account is never linked.")
+        raise refused("break-glass")
     if address in requester_addresses(session, me):
-        raise LinkError("That is already one of your addresses.")
+        raise refused("already-yours")
     check_address(session, address)
     if oid and session.exec(select(LinkedIdentity.id).where(LinkedIdentity.status == ACTIVE, func.lower(LinkedIdentity.entra_object_id) == oid)).first():
-        raise LinkError("That Microsoft account is already linked.")
+        raise refused("microsoft-linked")
     other = find_account(session, oid, address)
     if other is not None and other.id == me.id:
-        raise LinkError("That is already your own account.")
+        raise refused("own-account")
     if other is not None:
         if link_of(session, other) is not None:
-            raise LinkError("That account is already linked into another account.")
+            raise refused("account-linked")
         if oid and other.entra_object_id and other.entra_object_id.lower() != oid:
-            raise LinkError("The account with that address belongs to a different Microsoft account. Ask an administrator.")
+            raise refused("other-directory-account")
         address = other.email.strip().lower()
         if address in requester_addresses(session, me):
-            raise LinkError("That is already one of your addresses.")
+            raise refused("already-yours")
     if method == EMAIL_CODE and (is_privileged(other) or (other is not None and other.is_break_glass)):
-        raise LinkError(CANNOT_BY_CODE)
+        raise refused("cannot-by-code")
     if other_is_main and other is None:
-        raise LinkError("That address has no account of its own, so it cannot be the main account.")
+        raise refused("no-account-for-main")
     if other is not None:
         main, secondary = (other, me) if other_is_main else (me, other)
         check_pair(session, main, secondary)
@@ -593,23 +624,23 @@ def request_code(
     now = now or _now()
     address = normal_address(address)
     if me.is_break_glass:
-        raise LinkError("A break-glass account is never linked.")
+        raise refused("break-glass")
     if address in requester_addresses(session, me):
-        raise LinkError("That is already one of your addresses.")
+        raise refused("already-yours")
     check_address(session, address, quiet=True)
     account = session.exec(select(User).where(func.lower(User.email) == address)).first()
     if account is not None and (is_privileged(account) or account.is_break_glass):
         # Said before any code is sent, and in the same words as an address already linked.
-        raise LinkError(CANNOT_BY_CODE)
+        raise refused("cannot-by-code")
     if other_is_main and account is None:
-        raise LinkError("That address has no account of its own, so it cannot be the main account.")
+        raise refused("no-account-for-main")
     hour_ago = now - timedelta(hours=1)
     by_person = session.exec(select(func.count()).select_from(LinkCode).where(LinkCode.user_id == me.id, LinkCode.created_at > hour_ago)).one()
     by_address = session.exec(select(func.count()).select_from(LinkCode).where(LinkCode.address == address, LinkCode.created_at > hour_ago)).one()
     if by_person >= count_setting(session, LINK_CODE_PER_USER_HOUR) or by_address >= count_setting(session, LINK_CODE_PER_ADDRESS_HOUR):
-        raise LinkError("Too many codes have been asked for lately. Try again in an hour.")
+        raise refused("too-many-codes")
     if _wrong_tries(session, me.id, address, hour_ago) >= count_setting(session, LINK_CODE_ATTEMPTS):
-        raise LinkError("Too many wrong tries for that address lately. Try again in an hour.")
+        raise refused("too-many-tries-lately")
     minutes = count_setting(session, LINK_CODE_MINUTES)
     code = f"{secrets.randbelow(10 ** CODE_DIGITS):0{CODE_DIGITS}d}"
     row = LinkCode(user_id=me.id, address=address, code_hash="", other_is_main=other_is_main, created_at=now, expires_at=now + timedelta(minutes=minutes))
@@ -628,8 +659,8 @@ def request_code(
         session.add(row)
         session.commit()
         if isinstance(error, Unsendable):
-            raise LinkError(f"The code could not be sent: {error}.")
-        raise LinkError("The code could not be sent. Try again later.")
+            raise refused("not-sent-because", reason=str(error))
+        raise refused("not-sent")
     return row
 
 
@@ -645,19 +676,21 @@ def check_code(session: Session, me: User, address: str, code: str, *, now: Opti
         .order_by(LinkCode.id.desc()).limit(1).with_for_update()
     ).first()
     if row is None:
-        raise LinkError("There is no code waiting for that address. Ask for a new one.")
+        raise refused("no-code")
     expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
     if expires <= now:
-        raise LinkError("That code has expired. Ask for a new one.")
+        raise refused("code-expired")
     if _wrong_tries(session, me.id, address, now - timedelta(hours=1)) >= count_setting(session, LINK_CODE_ATTEMPTS):
-        raise LinkError("Too many wrong tries for that address. Try again in an hour.")
+        raise refused("too-many-tries")
     row.attempts += 1
     if not hmac.compare_digest(row.code_hash, _hash(row.id, address, code)):
         session.add(row)
         left = count_setting(session, LINK_CODE_ATTEMPTS) - _wrong_tries(session, me.id, address, now - timedelta(hours=1))
         log_action(session, me.email, "user", me.id, "identity_link_code_wrong", f"for {address}")
         session.commit()
-        raise LinkError("That code is not right." + (f" You have {left} more {'try' if left == 1 else 'tries'}." if left > 0 else " Try again in an hour."))
+        if left > 0:
+            raise refused("code-wrong", left=left, tries="try" if left == 1 else "tries")
+        raise refused("code-wrong-last")
     row.used_at = now
     session.add(row)
     return row

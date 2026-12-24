@@ -616,12 +616,17 @@ def alert(html) -> str:
     return unescape(found.group(1)) if found else ""
 
 
+# Sentences filled in from what Link another account keeps in the person's session (#575): no admin action raises them,
+# and this page, which has only the URL, shows nothing for them.
+FILLED_FROM_THE_SESSION = {"code-wrong", "not-sent-because"}
+
+
 @pytest.mark.parametrize("key", sorted(links.LINK_ERRORS))
 def test_each_link_error_key_shows_its_own_sentence(client, db_session, key):
     boss(client, db_session)
     ann = person(db_session, "ann@example.com")
-    shown = alert(client.get(f"/admin/users?tab=links&link_error={key}&account={ann.id}").text)
-    assert shown == links.LINK_ERRORS[key].format(email="ann@example.com")
+    shown = alert(client.get(f"/admin/users?tab=links&link_error={key}&account={ann.id}&left=3&tries=tries&reason=no").text)
+    assert shown == ("" if key in FILLED_FROM_THE_SESSION else links.LINK_ERRORS[key].format(email="ann@example.com"))
 
 
 @pytest.mark.parametrize("query", [

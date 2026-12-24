@@ -1,6 +1,5 @@
 import logging
 import secrets
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -26,13 +25,12 @@ from app.database import get_session
 from app.identity import SsoRefused, refresh_job_title, resolve_sso_user
 from app.models import User, UserRole
 from app.notifications import notify_break_glass_sign_in
-from app.routers.link_account import LINK_FLOW_KEY, complete_link_sign_in
+from app.routers.link_account import LINK_FLOW_KEY, complete_link_sign_in, link_account_url
 from app.rate_limit import BREAK_GLASS, EMERGENCY, rate_limited
 from app.signin_messages import (
     BREAK_GLASS_ERRORS,
     LOGIN_ERRORS,
     LOGIN_NOTICES,
-    SSO_NOT_FINISHED,
     break_glass_url,
     login_url,
     sso_refusal_key,
@@ -319,8 +317,7 @@ def _sso_not_finished(
     link_flow = request.session.get(LINK_FLOW_KEY)
     if state and isinstance(link_flow, dict) and secrets.compare_digest(state.encode(), str(link_flow.get("state", "")).encode()):
         request.session.pop(LINK_FLOW_KEY, None)
-        message = "Linking was cancelled." if cancelled else SSO_NOT_FINISHED
-        return RedirectResponse("/settings/link-account?" + urlencode({"error": message}), status_code=303)
+        return RedirectResponse(link_account_url("sso-cancelled" if cancelled else "sso-not-finished"), status_code=303)
     # Only an error that carries the pending state ends it: a forged link to this URL cannot cancel someone's real sign-in.
     started = request.session.get("oauth_state")
     if started and state and secrets.compare_digest(state.encode(), str(started).encode()):

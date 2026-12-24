@@ -1366,6 +1366,7 @@
         "tests/test_forward_mail.py",
         "tests/test_handoff_bells_holidays.py",
         "tests/test_inbound_mail.py",
+        "tests/test_link_account_messages.py",
         "tests/test_linked_identities.py",
         "tests/test_logged_resolved.py",
         "tests/test_mail_subscriptions.py",
@@ -2436,6 +2437,7 @@
       "tables": [],
       "tests": [
         "tests/test_admin_users_page.py",
+        "tests/test_link_account_messages.py",
         "tests/test_linked_identities.py",
         "tests/test_reactions.py",
         "tests/test_schema_values.py"
@@ -2650,6 +2652,7 @@
         "tests/test_email_templates.py",
         "tests/test_follower_updates.py",
         "tests/test_forward_join.py",
+        "tests/test_link_account_messages.py",
         "tests/test_linked_identities.py",
         "tests/test_mail_threading.py",
         "tests/test_mailbox_on_behalf.py",
@@ -2981,7 +2984,8 @@
         "tests/test_ticket_presence.py",
         "tests/test_ticket_redesign.py",
         "tests/test_ticket_thread.py",
-        "tests/test_triage.py"
+        "tests/test_triage.py",
+        "tests/test_url_messages.py"
       ]
     },
     {
@@ -3719,6 +3723,7 @@
         "tests/test_inactive_accounts.py",
         "tests/test_inbound_mail.py",
         "tests/test_job_runs.py",
+        "tests/test_link_account_messages.py",
         "tests/test_linked_identities.py",
         "tests/test_linking.py",
         "tests/test_list_pages.py",
@@ -3849,6 +3854,7 @@
         "tests/test_training_tick.py",
         "tests/test_treat_as_empty.py",
         "tests/test_triage.py",
+        "tests/test_url_messages.py",
         "tests/test_visibility.py",
         "tests/test_wiring_3f.py",
         "tests/test_with_supplier.py",
@@ -5217,7 +5223,8 @@
         "tests/test_logged_resolved.py",
         "tests/test_merging.py",
         "tests/test_reports.py",
-        "tests/test_reports_more.py"
+        "tests/test_reports_more.py",
+        "tests/test_url_messages.py"
       ]
     },
     {
@@ -6556,6 +6563,7 @@
         "cancel",
         "complete_link_sign_in",
         "link_account_page",
+        "link_account_url",
         "send_code",
         "start_sign_in",
         "unlink",
@@ -6611,6 +6619,7 @@
       "summary": "My settings > Link another account (phase 6E, #165): a signed-in person adds a second identity of their own.",
       "tables": [],
       "tests": [
+        "tests/test_link_account_messages.py",
         "tests/test_linked_identities.py",
         "tests/test_sso_cancel.py"
       ]
@@ -8692,6 +8701,7 @@
         "tests/test_auto_close_chase.py",
         "tests/test_email_header.py",
         "tests/test_inbound_mail.py",
+        "tests/test_link_account_messages.py",
         "tests/test_linked_identities.py",
         "tests/test_notification_dismiss.py",
         "tests/test_outbound_mail.py",
@@ -10574,6 +10584,7 @@
     "tests/test_inactive_accounts.py",
     "tests/test_inbound_mail.py",
     "tests/test_job_runs.py",
+    "tests/test_link_account_messages.py",
     "tests/test_link_targets.py",
     "tests/test_linked_identities.py",
     "tests/test_linking.py",
@@ -10718,6 +10729,7 @@
     "tests/test_treat_as_empty.py",
     "tests/test_triage.py",
     "tests/test_unused_template_classes.py",
+    "tests/test_url_messages.py",
     "tests/test_visibility.py",
     "tests/test_wiring_3f.py",
     "tests/test_with_supplier.py",
