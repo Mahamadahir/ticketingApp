@@ -220,10 +220,10 @@ def test_the_split_email_is_recorded_on_the_original_as_an_automatic_message(cli
     row = split_row(db_session)
     message = db_session.get(Message, row.message_id)
 
-    assert message.ticket_id == original.id and message.author_user_id is None  # not an agent's email: no first response
+    assert message.ticket_id == original.id and message.author_user_id is None  # not an agent's email
     assert message.channel == "system" and message.visibility.value == "public"
     db_session.refresh(original)
-    assert original.first_responded_at is None
+    assert original.first_responded_at is not None  # the split itself is the first response (#405), not this email
 
 
 def test_a_split_email_for_an_original_that_is_not_triaged_still_builds_and_goes(client, db_session, dev_mail):

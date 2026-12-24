@@ -18,6 +18,11 @@
         <span class="muted small">{{ requester_zone }}</span>
       </div>
     </div>
+    {# The Entra details and Call user (#250) arrive after the page, so a slow or missing directory never holds it up. Not asked about an
+       anonymised requester. data-quiet: this is not the person acting, so it leaves any message on the page alone. #}
+    {% if not ticket.requester_email.endswith("@invalid") %}
+    <div id="enduser-details" hx-get="/tickets/{{ ticket.number }}/enduser" hx-trigger="load" hx-target="this" hx-swap="outerHTML" data-quiet></div>
+    {% endif %}
     {% if notice %}<p class="note" role="status">{{ notice }}</p>{% endif %}
     {% if editable.requester %}
     {# The End user picker (#279): the chevron opens this panel in place (static/requester-picker.js); a result or "Use {address}" sets
